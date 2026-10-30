@@ -16,7 +16,8 @@ export async function databaseRpc<T>(name: string, args: Record<string, unknown>
   return response.json() as Promise<T>;
 }
 export async function requireUser(request: Request) {
-  const config = { ...supabasePublicApiConfig(), rpcUrl: '', payoutWallet: '', signerConfigured: false, submissionEmergencyEnabled: false, payoutEmergencyEnabled: false, configured: supabasePublicApiConfig().configured };
+  const publicConfig = supabasePublicApiConfig();
+  const config = { ...publicConfig, rpcUrl: '', payoutWallet: '', signerConfigured: false, submissionEmergencyEnabled: false, payoutEmergencyEnabled: false, databaseConfigured: publicConfig.configured, submissionConfigured: false, configured: publicConfig.configured };
   if (!config.configured) return null;
   return authenticateSupabaseUser(config, request.headers.get('authorization'));
 }

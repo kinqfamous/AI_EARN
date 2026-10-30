@@ -10,6 +10,8 @@ import {
   previousCompletedUtcDate,
   splitCommissionSettlement,
 } from '../src/lib/referrals/core.ts';
+import { allocateStackedReward, calculateEntitlements } from '../src/lib/subscriptions/entitlements.ts';
+import { plans } from './helpers/plan-catalog.mjs';
 
 const NOW = '2026-10-30T12:00:00.000Z';
 const active = (planId, overrides = {}) => ({ planId, activatedAt: '2026-10-01T00:00:00.000Z', expiresAt: '2026-11-01T00:00:00.000Z', ...overrides });
@@ -57,6 +59,35 @@ test('exact 10 percent commissions use integer tenths without per-chat rounding'
   assert.deepEqual(splitCommissionSettlement(5n), { fractionalUnitsToSettle: 5n, wholeDiamonds: 0n, remainderFractionalUnits: 5n });
   assert.deepEqual(splitCommissionSettlement(5n, 5n), { fractionalUnitsToSettle: 10n, wholeDiamonds: 1n, remainderFractionalUnits: 0n });
   assert.deepEqual(splitCommissionSettlement(17n, 8n), { fractionalUnitsToSettle: 25n, wholeDiamonds: 2n, remainderFractionalUnits: 5n });
+});
+
+test('free eligible chats and stacked paid chats each contribute to referral settlement', () => {
+  const free = calculateEntitlements([], NOW, plans);
+  assert.equal(free.isFreeFallback, true);
+  assert.equal(free.eligibleDiamondsPerChat, 1);
+  const freeCommission = Array.from({ length: 10 }, () => commissionFractionalUnits(BigInt(free.eligibleDiamondsPerChat)))
+    .reduce((sum, amount) => sum + amount, 0n);
+  assert.deepEqual(splitCommissionSettlement(freeCommission), {
+    fractionalUnitsToSettle: 10n, wholeDiamonds: 1n, remainderFractionalUnits: 0n,
+  });
+
+  const paidChats = Array.from({ length: 5 }, (_, index) => allocateStackedReward({
+    chatRequestId: `paid-chat-${index}`,
+    plans,
+    subscriptions: [
+      { ...active('starter'), id: 'starter-1', earnedDiamonds: 0 },
+      { ...active('basic'), id: 'basic-1', earnedDiamonds: 0 },
+    ],
+    completedAt: NOW,
+  }));
+  assert(paidChats.every((paid) => paid.contributions.length === 2));
+  assert(paidChats.every((paid) => paid.totalDiamonds === paid.contributions.reduce((sum, contribution) => sum + contribution.diamonds, 0)));
+  const paidCommission = paidChats.reduce((sum, paid) => sum + commissionFractionalUnits(BigInt(paid.totalDiamonds)), 0n);
+  assert.deepEqual(splitCommissionSettlement(paidCommission), {
+    fractionalUnitsToSettle: 10n,
+    wholeDiamonds: 1n,
+    remainderFractionalUnits: 0n,
+  });
 });
 
 test('daily settlement boundary is the previous completed UTC date', () => {

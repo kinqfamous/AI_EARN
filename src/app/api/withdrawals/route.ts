@@ -1,6 +1,7 @@
 import { parseDiamondAmount } from '@/lib/redemption/pricing';
 import { validateUsdcDestination } from '@/lib/withdrawals/solana';
 import { authenticateSupabaseUser, mainnetConnection, supabaseServiceRequest, withdrawalServerConfig } from '@/lib/withdrawals/server';
+import { getFinancialOperationBlockResponse } from '@/lib/admin/auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -20,7 +21,7 @@ type SettingsRow = {
 
 async function getSettings() {
   const config = withdrawalServerConfig();
-  if (!config.configured) return null;
+  if (!config.databaseConfigured) return null;
   const rows = await supabaseServiceRequest<SettingsRow[]>(config,
     'withdrawal_settings?select=withdrawals_enabled,min_withdrawal_diamonds,max_daily_withdrawal_diamonds,withdrawal_fee_bps,diamonds_per_usdc,processing_notice_hours,network,usdc_mint&id=eq.1');
   return rows[0] ?? null;
@@ -28,7 +29,7 @@ async function getSettings() {
 
 export async function GET(request: Request) {
   const config = withdrawalServerConfig();
-  if (!config.configured) return Response.json({ code: 'WITHDRAWALS_NOT_CONFIGURED' }, { status: 503, headers: noStore });
+  if (!config.databaseConfigured) return Response.json({ code: 'WITHDRAWALS_DATABASE_NOT_CONFIGURED' }, { status: 503, headers: noStore });
   try {
     const userId = await authenticateSupabaseUser(config, request.headers.get('authorization'));
     if (!userId) return Response.json({ code: 'AUTH_REQUIRED' }, { status: 401, headers: noStore });
@@ -36,20 +37,37 @@ export async function GET(request: Request) {
       method: 'POST', body: JSON.stringify({ p_user_id: userId }),
     });
     const settings = dashboard.settings as Record<string, unknown> | undefined;
-    if (settings) settings.withdrawalsEnabled = settings.withdrawalsEnabled === true && config.submissionEmergencyEnabled && config.signerConfigured;
+    // Manual payouts do not require an application signing key. The server still
+    // validates the wallet/RPC configuration and the operator-controlled switch.
+    if (settings) {
+      settings.withdrawalsEnabled = settings.withdrawalsEnabled === true && config.submissionEmergencyEnabled && config.submissionConfigured;
+      settings.withdrawalsUnavailableReason = !config.submissionEmergencyEnabled
+        ? 'Withdrawals are paused by the server switch. Enable WITHDRAWALS_ENABLED for this deployment.'
+        : !config.submissionConfigured
+          ? 'Manual payout checks are not configured for Solana mainnet.'
+          : settings.withdrawalsEnabled === false
+            ? 'Withdrawals are disabled in administrator settings.'
+            : null;
+    }
     return Response.json(dashboard, { headers: noStore });
-  } catch {
-    return Response.json({ code: 'WITHDRAWAL_SERVICE_UNAVAILABLE' }, { status: 503, headers: noStore });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (/get_withdrawal_dashboard|withdrawal_settings|schema cache|does not exist/i.test(message)) {
+      return Response.json({ code: 'WITHDRAWALS_MIGRATION_REQUIRED', message: 'The withdrawal database migration has not been installed on this Supabase project yet.' }, { status: 503, headers: noStore });
+    }
+    return Response.json({ code: 'WITHDRAWAL_SERVICE_UNAVAILABLE', message: 'The withdrawal account service could not load your wallet. Check the Supabase connection and logs.' }, { status: 503, headers: noStore });
   }
 }
 
 export async function POST(request: Request) {
   const config = withdrawalServerConfig();
-  if (!config.configured || !config.submissionEmergencyEnabled || !config.signerConfigured) {
+  if (!config.databaseConfigured || !config.submissionConfigured || !config.submissionEmergencyEnabled) {
     return Response.json({ code: 'WITHDRAWALS_DISABLED', message: 'Withdrawal requests are currently unavailable.' }, { status: 503, headers: noStore });
   }
   const userId = await authenticateSupabaseUser(config, request.headers.get('authorization')).catch(() => null);
   if (!userId) return Response.json({ code: 'AUTH_REQUIRED' }, { status: 401, headers: noStore });
+  const blocked = await getFinancialOperationBlockResponse(userId);
+  if (blocked) return blocked;
   let body: { amount?: unknown; destinationWallet?: unknown; idempotencyKey?: unknown };
   try { body = await request.json(); }
   catch { return Response.json({ code: 'INVALID_REQUEST' }, { status: 400, headers: noStore }); }

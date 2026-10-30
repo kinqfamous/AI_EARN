@@ -7,16 +7,16 @@
 - Database-backed moderator assignment and revocation. Moderator withdrawal access is synchronized as review-only.
 - Admin and Moderator overview, paginated user search, account suspension/block controls, and management navigation.
 - Append-only audit and enforcement histories; suspension duration is limited to 24 hours, 7 days, or 30 days.
-- Super Admin daily chat quota resets, searchable from the staff user directory by email or username, with an immutable reset marker and audit record. The marker resets the app's current browser-local chat count while preserving conversation history.
+- Super Admin daily chat quota resets, searchable from the staff user directory by email or username, with an immutable reset marker and audit record. The server quota uses the reset marker while preserving conversation history.
 - Super Admin manual diamond credits or deductions with a specific integer amount, a reason, database ledger entry, and idempotent retry protection. User directory actions preselect the target account.
 - `aal2` MFA enforcement for withdrawal approval, retry, refund, payout-absence resolution, and withdrawal settings at both the API and database permission function.
-- Account restrictions checked when requesting chat replies and when reserving withdrawal diamonds. Maintenance mode is stored in Supabase, displays a branded page to ordinary visitors, and blocks those same operations. Other protected APIs still need explicit maintenance checks before treating this as a full platform lock.
+- Account restrictions and maintenance are checked server-side before chat generation and user financial mutations. Maintenance mode is stored in Supabase and displays a branded page to ordinary visitors. Read-only history and authorized staff reconciliation remain accessible where required.
 
-Payment review, revenue, subscription recovery, and editable per-plan reward settings are **not enabled**. The current repository has no payment-intent persistence or verified payment webhook, and chat history/counting remain browser-local development state. Quota reset updates the count in browsers that load the persisted marker; it does not migrate chat history or replace a future server-authoritative quota ledger. The admin UI reports payment/revenue metrics as unavailable; it does not invent values or allow staff to mark unverified payments as paid. Super Admins can issue idempotent audited manual diamond adjustments, with `aal2` required. The existing withdrawal settings panel continues to support audited conversion-rate, fee, minimum, daily-limit, and availability changes under its current permission gates.
+Deposits use Supabase payment intents and verified receipts. The server independently verifies finalized USDC transfers; an exact quote match can activate the plan automatically. Mismatches require MFA-protected staff review and an audit reason. Runtime availability still depends on migration `202610300009_sol_usdc_payment_intents.sql`, the related Auth/admin/chat migrations, receiving-account/RPC configuration, Helius webhook, HTTPS deployment, and `PAYMENTS_ENABLED=true`. The example environment keeps payments disabled. Super Admin manual diamond adjustments are idempotent and audited; they change the wallet balance without consuming subscription reward capacity. Chat history and reward activity are server-backed when their migrations are applied. Initial beta payouts are manual; payout execution is separately gated and must remain off until treasury controls and reconciliation are verified.
 
-## Existing business-rule conflict
+## Subscription reward defaults
 
-The brief's requested reward-cap defaults conflict with both the existing frontend config and already-applied migration `202610300001_stack_subscription_rewards.sql`. The existing caps are Free 300, Starter 750, Basic 1,200, Pro 4,500, Business 13,500, and Elite 36,000 diamonds; the brief proposes 100, 450, 900, 3,000, 11,500, and 25,000. This implementation preserves the established values and does not rewrite live subscription entitlements. A separately reviewed, versioned reward-settings migration and decision are required before changing them.
+Approved initial plan-period caps are Free 100, Starter 450, Basic 900, Pro 3,000, Business 11,500, and Elite 25,000 diamonds. Migration `202610300017_subscription_reward_cap_defaults.sql` is a forward-only reconciliation: it changes only the original seed values and preserves values that were already deliberately changed. It does not rewrite earnings, wallet balances, or subscription records. The migration must be applied and the effective live catalog verified before these amounts are advertised as active. The frontend and chat backend read the effective plan rows from Supabase.
 
 ## Configure and apply
 
@@ -34,7 +34,7 @@ The brief's requested reward-cap defaults conflict with both the existing fronte
    npx supabase db push --linked
    ```
 
-   Review the CLI migration list before confirming. Migrations `202610300007_admin_moderator_rbac.sql` and `202610300008_admin_chat_quota_resets.sql` depend on the existing subscriptions, referrals, profiles, and withdrawals migrations.
+   Review every migration the CLI proposes before confirming. `db push --linked` applies all pending migrations, including later chat, settings, terms, plan-cap, and profile-trigger updates. Confirm their impact and order first. Migrations `202610300007_admin_moderator_rbac.sql` and `202610300008_admin_chat_quota_resets.sql` depend on the existing subscriptions, referrals, profiles, and withdrawals migrations.
 
 3. Restart Next.js after changing `.env.local`:
 

@@ -88,3 +88,42 @@ export async function isFinalizedPayout(connection: Connection, expected: Expect
   const transaction = await connection.getParsedTransaction(expected.signature, { commitment: 'finalized', maxSupportedTransactionVersion: 0 });
   return verifyFinalizedUsdcTransaction(transaction, expected);
 }
+
+/** Verify a manually sent transfer before the admin endpoint burns reserved diamonds. */
+export async function isFinalizedManualPayout(
+  connection: Connection,
+  signature: string,
+  destinationWallet: string,
+  destinationTokenAccount: string,
+  amountBaseUnits: bigint,
+): Promise<boolean> {
+  if (amountBaseUnits <= 0n) return false;
+  try {
+    const wallet = new PublicKey(destinationWallet);
+    const tokenAccount = getAssociatedTokenAddressSync(MAINNET_USDC_MINT, wallet, false, TOKEN_PROGRAM_ID);
+    if (tokenAccount.toBase58() !== destinationTokenAccount) return false;
+    const status = await connection.getSignatureStatuses([signature], { searchTransactionHistory: true });
+    if (status.value[0]?.confirmationStatus !== 'finalized' || status.value[0].err !== null) return false;
+    const transaction = await connection.getParsedTransaction(signature, { commitment: 'finalized', maxSupportedTransactionVersion: 0 });
+    if (!transaction?.meta || transaction.meta.err !== null || !transaction.transaction.signatures.includes(signature)) return false;
+    const keys = transaction.transaction.message.accountKeys;
+    const destinationIndex = keys.findIndex((item) => item.pubkey.toBase58() === destinationTokenAccount);
+    if (destinationIndex < 0) return false;
+    const before = transaction.meta.preTokenBalances?.find((item) => item.accountIndex === destinationIndex && item.mint === MAINNET_USDC_MINT.toBase58());
+    const after = transaction.meta.postTokenBalances?.find((item) => item.accountIndex === destinationIndex && item.mint === MAINNET_USDC_MINT.toBase58());
+    if (!before || !after || before.owner !== destinationWallet || after.owner !== destinationWallet ||
+        before.uiTokenAmount.decimals !== 6 || after.uiTokenAmount.decimals !== 6 ||
+        BigInt(after.uiTokenAmount.amount) - BigInt(before.uiTokenAmount.amount) !== amountBaseUnits) return false;
+    const instructions = [
+      ...transaction.transaction.message.instructions,
+      ...(transaction.meta.innerInstructions ?? []).flatMap((group) => group.instructions),
+    ];
+    return instructions.some((instruction) => {
+      const parsed = (instruction as ParsedInstruction).parsed as { type?: string; info?: Record<string, unknown> } | undefined;
+      const info = parsed?.info;
+      const quantity = info?.tokenAmount as { amount?: string; decimals?: number } | undefined;
+      return parsed?.type === 'transferChecked' && info?.destination === destinationTokenAccount &&
+        info?.mint === MAINNET_USDC_MINT.toBase58() && quantity?.amount === amountBaseUnits.toString() && quantity.decimals === 6;
+    });
+  } catch { return false; }
+}

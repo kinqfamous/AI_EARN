@@ -1,10 +1,10 @@
 import 'server-only';
 import { isMfaSatisfied, primaryAdminEmailMatches } from './permissions';
 
-type AuthUser = { id?: unknown; email?: unknown; email_confirmed_at?: unknown };
+type AuthUser = { id?: unknown; email?: unknown; email_confirmed_at?: unknown; created_at?: unknown };
 export type StaffRole = 'super_admin' | 'moderator';
-export type ManagementContext = { userId: string; email: string; role: StaffRole; aal2: boolean; bearer: string };
-export type VerifiedSession = { userId: string; email: string; bearer: string; aal2: boolean };
+export type ManagementContext = { userId: string; email: string; createdAt: string | null; role: StaffRole; aal2: boolean; bearer: string };
+export type VerifiedSession = { userId: string; email: string; createdAt: string | null; bearer: string; aal2: boolean };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function adminDbConfig() {
@@ -52,13 +52,13 @@ export async function getVerifiedSession(request: Request): Promise<VerifiedSess
   if (!user || typeof user.id !== 'string' || !uuid.test(user.id) || typeof user.email !== 'string' ||
       typeof user.email_confirmed_at !== 'string') return null;
   const email = user.email.trim().toLowerCase();
-  return { userId: user.id, email, aal2: isMfaSatisfied(tokenAal(bearer)), bearer };
+  return { userId: user.id, email, createdAt: typeof user.created_at === 'string' ? user.created_at : null, aal2: isMfaSatisfied(tokenAal(bearer)), bearer };
 }
 
 export async function getManagementContext(request: Request): Promise<ManagementContext | null> {
   const session = await getVerifiedSession(request);
   if (!session) return null;
-  const { userId, email, bearer, aal2 } = session;
+  const { userId, email, createdAt, bearer, aal2 } = session;
   const roles = await adminDb<Array<{ role: StaffRole }>>(`admin_staff_roles?select=role&user_id=eq.${userId}`).catch(() => []);
   const configuredAdmin = (process.env.AI_EARN_ADMIN_EMAIL || '').trim().toLowerCase();
   const role = roles[0]?.role;
@@ -66,18 +66,28 @@ export async function getManagementContext(request: Request): Promise<Management
   if (role === 'super_admin' && !primaryAdminEmailMatches(email, configuredAdmin)) return null;
   const restricted = await adminRpc<boolean>('admin_user_is_restricted', { p_user_id: userId }).catch(() => true);
   if (restricted) return null;
-  return { userId, email, role, aal2, bearer };
+  return { userId, email, createdAt, role, aal2, bearer };
 }
 
 export async function getUserOperationBlock(userId: string): Promise<'suspended' | 'maintenance' | null> {
   if (await adminRpc<boolean>('admin_user_is_restricted', { p_user_id: userId }).catch(() => true)) return 'suspended';
   const rows = await adminDb<Array<{ setting_value: { enabled?: boolean } }>>('admin_platform_settings?select=setting_value&setting_key=eq.maintenance').catch(() => null);
-  if (!rows) return 'maintenance';
+  if (!rows?.length) return 'maintenance';
   if (rows[0]?.setting_value?.enabled) {
     const staff = await adminDb<Array<{ role: string }>>(`admin_staff_roles?select=role&user_id=eq.${userId}`).catch(() => []);
     if (!staff.length) return 'maintenance';
   }
   return null;
+}
+
+/** Gate new user-initiated financial actions; read-only status and staff reconciliation stay accessible. */
+export async function getFinancialOperationBlockResponse(userId: string, accountCreatedAt?: string | null): Promise<Response | null> {
+  const block = await getUserOperationBlock(userId);
+  if (!block) return null;
+  return Response.json(block === 'suspended'
+    ? { code: 'ACCOUNT_RESTRICTED', message: 'This account cannot start new financial actions while restricted.' }
+    : { code: 'MAINTENANCE', message: 'New financial actions are temporarily unavailable during maintenance.' },
+    { status: block === 'suspended' ? 403 : 503, headers: noStoreHeaders() });
 }
 
 export function isSuperAdmin(context: ManagementContext | null): context is ManagementContext & { role: 'super_admin' } {

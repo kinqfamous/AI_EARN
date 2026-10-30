@@ -1,4 +1,5 @@
 'use client';
+import { CURRENT_TERMS_VERSION } from '@/lib/terms';
 
 type SupabaseSession = { access_token: string; refresh_token: string; expires_at?: number; user?: { id: string; email?: string; user_metadata?: { username?: string; referral_code?: string } } };
 const storageKey = 'aiearn-supabase-session';
@@ -17,7 +18,7 @@ export async function registerEmail(email: string, password: string, username: s
   const { verifier, challenge } = await pkce(); sessionStorage.setItem('aiearn-pkce-verifier',verifier);
   const c=config(); if (!c.url || !c.key) throw new Error('Authentication is not configured.');
   const url=new URL(`${c.url}/auth/v1/signup`); url.searchParams.set('redirect_to',emailRedirectTo); url.searchParams.set('code_challenge',challenge); url.searchParams.set('code_challenge_method','s256');
-  const dataMetadata: Record<string,string> = { username };
+  const dataMetadata: Record<string,string> = { username, terms_version: CURRENT_TERMS_VERSION, terms_accepted: 'true' };
   if (referralCode.trim()) dataMetadata.referral_code = referralCode.trim().toUpperCase();
   let response: Response; try { response=await fetch(url,{method:'POST',headers:{apikey:c.key,'Content-Type':'application/json'},body:JSON.stringify({email,password,data:dataMetadata}),cache:'no-store'}); } catch { throw new Error('Could not reach Supabase. Check the project URL, public key, and network connection.'); }
   const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(safeAuthError(data, response.status));
@@ -32,5 +33,6 @@ export async function registerEmailWithoutRedirect(email: string,password: strin
 export async function loginEmail(email: string,password: string,remember = true) { localStorage.setItem(rememberPreferenceKey,String(remember)); const data=await authRequest('token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})}) as SupabaseSession; save(data,remember); return data; }
 export async function exchangeCallbackCode(code:string) { const verifier=sessionStorage.getItem('aiearn-pkce-verifier');if(!verifier)throw new Error('This sign-in link has expired. Return to login and try again.');const data=await authRequest('token?grant_type=pkce',{method:'POST',body:JSON.stringify({auth_code:code,code_verifier:verifier})}) as SupabaseSession;sessionStorage.removeItem('aiearn-pkce-verifier');save(data,localStorage.getItem(rememberPreferenceKey)!=='false');return data; }
 export async function requestPasswordReset(email:string) { const c=config();if(!c.url||!c.key)throw new Error('Authentication is not configured.');const {verifier,challenge}=await pkce();sessionStorage.setItem('aiearn-pkce-verifier',verifier);const url=new URL(`${c.url}/auth/v1/recover`);url.searchParams.set('code_challenge',challenge);url.searchParams.set('code_challenge_method','s256');const r=await fetch(url,{method:'POST',headers:{apikey:c.key,'Content-Type':'application/json'},body:JSON.stringify({email,redirect_to:`${window.location.origin}/auth/callback?next=/reset-password`})});if(!r.ok)throw new Error('Password reset could not be requested. Check the email address and try again.'); }
-export async function updatePassword(password:string) { const token=getAccessToken();if(!token)throw new Error('Your password reset session has expired. Request a new link.');await authRequest('user',{method:'PUT',headers:{Authorization:`Bearer ${token}`},body:JSON.stringify({password})}); }
-export async function logout() { const c=config();const token=getAccessToken(); if(c.url&&c.key&&token) await fetch(`${c.url}/auth/v1/logout`,{method:'POST',headers:{apikey:c.key,Authorization:`Bearer ${token}`}}).catch(()=>{});localStorage.removeItem(storageKey);sessionStorage.removeItem(storageKey);localStorage.removeItem(rememberPreferenceKey); }
+export async function updatePassword(password:string) { const token=getAccessToken();if(!token)throw new Error('Your session has expired. Sign in again before changing your password.');await authRequest('user',{method:'PUT',headers:{Authorization:`Bearer ${token}`},body:JSON.stringify({password})}); }
+export function clearAuthSession() { localStorage.removeItem(storageKey); sessionStorage.removeItem(storageKey); localStorage.removeItem(rememberPreferenceKey); }
+export async function logout() { const c=config();const token=getAccessToken(); if(c.url&&c.key&&token) await fetch(`${c.url}/auth/v1/logout`,{method:'POST',headers:{apikey:c.key,Authorization:`Bearer ${token}`}}).catch(()=>{});clearAuthSession(); }

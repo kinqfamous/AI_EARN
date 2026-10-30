@@ -8,24 +8,31 @@ export type WithdrawalServerConfig = Readonly<{
   signerConfigured: boolean;
   submissionEmergencyEnabled: boolean;
   payoutEmergencyEnabled: boolean;
+  databaseConfigured: boolean;
+  submissionConfigured: boolean;
   configured: boolean;
 }>;
 
 export function withdrawalServerConfig(): WithdrawalServerConfig {
-  const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/$/, '') ?? '';
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL)?.trim().replace(/\/$/, '') ?? '';
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? '';
   const explicitRpc = process.env.SOLANA_RPC_URL?.trim() ?? '';
   const heliusKey = process.env.HELIUS_API_KEY?.trim() ?? '';
-  const rpcUrl = explicitRpc || (heliusKey ? `https://mainnet.helius-rpc.com/?api-key=${encodeURIComponent(heliusKey)}` : '');
+  // A no-key mainnet RPC keeps manual withdrawals usable; a dedicated provider
+  // is recommended for better reliability and rate limits.
+  const rpcUrl = explicitRpc || (heliusKey ? `https://mainnet.helius-rpc.com/?api-key=${encodeURIComponent(heliusKey)}` : 'https://api.mainnet-beta.solana.com');
   const payoutWallet = process.env.SOLANA_PAYOUT_WALLET_ADDRESS?.trim() ?? '';
   const signerConfigured = Boolean(process.env.SOLANA_PAYOUT_SIGNING_KEY?.trim());
   const mainnet = (process.env.SOLANA_NETWORK?.trim() ?? 'mainnet-beta') === 'mainnet-beta';
   const mint = (process.env.SOLANA_USDC_MINT?.trim() ?? 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v') === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+  const databaseConfigured = Boolean(supabaseUrl && serviceKey);
+  const submissionConfigured = Boolean(databaseConfigured && rpcUrl && mainnet && mint);
   return {
     supabaseUrl, serviceKey, rpcUrl, payoutWallet, signerConfigured,
     submissionEmergencyEnabled: process.env.WITHDRAWALS_ENABLED === 'true',
     payoutEmergencyEnabled: process.env.PAYOUT_EXECUTION_ENABLED === 'true',
-    configured: Boolean(supabaseUrl && serviceKey && rpcUrl && payoutWallet && mainnet && mint),
+    databaseConfigured, submissionConfigured,
+    configured: Boolean(submissionConfigured && payoutWallet),
   };
 }
 

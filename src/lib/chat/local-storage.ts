@@ -6,7 +6,7 @@ export const DEVELOPMENT_USER_ID = 'local-development-user';
 const STORAGE_KEY = 'aiearn-development-chat-v1';
 
 const conversationSchema = z.object({
-  id: z.string(), userId: z.string(), title: z.string(), utcDate: z.string(), createdAt: z.string(), updatedAt: z.string(),
+  id: z.string(), userId: z.string(), title: z.string(), utcDate: z.string(), createdAt: z.string(), updatedAt: z.string(), source: z.enum(['verified', 'unverified', 'legacy', 'draft']).optional(),
 });
 const messageSchema = z.object({
   id: z.string(), conversationId: z.string(), role: z.enum(['user', 'assistant']), content: z.string(), createdAt: z.string(), status: z.enum(['pending', 'streaming', 'complete', 'failed', 'stopped']),
@@ -35,6 +35,18 @@ function write(data: StoredData): void {
 }
 
 export const localChatStorage: ChatStorage = {
+  getRecent(userId): DailyChatSnapshot {
+    const data = read();
+    const cutoff = new Date();
+    cutoff.setUTCDate(cutoff.getUTCDate() - CHAT_RETENTION_DAYS);
+    const oldestDate = cutoff.toISOString().slice(0, 10);
+    const conversations = data.conversations.filter((item) => item.userId === userId && item.utcDate >= oldestDate)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 100);
+    const ids = new Set(conversations.map((item) => item.id));
+    const messages = data.messages.filter((item) => ids.has(item.conversationId)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    write({ conversations, messages });
+    return { conversations, messages };
+  },
   getDay(userId, utcDate): DailyChatSnapshot {
     const data = read();
     const conversations = data.conversations

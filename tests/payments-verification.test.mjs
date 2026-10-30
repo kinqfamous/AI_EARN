@@ -38,6 +38,20 @@ test('sums multiple balance entries for the receiving account as one net amount'
   assert.equal(verify(tx).ok && verify(tx).amountBaseUnits, 5_000_137n);
 });
 
+test('resolves recipient token accounts loaded through address lookup tables', () => {
+  const tx = transaction({ post: [baseBalance(2_500_000, OFFICIAL_SOLANA_USDC_MINT, 2)], keys: ['sender', 'another-account'] });
+  tx.meta.loadedAddresses = { writable: [recipient], readonly: [] };
+  assert.deepEqual(verify(tx), { ok: true, amountBaseUnits: 2_500_000n, slot: 42, blockTime: 1_800_000_000 });
+});
+
+test('rejects malformed decimals, malformed amounts and a recipient without a token-balance entry', () => {
+  const wrongDecimals = transaction({ post: [{ ...baseBalance(100), uiTokenAmount: { amount: '100', decimals: 9 } }] });
+  assert.deepEqual(verify(wrongDecimals), { ok: false, reason: 'WRONG_MINT' });
+  const malformedAmount = transaction({ post: [{ ...baseBalance(100), uiTokenAmount: { amount: '1.00', decimals: 6 } }] });
+  assert.deepEqual(verify(malformedAmount), { ok: false, reason: 'INVALID_AMOUNT' });
+  assert.deepEqual(verify(transaction({ post: [] })), { ok: false, reason: 'WRONG_MINT' });
+});
+
 test('rejects failed, unfinalized, missing, fake-signature, and non-positive transactions', () => {
   assert.deepEqual(verify(transaction({ err: { InstructionError: [0, 'Failed'] } })), { ok: false, reason: 'FAILED' });
   assert.deepEqual(verify(transaction(), false), { ok: false, reason: 'NOT_FINALIZED' });

@@ -1,4 +1,4 @@
-import type { ChatRole } from './types';
+import type { ChatRole, Conversation, DailyChatSnapshot } from './types';
 import { getAccessToken } from '../supabase/auth.ts';
 
 function sessionHeaders(): HeadersInit {
@@ -8,7 +8,10 @@ function sessionHeaders(): HeadersInit {
 }
 
 export type ChatContextMessage = { role: ChatRole; content: string };
-export type ChatRequest = { conversationId: string; utcDate: string; messages: ChatContextMessage[] };
+export type ChatRequest = {
+  conversationId: string; chatRequestId: string; utcDate: string; messages: ChatContextMessage[];
+  conversationTitle: string; conversationCreatedAt: string; userMessageCreatedAt: string; assistantMessageId: string;
+};
 type ChatEvent = { event: 'meta' | 'chunk' | 'done'; data: Record<string, unknown> };
 
 export class ChatRequestError extends Error {
@@ -31,6 +34,38 @@ export async function getServerChatState(): Promise<{ utcDate: string; quotaRese
 
 export async function getServerUtcDate(): Promise<string> {
   return (await getServerChatState()).utcDate;
+}
+
+export async function getPersistentChatHistory(): Promise<DailyChatSnapshot> {
+  const response = await fetch('/api/chat/history', { headers: sessionHeaders(), cache: 'no-store', credentials: 'same-origin' });
+  if (!response.ok) throw new Error('Chat history could not be loaded from your account.');
+  const data = await response.json() as DailyChatSnapshot;
+  if (!Array.isArray(data.conversations) || !Array.isArray(data.messages)) throw new Error('Chat history response is invalid.');
+  return data;
+}
+
+export async function importPersistentChatHistory(snapshot: DailyChatSnapshot): Promise<void> {
+  const conversations = snapshot.conversations.slice(0, 50);
+  const ids = new Set(conversations.map((item) => item.id));
+  let contentChars = 0;
+  const messages = snapshot.messages.filter((item) => ids.has(item.conversationId) && item.content.trim().length > 0)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).filter((item) => {
+      if (contentChars + item.content.length > 150_000) return false;
+      contentChars += item.content.length;
+      return true;
+    }).slice(0, 300).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const response = await fetch('/api/chat/history', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+    body: JSON.stringify({ mode: 'legacy_import', conversations, messages }), cache: 'no-store', credentials: 'same-origin',
+  });
+  if (!response.ok) throw new Error('Existing browser chat history could not be copied to your account.');
+}
+
+export async function deletePersistentConversation(conversationId: string, source: Conversation['source']): Promise<void> {
+  const response = await fetch(`/api/chat/history?id=${encodeURIComponent(conversationId)}&source=${encodeURIComponent(source ?? 'unverified')}`, {
+    method: 'DELETE', headers: sessionHeaders(), cache: 'no-store', credentials: 'same-origin',
+  });
+  if (!response.ok) throw new Error('This conversation could not be deleted from your account.');
 }
 
 export async function streamChat(request: ChatRequest, signal: AbortSignal, onEvent: (event: ChatEvent) => void): Promise<void> {

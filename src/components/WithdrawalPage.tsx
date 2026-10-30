@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, LockKeyhole, X } from 'lucide-react';
 import { formatUsdcBaseUnits, parseDiamondAmount } from '@/lib/redemption/pricing';
+import { getAccessToken } from '@/lib/supabase/auth';
 import {
   calculateWithdrawalBreakdown, remainingDailyAllowance, WITHDRAWAL_STATUS_LABEL,
   type WithdrawalStatus,
@@ -18,6 +19,7 @@ type Dashboard = {
     processingNoticeHours: number;
     network: string;
     usdcMint: string;
+    withdrawalsUnavailableReason?: string | null;
   };
   balance: { availableDiamonds: string; reservedDiamonds: string; totalUnburnedDiamonds: string };
   submittedTodayDiamonds: string;
@@ -32,8 +34,11 @@ type Dashboard = {
 const shortAddress = (value: string) => value.length > 16 ? `${value.slice(0, 7)}…${value.slice(-7)}` : value;
 const displayDiamonds = (value: string) => BigInt(value).toLocaleString('en-US');
 
-/** A verified Supabase bearer token must be supplied by the real auth integration. */
-export function WithdrawalPage({ accessToken }: { accessToken?: string }) {
+/** Load browser-stored auth only after mount, so SSR and hydration render identically. */
+export function WithdrawalPage() {
+  const [accessToken, setAccessToken] = useState<string>();
+  const [authResolved, setAuthResolved] = useState(false);
+  const [withdrawalLoading, setWithdrawalLoading] = useState(true);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [amount, setAmount] = useState('');
   const [destination, setDestination] = useState('');
@@ -42,6 +47,11 @@ export function WithdrawalPage({ accessToken }: { accessToken?: string }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [requestKey, setRequestKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAccessToken(getAccessToken() ?? undefined);
+    setAuthResolved(true);
+  }, []);
 
   useEffect(() => {
     try {
@@ -57,10 +67,26 @@ export function WithdrawalPage({ accessToken }: { accessToken?: string }) {
   const load = useCallback(async () => {
     if (!accessToken) return;
     const response = await fetch('/api/withdrawals', { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store' });
-    if (!response.ok) throw new Error('Unable to load your authoritative withdrawal balance.');
-    setDashboard(await response.json() as Dashboard);
+    const result = await response.json().catch(() => ({})) as Dashboard & { code?: string; message?: string };
+    if (!response.ok) throw new Error(result.message || (result.code === 'WITHDRAWALS_DATABASE_NOT_CONFIGURED'
+      ? 'The server is missing the private Supabase URL or service key.'
+      : 'Unable to load your authoritative withdrawal balance.'));
+    setDashboard(result);
   }, [accessToken]);
-  useEffect(() => { let active = true; if (accessToken) void load().catch(() => { if (active) setError('Withdrawal data is temporarily unavailable.'); }); return () => { active = false; }; }, [accessToken, load]);
+  useEffect(() => {
+    let active = true;
+    if (!authResolved) return () => { active = false; };
+    if (!accessToken) {
+      setWithdrawalLoading(false);
+      return () => { active = false; };
+    }
+    setWithdrawalLoading(true);
+    setError('');
+    void load()
+      .catch(() => { if (active) setError('Withdrawal data is temporarily unavailable.'); })
+      .finally(() => { if (active) setWithdrawalLoading(false); });
+    return () => { active = false; };
+  }, [accessToken, authResolved, load]);
 
   const settings = dashboard?.settings;
   const parsedAmount = parseDiamondAmount(amount);
@@ -78,6 +104,11 @@ export function WithdrawalPage({ accessToken }: { accessToken?: string }) {
   }
   const remaining = dashboard && terms ? remainingDailyAllowance(terms.maxDailyWithdrawalDiamonds, BigInt(dashboard.submittedTodayDiamonds)) : null;
   const enabled = Boolean(accessToken && settings?.withdrawalsEnabled && dashboard);
+
+  if (!authResolved || withdrawalLoading) return <>
+    <div className="pagehead"><h2>Withdraw diamonds</h2><p>Redeem eligible, settled diamonds for native USDC on Solana.</p></div>
+    <div className="notice" role="status">Loading your withdrawal account…</div>
+  </>;
 
   const review = () => {
     setError('');
@@ -119,7 +150,7 @@ export function WithdrawalPage({ accessToken }: { accessToken?: string }) {
 
   return <>
     <div className="pagehead"><h2>Withdraw diamonds</h2><p>Redeem eligible, settled diamonds for native USDC on Solana.</p></div>
-    {!enabled && <div className="notice" role="status" style={{ marginBottom: 18 }}><b>Withdrawals are unavailable.</b> Your account needs secure sign-in and the withdrawal service must be enabled before a request can be submitted.</div>}
+    {!enabled && <div className="notice" role="status" style={{ marginBottom: 18 }}><b>Withdrawals are unavailable.</b> {settings?.withdrawalsUnavailableReason || error || (accessToken ? 'Withdrawal settings are loading or the server is not configured yet.' : 'Sign in to load your withdrawal account.')}</div>}
     <div className="three">
       <div className="mini-card"><small>Available diamonds</small><b>{dashboard ? `${displayDiamonds(dashboard.balance.availableDiamonds)} ◆` : 'Unavailable'}</b></div>
       <div className="mini-card"><small>Reserved diamonds</small><b>{dashboard ? `${displayDiamonds(dashboard.balance.reservedDiamonds)} ◆` : 'Unavailable'}</b></div>

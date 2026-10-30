@@ -12,9 +12,10 @@ export type TokenBalance = {
 export type RpcTransaction = {
   slot: number;
   blockTime: number | null;
-  transaction: { signatures: string[]; message: { accountKeys: string[] } };
+  transaction: { signatures: string[]; message: { accountKeys: Array<string | { pubkey: string }> } };
   meta: {
     err: unknown;
+    loadedAddresses?: { writable: string[]; readonly: string[] } | null;
     preTokenBalances?: TokenBalance[] | null;
     postTokenBalances?: TokenBalance[] | null;
   } | null;
@@ -45,7 +46,9 @@ export function verifyUsdcReceipt(input: {
   }
 
   const indexes = new Set(allBalances.filter((balance) => balance.mint === mint).map((balance) => balance.accountIndex));
-  const matchingIndex = [...indexes].find((index) => tx.transaction.message.accountKeys[index] === input.receivingTokenAccount);
+  const staticKeys = tx.transaction.message.accountKeys.map((key) => typeof key === 'string' ? key : key.pubkey);
+  const accountKeys = [...staticKeys, ...(tx.meta.loadedAddresses?.writable ?? []), ...(tx.meta.loadedAddresses?.readonly ?? [])];
+  const matchingIndex = [...indexes].find((index) => accountKeys[index] === input.receivingTokenAccount);
   if (matchingIndex === undefined) return { ok: false, reason: 'WRONG_DESTINATION' };
 
   const deltaFor = (balances: TokenBalance[] | null | undefined) => balances

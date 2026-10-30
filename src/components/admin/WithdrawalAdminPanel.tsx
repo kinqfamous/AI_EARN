@@ -5,7 +5,7 @@ import { formatUsdcBaseUnits } from '@/lib/redemption/pricing';
 import { WITHDRAWAL_STATUS_LABEL, type WithdrawalStatus } from '@/lib/withdrawals/math';
 
 type AdminData = {
-  grants: { can_review: boolean; can_refund: boolean; can_configure: boolean };
+  grants: { can_review: boolean; can_refund: boolean; can_configure: boolean; can_pay_manually?: boolean };
   settings: {
     withdrawalsEnabled: boolean; payoutExecutionEnabled: boolean;
     minWithdrawalDiamonds: string; maxDailyWithdrawalDiamonds: string;
@@ -31,6 +31,7 @@ export function WithdrawalAdminPanel({ accessToken }: { accessToken?: string }) 
   const [data, setData] = useState<AdminData | null>(null);
   const [reason, setReason] = useState('');
   const [evidenceReference, setEvidenceReference] = useState('');
+  const [payoutSignature, setPayoutSignature] = useState('');
   const [confirmNoPayout, setConfirmNoPayout] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -62,7 +63,7 @@ export function WithdrawalAdminPanel({ accessToken }: { accessToken?: string }) 
         body: JSON.stringify({ ...body, reason }),
       });
       if (!response.ok) throw new Error('Action rejected. Check permissions, status, payout attempts, and the reason.');
-      setReason(''); setEvidenceReference(''); setConfirmNoPayout(false); await load();
+      setReason(''); setEvidenceReference(''); setPayoutSignature(''); setConfirmNoPayout(false); await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Action failed.'); }
     finally { setBusy(false); }
   };
@@ -84,16 +85,17 @@ export function WithdrawalAdminPanel({ accessToken }: { accessToken?: string }) 
     </div>
     <div className="grid2" style={{ marginTop: 18 }}>
       <section className="card"><h3 className="section-title">Admin action reason</h3><p className="help">A clear reason is required and recorded in the audit trail. Refund only after every payout attempt is conclusively resolved.</p><textarea className="input" rows={3} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Reason and verification evidence" disabled={busy}/>{error && <p className="error" role="alert">{error}</p>}</section>
-      <section className="card"><h3 className="section-title">Controls</h3><p className="help">Submissions: {data.settings.withdrawalsEnabled ? 'Enabled' : 'Disabled'} · Payouts: {data.settings.payoutExecutionEnabled ? 'Enabled' : 'Disabled'}. Railway emergency switches must also be enabled before either operation runs.</p><p className="help">A completed payout cannot be refunded. Failed requests keep their diamonds reserved until an authorized refund.</p></section>
+      <section className="card"><h3 className="section-title">Controls</h3><p className="help">Withdrawal requests: {data.settings.withdrawalsEnabled ? 'Enabled' : 'Disabled'} · Automatic payout worker: {data.settings.payoutExecutionEnabled ? 'Enabled' : 'Disabled'}.</p><p className="help">After approval, use the order details below to manually send the listed net USDC amount to the user’s destination wallet. Keep the request ID and transaction signature with your payment records. A completed payout cannot be refunded.</p></section>
     </div>
     <div className="section-row"><h3 className="section-title">Recent withdrawal requests</h3></div>
-    <div className="tablewrap"><table className="table"><thead><tr><th>Request</th><th>User</th><th>Amount</th><th>Net USDC</th><th>Destination</th><th>Status</th><th>Action</th></tr></thead><tbody>
-      {data.withdrawals.length ? data.withdrawals.map((item) => <tr key={item.id}><td title={item.id}>{item.id.slice(0, 8)}…</td><td title={item.userId}>{item.userId.slice(0, 8)}…</td><td>{BigInt(item.requestedDiamonds).toLocaleString()} ◆</td><td>{formatUsdcBaseUnits(BigInt(item.netUsdcBaseUnits))}</td><td title={item.destinationWallet}>{item.destinationWallet.slice(0, 7)}…{item.destinationWallet.slice(-7)}</td><td>{WITHDRAWAL_STATUS_LABEL[item.status]}</td><td>
+    <div className="tablewrap"><table className="table"><thead><tr><th>Order ID</th><th>User ID</th><th>Diamonds</th><th>Gross USDC</th><th>Fee ({(data.settings.feeBps / 100).toFixed(2)}%)</th><th>Pay user</th><th>Destination wallet</th><th>Status</th><th>Action</th></tr></thead><tbody>
+      {data.withdrawals.length ? data.withdrawals.map((item) => <tr key={item.id}><td title={item.id}>{item.id}<button className="subtle-link" type="button" onClick={() => void navigator.clipboard?.writeText(item.id)}>Copy order ID</button></td><td title={item.userId}>{item.userId}</td><td>{BigInt(item.requestedDiamonds).toLocaleString()} ◆</td><td>{formatUsdcBaseUnits(BigInt(item.grossUsdcBaseUnits))}</td><td>{formatUsdcBaseUnits(BigInt(item.feeUsdcBaseUnits))}</td><td><b>{formatUsdcBaseUnits(BigInt(item.netUsdcBaseUnits))} USDC</b></td><td title={item.destinationWallet} style={{ minWidth: 220, overflowWrap: 'anywhere' }}>{item.destinationWallet}<button className="subtle-link" type="button" onClick={() => void navigator.clipboard?.writeText(item.destinationWallet)}>Copy wallet</button></td><td>{WITHDRAWAL_STATUS_LABEL[item.status]}</td><td>
         {item.status === 'pending_review' && data.grants.can_review && <><button className="btn" disabled={busy || reason.trim().length < 8} onClick={() => void action({ action: 'review', withdrawalId: item.id, approve: true })}>Approve</button> <button className="btn" disabled={busy || reason.trim().length < 8} onClick={() => void action({ action: 'review', withdrawalId: item.id, approve: false })}>Reject</button></>}
+        {item.status === 'approved' && data.grants.can_pay_manually && <div style={{ minWidth: 240, marginTop: 8 }}><small>Send exactly {formatUsdcBaseUnits(BigInt(item.netUsdcBaseUnits))} USDC to the destination above, then verify the finalized transaction signature here.</small><input className="input" value={payoutSignature} onChange={(event) => setPayoutSignature(event.target.value.trim())} placeholder="Solana transaction signature" autoComplete="off"/><button className="btn btn-primary" disabled={busy || reason.trim().length < 8 || payoutSignature.length < 80} onClick={() => void action({ action: 'manual_paid', withdrawalId: item.id, signature: payoutSignature })}>Verify and record payment</button></div>}
         {(item.status === 'rejected_refund_pending' || item.status === 'failed_review_required') && data.grants.can_refund && <button className="btn" disabled={busy || reason.trim().length < 12} onClick={() => void action({ action: 'refund', withdrawalId: item.id })}>Approve refund</button>}
         {item.status === 'failed_review_required' && data.grants.can_review && data.attempts.some((attempt) => attempt.withdrawalId === item.id) && data.attempts.filter((attempt) => attempt.withdrawalId === item.id).every((attempt) => attempt.status === 'failed_final') && <button className="btn" disabled={busy || reason.trim().length < 12} onClick={() => void action({ action: 'retry', withdrawalId: item.id })}>Authorize safe retry</button>}
         {data.grants.can_refund && data.attempts.filter((attempt) => attempt.withdrawalId === item.id && ['submitted', 'confirming', 'uncertain'].includes(attempt.status)).map((attempt) => <div key={attempt.attemptId} style={{ minWidth: 220, marginTop: 8 }}><small>Attempt {attempt.attemptNumber} · {attempt.status}{attempt.signature && <> · <a href={`https://explorer.solana.com/tx/${encodeURIComponent(attempt.signature)}`} target="_blank" rel="noopener noreferrer">Inspect signature</a></>}</small><label className="checkrow"><input type="checkbox" checked={confirmNoPayout} onChange={(event) => setConfirmNoPayout(event.target.checked)}/> I verified no successful payout occurred and no pending transfer can still finalize.</label><input className="input" value={evidenceReference} onChange={(event) => setEvidenceReference(event.target.value)} placeholder="RPC evidence reference"/><button className="btn" disabled={busy || !confirmNoPayout || reason.trim().length < 12 || evidenceReference.trim().length < 8} onClick={() => void action({ action: 'resolve_absent', attemptId: attempt.attemptId, confirmNoPayout, evidenceReference })}>Record no payout</button></div>)}
-      </td></tr>) : <tr><td colSpan={7}>No requests to show.</td></tr>}
+      </td></tr>) : <tr><td colSpan={9}>No requests to show.</td></tr>}
     </tbody></table></div>
     {data.grants.can_configure && <section className="card" style={{ marginTop: 20 }}><h3 className="section-title">Withdrawal settings</h3><div className="grid2" style={{ marginTop: 15 }}>
       {(['min_withdrawal_diamonds', 'max_daily_withdrawal_diamonds', 'withdrawal_fee_bps', 'diamonds_per_usdc', 'processing_notice_hours'] as const).map((key) => <label className="field" key={key}>{key.replaceAll('_', ' ')}<input className="input" type="number" min="0" value={String(settingsDraft[key] ?? '')} onChange={(event) => setSettingsDraft((current) => ({ ...current, [key]: event.target.value }))}/></label>)}

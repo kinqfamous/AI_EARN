@@ -8,6 +8,7 @@ export type Conversation = {
   utcDate: string;
   createdAt: string;
   updatedAt: string;
+  source?: 'verified' | 'unverified' | 'legacy' | 'draft';
 };
 
 export type ChatMessage = {
@@ -22,11 +23,13 @@ export type ChatMessage = {
 export type DailyChatSnapshot = {
   conversations: Conversation[];
   messages: ChatMessage[];
+  legacyImportComplete?: boolean;
 };
 
-/** Local browser implementation is development-only. Replace this with authenticated Supabase storage. */
+/** Browser cache for the authenticated server-side conversation store. */
 export interface ChatStorage {
   getDay(userId: string, utcDate: string): DailyChatSnapshot;
+  getRecent(userId: string): DailyChatSnapshot;
   upsertConversation(conversation: Conversation): void;
   upsertMessage(message: ChatMessage): void;
   deleteConversation(conversationId: string): void;

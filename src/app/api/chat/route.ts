@@ -18,7 +18,12 @@ const messageSchema = z.object({
 
 const chatRequestSchema = z.object({
   conversationId: z.string().uuid(),
+  chatRequestId: z.string().uuid(),
+  assistantMessageId: z.string().uuid(),
   utcDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  conversationTitle: z.string().trim().min(1).max(120),
+  conversationCreatedAt: z.string().datetime(),
+  userMessageCreatedAt: z.string().datetime(),
   messages: z.array(messageSchema).min(1).max(24),
 }).superRefine((value, context) => {
   if (value.messages.at(-1)?.role !== 'user') {
@@ -31,7 +36,38 @@ const chatRequestSchema = z.object({
 
 const utcDate = () => new Date().toISOString().slice(0, 10);
 const json = (status: number, body: Record<string, unknown>) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
-const isDevelopment = () => process.env.NODE_ENV === 'development';
+async function chatRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  const config = adminDbConfig();
+  if (!config.configured) throw new Error('DATABASE_NOT_CONFIGURED');
+  const response = await fetch(`${config.url}/rest/v1/rpc/${name}`, {
+    method: 'POST', headers: { apikey: config.key, Authorization: `Bearer ${config.key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args), cache: 'no-store',
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({})) as { code?: string; message?: string };
+    const failure = new Error(error.message || 'DATABASE_UNAVAILABLE') as Error & { databaseCode?: string; rpcName?: string };
+    failure.databaseCode = error.code;
+    failure.rpcName = name;
+    throw failure;
+  }
+  return response.json() as Promise<T>;
+}
+
+async function saveChatRows(userId: string, input: {
+  conversationId: string; title: string; utcDate: string; conversationCreatedAt: string; updatedAt: string;
+  messages: Array<{ id: string; role: 'user' | 'assistant'; content: string; status: string; createdAt: string }>;
+}) {
+  await adminDb('chat_conversations?on_conflict=id', {
+    method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ id: input.conversationId, user_id: userId, provenance: 'verified', title: input.title, utc_date: input.utcDate,
+      created_at: input.conversationCreatedAt, updated_at: input.updatedAt }),
+  });
+  if (input.messages.length) await adminDb('chat_messages?on_conflict=id', {
+    method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify(input.messages.map((message) => ({ id: message.id, user_id: userId, provenance: 'verified',
+      conversation_id: input.conversationId, role: message.role, content: message.content, status: message.status, created_at: message.createdAt }))),
+  });
+}
 
 function providerError(error: unknown, timedOut: boolean): { code: string; message: string; status: number } {
   if (timedOut) return { code: 'TIMEOUT', message: 'The AI request timed out. Please try again.', status: 504 };
@@ -45,28 +81,25 @@ function providerError(error: unknown, timedOut: boolean): { code: string; messa
 }
 
 export async function GET(request: Request) {
-  if (!isDevelopment()) return json(503, { code: 'AUTH_REQUIRED', message: 'Chat is unavailable until authentication and server quotas are configured.' });
+  if (!adminDbConfig().configured) return json(503, { code: 'QUOTA_UNAVAILABLE', message: 'Chat is unavailable until the secure account database is configured.' });
   let quotaResetAt: string | null = null;
-  if (adminDbConfig().configured) {
-    const session = await getVerifiedSession(request);
-    if (!session) return json(401, { code: 'AUTH_REQUIRED', message: 'Sign in with a verified account to use AI chat.' });
-    const rows = await adminDb<Array<{ reset_at: string }>>(
-      `admin_chat_quota_resets?select=reset_at&user_id=eq.${session.userId}&utc_date=eq.${utcDate()}&order=reset_at.desc&limit=1`,
-    ).catch(() => null);
-    if (!rows) return json(503, { code: 'QUOTA_UNAVAILABLE', message: 'Chat quota is temporarily unavailable.' });
-    quotaResetAt = rows[0]?.reset_at ?? null;
-  }
-  return json(200, { utcDate: utcDate(), quotaResetAt, mode: 'development' });
+  const session = await getVerifiedSession(request);
+  if (!session) return json(401, { code: 'AUTH_REQUIRED', message: 'Sign in with a verified account to use AI chat.' });
+  const rows = await adminDb<Array<{ reset_at: string }>>(
+    `admin_chat_quota_resets?select=reset_at&user_id=eq.${session.userId}&utc_date=eq.${utcDate()}&order=reset_at.desc&limit=1`,
+  ).catch(() => null);
+  if (!rows) return json(503, { code: 'QUOTA_UNAVAILABLE', message: 'Chat quota is temporarily unavailable.' });
+  quotaResetAt = rows[0]?.reset_at ?? null;
+  return json(200, { utcDate: utcDate(), quotaResetAt, mode: 'server' });
 }
 
 export async function POST(request: Request) {
-  if (!isDevelopment()) return json(503, { code: 'AUTH_REQUIRED', message: 'Chat is unavailable until authentication and server quotas are configured.' });
-  if (adminDbConfig().configured) {
-    const session = await getVerifiedSession(request);
-    if (!session) return json(401, { code: 'AUTH_REQUIRED', message: 'Sign in with a verified account to use AI chat.' });
-    const block = await getUserOperationBlock(session.userId);
-    if (block) return json(block === 'suspended' ? 403 : 503, { code: block === 'suspended' ? 'ACCOUNT_RESTRICTED' : 'MAINTENANCE', message: block === 'suspended' ? 'AI chat is unavailable while this account is restricted.' : 'AI EARN is under maintenance. Please check back soon.' });
-  }
+  if (!adminDbConfig().configured) return json(503, { code: 'QUOTA_UNAVAILABLE', message: 'Chat is unavailable until the secure account database is configured.' });
+  const session = await getVerifiedSession(request);
+  if (!session) return json(401, { code: 'AUTH_REQUIRED', message: 'Sign in with a verified account to use AI chat.' });
+  const authenticatedUserId = session.userId;
+  const block = await getUserOperationBlock(authenticatedUserId);
+  if (block) return json(block === 'suspended' ? 403 : 503, { code: block === 'suspended' ? 'ACCOUNT_RESTRICTED' : 'MAINTENANCE', message: block === 'suspended' ? 'AI chat is unavailable while this account is restricted.' : 'AI EARN is under maintenance. Please check back soon.' });
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return json(503, { code: 'KEY_MISSING', message: 'GEMINI_API_KEY is not configured on the server.' });
   if (!request.headers.get('content-type')?.includes('application/json')) return json(415, { code: 'CONTENT_TYPE', message: 'Send JSON content.' });
@@ -85,6 +118,51 @@ export async function POST(request: Request) {
   if (!parsed.success) return json(400, { code: 'VALIDATION', message: parsed.error.issues[0]?.message || 'Invalid chat request.' });
   const serverDay = utcDate();
   if (parsed.data.utcDate !== serverDay) return json(409, { code: 'DAY_CHANGED', utcDate: serverDay, message: 'A new UTC day has started. Please send your message again.' });
+
+  if (authenticatedUserId) {
+    try {
+      const reservation = await chatRpc<{ state: string; claimed?: boolean }>('reserve_eligible_chat_request', {
+        p_user_id: authenticatedUserId, p_chat_request_id: parsed.data.chatRequestId, p_utc_date: serverDay,
+      });
+      if (reservation.state === 'completed') return json(409, { code: 'CHAT_ALREADY_REWARDED', message: 'This chat request has already been completed.' });
+      if (reservation.state === 'in_progress') return json(409, { code: 'CHAT_REQUEST_IN_PROGRESS', message: 'This chat request is already being answered. Wait a moment before trying again.' });
+      if (reservation.state !== 'reserved' || reservation.claimed !== true) return json(503, {
+        code: 'CHAT_RESERVATION_MIGRATION_REQUIRED',
+        message: 'Chat reservations need an update. Apply migration 202610300018_chat_request_single_flight.sql, then retry.',
+      });
+    } catch (error) {
+      const dailyLimit = error instanceof Error && /daily chat limit/i.test(error.message);
+      const rpcError = error as (Error & { databaseCode?: string; rpcName?: string }) | null;
+      const migrationMissing = rpcError?.databaseCode === 'PGRST202' || rpcError?.databaseCode === '42883' ||
+        /reserve_eligible_chat_request.*(does not exist|could not find|schema cache)/i.test(rpcError?.message ?? '');
+      console.error('Chat reward reservation failed', {
+        rpc: rpcError?.rpcName ?? 'reserve_eligible_chat_request',
+        databaseCode: rpcError?.databaseCode ?? 'unknown',
+        databaseMessage: rpcError?.message ?? 'unknown database error',
+      });
+      if (migrationMissing) return json(503, {
+        code: 'CHAT_REWARD_MIGRATION_REQUIRED',
+        message: 'The chat reward database update is missing. Apply migrations 202610300011_authoritative_chat_diamond_minting.sql and 202610300018_chat_request_single_flight.sql, then retry.',
+      });
+      return json(dailyLimit ? 429 : 503, {
+        code: dailyLimit ? 'DAILY_CHAT_LIMIT' : 'QUOTA_UNAVAILABLE',
+        message: dailyLimit ? 'Your daily chat allowance has been used.' : 'Chat rewards are temporarily unavailable. Please try again.',
+      });
+    }
+  }
+
+  const userMessage = parsed.data.messages.at(-1)!;
+  try {
+    await saveChatRows(authenticatedUserId, {
+      conversationId: parsed.data.conversationId, title: parsed.data.conversationTitle, utcDate: serverDay,
+      conversationCreatedAt: parsed.data.conversationCreatedAt, updatedAt: new Date().toISOString(),
+      messages: [{ id: parsed.data.chatRequestId, role: 'user', content: userMessage.content, status: 'pending', createdAt: parsed.data.userMessageCreatedAt }],
+    });
+  } catch (error) {
+    if (authenticatedUserId) await chatRpc('release_eligible_chat_request', { p_user_id: authenticatedUserId, p_chat_request_id: parsed.data.chatRequestId }).catch(() => {});
+    console.error('Chat history write failed', { message: error instanceof Error ? error.message : 'unknown database error' });
+    return json(503, { code: 'CHAT_HISTORY_UNAVAILABLE', message: 'Chat history could not be saved to your account. Apply the persistent chat history migration and retry.' });
+  }
 
   const abortController = new AbortController();
   let timedOut = false;
@@ -110,6 +188,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     clearTimeout(timeout);
+    if (authenticatedUserId) await chatRpc('release_eligible_chat_request', { p_user_id: authenticatedUserId, p_chat_request_id: parsed.data.chatRequestId }).catch(() => {});
     console.error('Gemini request failed', {
       name: error instanceof Error ? error.name : typeof error,
       status: typeof error === 'object' && error !== null && 'status' in error ? error.status : undefined,
@@ -124,6 +203,7 @@ export async function POST(request: Request) {
     async start(controller) {
       const emit = (event: string, payload: Record<string, unknown>) => controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`));
       let answer = '';
+      let rewardCompleted = false;
       try {
         emit('meta', { utcDate: serverDay });
         for await (const chunk of generator) {
@@ -144,7 +224,27 @@ export async function POST(request: Request) {
         } else if (!answer.trim()) {
           emit('error', { code: 'EMPTY_RESPONSE', message: 'Gemini returned an empty response. Please retry.' });
         } else {
-          emit('done', { utcDate: serverDay });
+          let diamondsCredited = 0;
+          const completedAt = new Date().toISOString();
+          diamondsCredited = Number(await chatRpc<string | number>('complete_eligible_chat_reward', {
+            p_user_id: authenticatedUserId, p_chat_request_id: parsed.data.chatRequestId, p_completed_at: completedAt,
+          }));
+          rewardCompleted = true;
+          let historySaved = false;
+          try {
+            await saveChatRows(authenticatedUserId, {
+              conversationId: parsed.data.conversationId, title: parsed.data.conversationTitle, utcDate: serverDay,
+              conversationCreatedAt: parsed.data.conversationCreatedAt, updatedAt: completedAt,
+              messages: [
+                { id: parsed.data.chatRequestId, role: 'user', content: userMessage.content, status: 'complete', createdAt: parsed.data.userMessageCreatedAt },
+                { id: parsed.data.assistantMessageId, role: 'assistant', content: answer, status: 'complete', createdAt: completedAt },
+              ],
+            });
+            historySaved = true;
+          } catch (error) {
+            console.error('Completed chat history write failed', { message: error instanceof Error ? error.message : 'unknown database error' });
+          }
+          emit('done', { utcDate: serverDay, diamondsCredited, historySaved });
         }
       } catch (error) {
         if (!request.signal.aborted) {
@@ -152,6 +252,9 @@ export async function POST(request: Request) {
           emit('error', { code: mapped.code, message: mapped.message });
         }
       } finally {
+        if (authenticatedUserId && !rewardCompleted) {
+          await chatRpc('release_eligible_chat_request', { p_user_id: authenticatedUserId, p_chat_request_id: parsed.data.chatRequestId }).catch(() => {});
+        }
         clearTimeout(timeout);
         controller.close();
       }

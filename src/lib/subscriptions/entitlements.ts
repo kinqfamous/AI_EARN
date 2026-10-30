@@ -1,4 +1,4 @@
-import { getPlan, type PlanId } from '../config.ts';
+import type { MembershipPlan, PlanId } from '../config.ts';
 
 export type PaidPlanId = Exclude<PlanId, 'free'>;
 
@@ -24,6 +24,7 @@ export type EntitlementSummary = {
   activeSubscriptionCount: number;
   dailyChatLimit: number;
   eligibleDiamondsPerChat: number;
+  dailyDiamondPotential: number;
   isFreeFallback: boolean;
 };
 
@@ -33,13 +34,21 @@ const timestamp = (value: string): number => {
   return parsed;
 };
 
-export function calculateEntitlements(subscriptions: readonly ActiveSubscription[], at: string): EntitlementSummary {
+export function calculateEntitlements(
+  subscriptions: readonly ActiveSubscription[],
+  at: string,
+  plans: readonly MembershipPlan[],
+  freeEarnedInPeriod = 0,
+): EntitlementSummary {
   const now = timestamp(at);
+  if (!Number.isSafeInteger(freeEarnedInPeriod) || freeEarnedInPeriod < 0) throw new RangeError('Invalid Free plan-period earnings');
   const active = subscriptions.filter((subscription) => timestamp(subscription.activatedAt) <= now && now < timestamp(subscription.expiresAt));
   if (new Set(active.map((subscription) => subscription.planId)).size !== active.length) throw new RangeError('Duplicate active paid tiers are not allowed');
+  const planById = new Map(plans.filter((plan) => plan.enabled).map((plan) => [plan.id, plan]));
 
   const activeSubscriptions = active.map((subscription): SubscriptionEntitlement => {
-    const plan = getPlan(subscription.planId);
+    const plan = planById.get(subscription.planId);
+    if (!plan) throw new RangeError(`Missing enabled plan configuration: ${subscription.planId}`);
     const remainingDiamondCapacity = Math.max(0, plan.monthlyDiamondCap - Math.max(0, subscription.earnedDiamonds));
     return {
       ...subscription,
@@ -53,12 +62,16 @@ export function calculateEntitlements(subscriptions: readonly ActiveSubscription
   });
 
   if (activeSubscriptions.length === 0) {
-    const free = getPlan('free');
+    const free = planById.get('free');
+    if (!free) throw new RangeError('Missing enabled Free plan configuration');
+    const remainingDiamondCapacity = Math.max(0, free.monthlyDiamondCap - freeEarnedInPeriod);
+    const eligibleDiamondsPerChat = Math.min(free.diamondsPerEligibleChat, remainingDiamondCapacity);
     return {
       activeSubscriptions: [],
       activeSubscriptionCount: 0,
       dailyChatLimit: free.maxChatsPerUtcDay,
-      eligibleDiamondsPerChat: free.diamondsPerEligibleChat,
+      eligibleDiamondsPerChat,
+      dailyDiamondPotential: Math.min(remainingDiamondCapacity, eligibleDiamondsPerChat * free.maxChatsPerUtcDay),
       isFreeFallback: true,
     };
   }
@@ -68,6 +81,9 @@ export function calculateEntitlements(subscriptions: readonly ActiveSubscription
     activeSubscriptionCount: activeSubscriptions.length,
     dailyChatLimit: activeSubscriptions.reduce((sum, item) => sum + item.dailyChatLimit, 0),
     eligibleDiamondsPerChat: activeSubscriptions.reduce((sum, item) => sum + item.eligibleDiamondRate, 0),
+    dailyDiamondPotential: activeSubscriptions.reduce((sum, item) => sum + Math.min(
+      item.remainingDiamondCapacity, item.eligibleDiamondRate * activeSubscriptions.reduce((chats, activeItem) => chats + activeItem.dailyChatLimit, 0),
+    ), 0),
     isFreeFallback: false,
   };
 }
@@ -82,11 +98,12 @@ export type RewardContribution = {
 export function allocateStackedReward(input: {
   chatRequestId: string;
   subscriptions: readonly ActiveSubscription[];
+  plans: readonly MembershipPlan[];
   existingContributionKeys?: ReadonlySet<string>;
   completedAt: string;
 }): { totalDiamonds: number; contributions: RewardContribution[]; subscriptions: ActiveSubscription[] } {
   if (!input.chatRequestId) throw new TypeError('A chat request ID is required');
-  const summary = calculateEntitlements(input.subscriptions, input.completedAt);
+  const summary = calculateEntitlements(input.subscriptions, input.completedAt, input.plans);
   const existing = input.existingContributionKeys ?? new Set<string>();
   const contributions = summary.activeSubscriptions.flatMap((subscription) => {
     const key = `${input.chatRequestId}:${subscription.id}`;

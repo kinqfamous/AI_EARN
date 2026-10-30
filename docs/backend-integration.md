@@ -1,38 +1,56 @@
-# AI EARN backend integration notes
+# AI EARN public beta: backend and operations
 
-The application has a development-only server route for Gemini chat. Repository inspection found no connected Supabase project or authenticated app session. Do not treat local browser state as trusted identity, quota, membership, diamonds, payments, or withdrawals. Withdrawal database procedures, APIs, and gated UI are now defined in `docs/withdrawals.md`; they remain unavailable in the current demo until Supabase Auth and a database are connected. See `docs/gemini-chat.md` for chat setup and security boundaries.
+This guide describes the current repository implementation and how to configure it for a public beta. It does not claim that a production domain, Supabase project, migrations, environment variables, or provider switches have been deployed or verified. Check the deployment provider and Supabase project directly before telling users a feature is live.
 
-## Supabase data model to implement
+## Service layout
 
-Use Supabase Auth as the identity source. Store all USDC values as integer base units (USDC has six decimals) and diamond values as integers.
+- **Next.js application:** renders the web app and exposes authenticated server routes under `src/app/api`.
+- **Supabase Auth:** email/password accounts. The app validates bearer sessions on the server; the service-role key stays server-side.
+- **Supabase Postgres:** source of truth for profiles, plan catalog, subscriptions, chat quota/rewards/history, referrals, payment requests/receipts, withdrawals, notifications, admin actions, account settings, and terms acceptance.
+- **Gemini:** chat requests go through `POST /api/chat`; only the server reads `GEMINI_API_KEY`.
+- **Solana and Helius:** Solana RPC independently verifies USDC transactions; Helius sends webhook notifications to `/api/webhooks/helius`.
+- **Netlify Scheduled Function:** `settle-referrals` calls the daily referral settlement RPC hourly. Its deployed schedule and successful execution must be verified in Netlify.
 
-| Table | Core columns and constraints |
-| --- | --- |
-| `profiles` | `user_id` primary key referencing `auth.users`, username unique, display fields, timestamps |
-| `membership_plans` | Stable plan ID, name, monthly price in USDC base units, diamonds per eligible chat, daily chat limit, enabled flag, version and audit timestamps |
-| `user_subscriptions` | User, plan, status, start/end timestamps, renewal state; indexes by user and active status |
-| `conversations` | User owner, title, timestamps; RLS owner check |
-| `messages` | Conversation and user owner, role, content, provider request ID, status, timestamps; unique provider request ID where present |
-| `daily_chat_usage` | User, UTC date, reserved/completed count, plan snapshot, unique `(user_id, utc_date)` |
-| `diamond_ledger` | Append-only unique event ID, user, event type, signed integer diamond amount, source/reference, metadata, timestamp |
-| `diamond_balances` | User primary key, available/reserved integer totals, updated timestamp; maintained only by trusted database procedures |
-| `payment_intents` | User, plan snapshot, expected USDC base units, recipient and mint configuration version, state, unique allocation/reference |
-| `crypto_payments` | Unique transaction signature, intent, sender, recipient, mint, amount base units, finalized slot, verification and approval status |
-| `withdrawal_requests` | User, reserved diamonds, approved redemption-policy version, destination wallet, status, timestamps |
-| `admin_audit_logs` | Admin user, action, target, before/after JSON, timestamp, request context |
+## User and reward flows
 
-Enable RLS on every user-owned table. Policies should bind reads and writes to `auth.uid()`. Users must never insert ledger entries or mutate balance rows directly. Admin policies must check a trusted server-managed role claim; never accept a client-provided `is_admin` value.
+### Accounts and terms
 
-## Atomic server procedures
+Email signup uses PKCE and the callback URL `/auth/callback`. Signup requires a versioned terms acknowledgement. Migration `202610300020_versioned_terms_acceptance.sql` adds the database trigger and immutable acceptance record. Existing users are not asked to accept terms again at login. The terms checkbox and acceptance check apply only during signup. Apply the migration before deploying the matching application code.
 
-- Reserve one daily chat quota slot in a database transaction before calling the AI provider. Return a unique server request ID; enforce one reservation per request ID.
-- On successful, eligible completion, finalize the usage reservation and append a unique ledger event in the same transaction. Failed, empty, duplicate, ineligible, or over-budget events must not credit diamonds. Release reservations on failed AI calls.
-- Derive the plan rate and daily earning cap from the server-side plan snapshot. Treat plan configuration changes as versioned and auditable.
-- Verify finalized Solana transactions on the server against the configured native USDC mint, amount, recipient, and unique payment intent. Require administrator approval before activating a 30-day subscription.
-- Redeem only under an enabled and funded policy. Reserve diamonds and create the withdrawal request atomically; settle or release the reservation through audited state transitions.
+### Chat and diamonds
 
-## Current frontend behavior
+`POST /api/chat` verifies the signed-in user, checks account/maintenance/terms state, reserves an account-wide UTC-day chat slot, and only then calls Gemini. The server finalizes eligible diamond rewards in Postgres after a completed response. Request IDs are single-flight and reward completion is idempotent. Plan rates and caps come from `membership_plans` and each subscription's recorded earnings; wallet totals are not used as cap counters. Server-authored conversation history is stored in Supabase. Prior browser history can be imported once as separately marked, unverified legacy history. See [gemini-chat.md](gemini-chat.md) and [chat-history.md](chat-history.md).
 
-`src/lib/config.ts` is the single source for six demo plan tiers. `src/lib/mock-services/reward-engine.ts` produces in-memory demo events only after completed chat responses. The client-side quota is a UI preview and can be bypassed. Diamond balance is session-only. Payment status is a local simulation and does not activate a subscription. Gemini chat calls run through `POST /api/chat` in development mode only. The initial redemption rate is 100 diamonds per USDC, held as an unpublished draft; redemption remains disabled because no authenticated payout infrastructure or funded reserve exists. See `docs/redemption-integration.md` for rate versioning, quote locking, reservation, payout verification, and burn requirements.
+### Plans and payments
 
-No admin controls are exposed in the UI: without authenticated, server-verified admin roles, a client-only admin screen would be insecure. Implement the admin console after the trusted role and audit APIs exist.
+The membership catalog is served from Supabase. A payment request stores its plan, exact USDC amount, receiving account, and expiry. The Helius webhook is a signal only: the server independently verifies the finalized transaction before recording it. An exact match can activate the plan automatically; mismatched or unmatched receipts require authorized staff review. `PAYMENTS_ENABLED` defaults to `false` in `.env.example`; payments also require the migrations, RPC configuration, receiving wallet/token account, webhook, deployed HTTPS endpoint, and server secrets. See [solana-payments.md](solana-payments.md).
+
+### Withdrawals and referrals
+
+Withdrawal requests reserve diamonds through a database transaction and apply the stored fee and conversion settings. Payout is manual unless the separately gated execution worker is configured and verified. `WITHDRAWALS_ENABLED` and `PAYOUT_EXECUTION_ENABLED` default to `false`; never switch them on solely because the UI is visible. Referral rewards are recorded from eligible chat earnings and settled by the scheduled worker. See [withdrawals.md](withdrawals.md) and [referrals.md](referrals.md).
+
+## Public beta deployment checklist
+
+1. Review the pending Supabase migration list and apply migrations in order on staging first. Do not blindly run `npx supabase db push --linked`: it applies every pending migration. In particular, review the impact of migration `202610300017_subscription_reward_cap_defaults.sql` and verify the effective live plan catalog before publishing plan terms.
+2. Configure `NEXT_PUBLIC_SUPABASE_URL` and the public anon/publishable key for browser authentication. Configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` only as server-side secrets. Never use a `NEXT_PUBLIC_` prefix for private credentials.
+3. Configure `GEMINI_API_KEY` as a server secret. Set the production origin and Supabase Auth redirect allow-list to the deployed HTTPS domain.
+4. Configure Helius, Solana RPC, and the receiving wallet only after confirming the mainnet USDC mint and receiving token account. Leave `PAYMENTS_ENABLED=false` until a finalized test payment and automatic activation have been verified on staging.
+5. Leave withdrawal switches off until account restrictions, MFA staff review, manual reconciliation, treasury procedures, and the staging payout path have been reviewed. Manual payout is the expected initial operating mode.
+6. Deploy the Netlify scheduled function with server-side Supabase credentials. Confirm the Scheduled status, next run, and successful settlement log before advertising daily referral settlement.
+7. Run the local checks below, then perform signup, chat/reward, deposit, admin review, withdrawal reservation, and referral settlement tests on staging. Local tests do not verify live database policies or provider settings.
+
+## Local checks
+
+```bash
+npm run typecheck
+npm run test:chat
+npm run test:chat-idempotency
+npm run test:chat-history
+npm run test:payments
+npm run test:referrals
+npm run test:referral-settlement
+npm run test:financial-guards
+npm run test:admin-rbac
+```
+
+This repository supports a public beta deployment model, but passing local checks is not evidence that production migrations, webhooks, schedules, or emergency switches are live. Track those in the deployment checklist and verify them in the hosting and Supabase dashboards.

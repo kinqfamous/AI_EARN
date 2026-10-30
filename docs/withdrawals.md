@@ -1,38 +1,28 @@
-# Withdrawal implementation and rollout
+# AI EARN public beta withdrawals
 
-## What is implemented
+## Implemented flow
 
-Apply `supabase/migrations/202610300003_withdrawals.sql` after the stacked rewards and referral migrations. The migration seeds a single disabled settings row with the brief’s defaults: minimum 100 diamonds, 10,000 per UTC day, 10% fee, 100 diamonds per USDC, 24-hour notice, manual review, mainnet native USDC, and payout execution off.
+The `/withdraw` page loads account balances and withdrawal terms from Supabase. A request is accepted only when the server switches and database setting allow it, the account passes restriction/maintenance/terms checks, and the destination wallet can receive native USDC on Solana mainnet.
 
-The service route verifies a bearer token with Supabase Auth, checks the destination using the Solana SDK, and calls a service-role-only database function. That database transaction locks the user, counts every request submitted during the UTC day regardless of status, reads current settings, snapshots the conversion/fee terms, reserves the full amount, and appends one reservation ledger row. Idempotency uses a user-scoped UUID key. Integer math floors conversion and fee calculations to micro-USDC.
+The request transaction locks the user's wallet, applies the configured minimum, daily limit, conversion rate, and fee, reserves the requested diamonds, snapshots the payout terms, and writes an idempotent withdrawal record. The 10% fee is deducted from the gross amount; the record sent to staff includes the net USDC due, destination wallet/token account, fee, and request details.
 
-The recipient must already have a native USDC associated token account. The server checks its owner and mint before reserving any diamonds; it never creates accounts or charges rent. This avoids promising support for exchanges that do not accept arbitrary SPL transfers.
+Initial beta payout is manual: an authorized administrator sends the net USDC from the treasury, then records the transaction signature for independent finalized-transaction verification. Diamonds are burned only after verification. Failed or uncertain transfers remain reserved for reconciliation; administrators must not issue a second transfer while the first may still settle. Refunds require the appropriate staff permission, MFA, reason, and a resolved payout state.
 
-The worker writes a signed transaction and signature to the database before broadcasting. If broadcasting times out, it keeps the same signed bytes and signature, and may resend only those same bytes while the blockhash remains valid. It checks payout wallet USDC and SOL, verifies finalized mainnet USDC transfer details, then burns reserved diamonds in the same database transaction that marks the request complete. Network uncertainty never releases diamonds. Admin refunds require refund permission, a reason, and no live/uncertain attempt; ambiguous attempts require an audited human reconciliation attestation first.
+`/admin/withdrawals` and `/api/admin/withdrawals` are backed by Supabase staff permissions. The UI and API code are present, but a working production withdrawal service depends on the database migrations, active server configuration, admin MFA, and a verified funded treasury.
 
-The user interface at `/withdraw` shows authoritative settings, balances, fee breakdown, confirmation, notices, and history when given a real Supabase session. `/admin/withdrawals` and `/api/admin/withdrawals` enforce database-backed administrator permissions. In this checkout, the app still uses simulated login and browser-only demo rewards, so the screen remains disabled and the component receives no authenticated token.
+## Public beta configuration
 
-## Required production setup
+1. Apply and verify the Supabase migrations on staging in order, including withdrawals migrations `202610300003_withdrawals.sql` and `202610300012_manual_withdrawal_payouts.sql`, plus Auth/profile and admin migrations they depend on.
+2. Configure server-side `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and a Solana RPC URL (`SOLANA_RPC_URL`, or `HELIUS_API_KEY`). Configure `SOLANA_PAYOUT_WALLET_ADDRESS` as the public treasury address. Do not put any private key or service secret in a `NEXT_PUBLIC_*` variable.
+3. Set and verify the database withdrawal settings and `WITHDRAWALS_ENABLED=true` only after staging proves request reservation, manual send, finalized signature verification, diamond burn, refund, and reconciliation flows.
+4. Keep `PAYOUT_EXECUTION_ENABLED=false` for manual payout. A signing key and automated payout worker are not required for this operating mode.
+5. Enable MFA (`aal2`) for staff who review payouts, refunds, or withdrawal settings. Keep enough mainnet USDC and SOL in the treasury and have a documented manual reconciliation process before accepting requests.
 
-1. Configure Supabase Auth and a production Postgres project, then apply migrations `202610300001`, `202610300002`, and `202610300003` in order. Review them in staging first; this workspace has no connected Supabase project, so they have not been applied or SQL integration-tested.
-2. Add `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SOLANA_RPC_URL` (or `HELIUS_API_KEY`), `SOLANA_PAYOUT_WALLET_ADDRESS`, and a server-only `SOLANA_PAYOUT_SIGNING_KEY` to Railway. The signing key format accepted by the worker is the JSON array exported by Solana CLI. Never use a `NEXT_PUBLIC_` variable for server secrets.
-3. The treasury signer must match its public wallet, and that wallet must have enough native USDC and SOL for approved requests and network fees. The worker requires an existing payout USDC token account. Keep `WITHDRAWALS_ENABLED=false` and `PAYOUT_EXECUTION_ENABLED=false` until auth, migration, admin setup, RPC checks, signer matching, treasury liquidity, and incident procedures are verified.
-4. Grant administrator permissions by inserting the designated Supabase Auth user ID into `withdrawal_admins` with only the needed `can_review`, `can_refund`, or `can_configure` bits. This is a privileged database operation; do not expose table writes in the browser.
-5. Deploy a separate Node 22 Railway service with start command `npm run withdrawals:worker` and Cron Schedule `*/5 * * * *` (UTC). Railway runs cron schedules at least five minutes apart and skips a run if its prior execution is still active, so monitor run duration and failures. The worker exits after each batch. It reconciles finalized transfers even while new payout execution is paused.
-6. Only after the service is verified end to end with testnet/staging funds and a reviewed mainnet treasury, enable `payout_execution_enabled` in the database and the matching Railway emergency flag. Separately enable submissions with the database setting and `WITHDRAWALS_ENABLED=true`.
+The `.env.example` file keeps withdrawal switches off. No production deployment, live database settings, treasury funding, or actual payout has been verified by local checks. Review every pending migration before `npx supabase db push --linked`; it applies the full pending set.
 
-## Environment variables
+## Recovery and checks
 
-See `.env.example`. `WITHDRAWALS_ENABLED` and `PAYOUT_EXECUTION_ENABLED` are emergency deployment switches; the database settings remain the business-rule source. The current UI has no real auth provider/token handoff, and no withdrawal or payout is possible until that integration exists.
-
-## Recovery and limitations
-
-- A failed request stays reserved. Only an administrator with refund permission can release it after all payout attempts are resolved.
-- A timeout or missing signature status is ambiguous. Never create a replacement payout while an earlier signature may still settle. Admin no-payout attestations are recorded in the audit log.
-- A finalized transfer with a database failure is safely retried through the same verified signature and idempotent burn transaction.
-- There is no webhook dependency; the cron worker polls Solana and the database. Railway timing is not exact, so the 24-hour notice is an estimate, not a guarantee.
-- There is no connected production auth, admin identity setup, funding reserve, signed mainnet transfer, alerting integration, or staging database in this workspace. The UI/API are fail-closed until configured. Passing local tests and builds is not a security audit.
-
-## Checks
-
-Run `npm run typecheck`, `npm run test:redemption`, `npm run test:referrals`, `node --check scripts/withdrawal-worker.mjs`, and `npm run build`. SQL behavior requires integration tests in a Supabase staging project before deployment.
+- A failed or uncertain request stays reserved until the transfer status is resolved.
+- A finalized transfer with a database failure is retried using the same verified signature and idempotent completion path.
+- The user request switch is separate from the payout execution switch. Manual review can run with automated signing disabled.
+- Test policy/math locally with `npm run test:redemption`, guards with `npm run test:financial-guards`, and type correctness with `npm run typecheck`. Validate SQL functions, RLS, MFA enforcement, and the end-to-end mainnet payout procedure on staging before production.

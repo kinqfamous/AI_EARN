@@ -1,6 +1,9 @@
 import { profileRpc } from '@/lib/profile-api';
+import { getVerifiedSession } from '@/lib/admin/auth';
 export async function POST(request: Request) {
   const headers = { 'Cache-Control': 'no-store' };
+  const session = await getVerifiedSession(request);
+  if (!session) return Response.json({ code: 'AUTH_REQUIRED' }, { status: 401, headers });
   let body: { referralCode?: unknown };
   try { body = await request.json(); } catch { return Response.json({ code: 'INVALID_REQUEST' }, { status: 400, headers }); }
   if (typeof body.referralCode !== 'string' || body.referralCode.length > 32) return Response.json({ code: 'INVALID_CODE' }, { status: 400, headers });
