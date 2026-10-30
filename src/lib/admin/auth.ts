@@ -1,0 +1,87 @@
+import 'server-only';
+import { isMfaSatisfied, primaryAdminEmailMatches } from './permissions';
+
+type AuthUser = { id?: unknown; email?: unknown; email_confirmed_at?: unknown };
+export type StaffRole = 'super_admin' | 'moderator';
+export type ManagementContext = { userId: string; email: string; role: StaffRole; aal2: boolean; bearer: string };
+export type VerifiedSession = { userId: string; email: string; bearer: string; aal2: boolean };
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function adminDbConfig() {
+  const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim().replace(/\/$/, '');
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  return { url, key, configured: Boolean(url && key) };
+}
+
+export async function adminDb<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const config = adminDbConfig();
+  if (!config.configured) throw new Error('Management database is not configured');
+  const response = await fetch(`${config.url}/rest/v1/${path}`, {
+    ...init,
+    headers: { apikey: config.key, Authorization: `Bearer ${config.key}`, 'Content-Type': 'application/json', ...init.headers },
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('Management database request failed');
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+export async function adminRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  return adminDb<T>(`rpc/${name}`, { method: 'POST', body: JSON.stringify(args) });
+}
+
+function tokenAal(token: string): string | null {
+  try {
+    const part = token.split('.')[1];
+    const claims = JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as { aal?: unknown; exp?: unknown };
+    if (typeof claims.exp !== 'number' || claims.exp <= Math.floor(Date.now() / 1000)) return null;
+    return typeof claims.aal === 'string' ? claims.aal : null;
+  } catch { return null; }
+}
+
+export async function getVerifiedSession(request: Request): Promise<VerifiedSession | null> {
+  const config = adminDbConfig();
+  if (!config.configured) return null;
+  const bearer = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
+  if (!bearer || bearer === config.key) return null;
+  const response = await fetch(`${config.url}/auth/v1/user`, {
+    headers: { apikey: config.key, Authorization: `Bearer ${bearer}` }, cache: 'no-store',
+  }).catch(() => null);
+  if (!response?.ok) return null;
+  const user = await response.json().catch(() => null) as AuthUser | null;
+  if (!user || typeof user.id !== 'string' || !uuid.test(user.id) || typeof user.email !== 'string' ||
+      typeof user.email_confirmed_at !== 'string') return null;
+  const email = user.email.trim().toLowerCase();
+  return { userId: user.id, email, aal2: isMfaSatisfied(tokenAal(bearer)), bearer };
+}
+
+export async function getManagementContext(request: Request): Promise<ManagementContext | null> {
+  const session = await getVerifiedSession(request);
+  if (!session) return null;
+  const { userId, email, bearer, aal2 } = session;
+  const roles = await adminDb<Array<{ role: StaffRole }>>(`admin_staff_roles?select=role&user_id=eq.${userId}`).catch(() => []);
+  const configuredAdmin = (process.env.AI_EARN_ADMIN_EMAIL || '').trim().toLowerCase();
+  const role = roles[0]?.role;
+  if (!role || !['super_admin', 'moderator'].includes(role)) return null;
+  if (role === 'super_admin' && !primaryAdminEmailMatches(email, configuredAdmin)) return null;
+  const restricted = await adminRpc<boolean>('admin_user_is_restricted', { p_user_id: userId }).catch(() => true);
+  if (restricted) return null;
+  return { userId, email, role, aal2, bearer };
+}
+
+export async function getUserOperationBlock(userId: string): Promise<'suspended' | 'maintenance' | null> {
+  if (await adminRpc<boolean>('admin_user_is_restricted', { p_user_id: userId }).catch(() => true)) return 'suspended';
+  const rows = await adminDb<Array<{ setting_value: { enabled?: boolean } }>>('admin_platform_settings?select=setting_value&setting_key=eq.maintenance').catch(() => null);
+  if (!rows) return 'maintenance';
+  if (rows[0]?.setting_value?.enabled) {
+    const staff = await adminDb<Array<{ role: string }>>(`admin_staff_roles?select=role&user_id=eq.${userId}`).catch(() => []);
+    if (!staff.length) return 'maintenance';
+  }
+  return null;
+}
+
+export function isSuperAdmin(context: ManagementContext | null): context is ManagementContext & { role: 'super_admin' } {
+  return context?.role === 'super_admin';
+}
+
+export function noStoreHeaders() { return { 'Cache-Control': 'no-store, max-age=0' }; }

@@ -1,0 +1,22 @@
+import { authenticateSupabaseUser } from '@/lib/withdrawals/server';
+
+export function supabasePublicApiConfig() {
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL)?.trim().replace(/\/$/, '') ?? '';
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? '';
+  return { supabaseUrl, serviceKey, configured: Boolean(supabaseUrl && serviceKey) };
+}
+export async function databaseRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  const config = supabasePublicApiConfig();
+  if (!config.configured) throw new Error('DATABASE_NOT_CONFIGURED');
+  const response = await fetch(`${config.supabaseUrl}/rest/v1/rpc/${name}`, {
+    method: 'POST', headers: { apikey: config.serviceKey, Authorization: `Bearer ${config.serviceKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args), cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('DATABASE_UNAVAILABLE');
+  return response.json() as Promise<T>;
+}
+export async function requireUser(request: Request) {
+  const config = { ...supabasePublicApiConfig(), rpcUrl: '', payoutWallet: '', signerConfigured: false, submissionEmergencyEnabled: false, payoutEmergencyEnabled: false, configured: supabasePublicApiConfig().configured };
+  if (!config.configured) return null;
+  return authenticateSupabaseUser(config, request.headers.get('authorization'));
+}

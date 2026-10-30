@@ -1,0 +1,84 @@
+import { Connection } from '@solana/web3.js';
+
+export type WithdrawalServerConfig = Readonly<{
+  supabaseUrl: string;
+  serviceKey: string;
+  rpcUrl: string;
+  payoutWallet: string;
+  signerConfigured: boolean;
+  submissionEmergencyEnabled: boolean;
+  payoutEmergencyEnabled: boolean;
+  configured: boolean;
+}>;
+
+export function withdrawalServerConfig(): WithdrawalServerConfig {
+  const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/$/, '') ?? '';
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? '';
+  const explicitRpc = process.env.SOLANA_RPC_URL?.trim() ?? '';
+  const heliusKey = process.env.HELIUS_API_KEY?.trim() ?? '';
+  const rpcUrl = explicitRpc || (heliusKey ? `https://mainnet.helius-rpc.com/?api-key=${encodeURIComponent(heliusKey)}` : '');
+  const payoutWallet = process.env.SOLANA_PAYOUT_WALLET_ADDRESS?.trim() ?? '';
+  const signerConfigured = Boolean(process.env.SOLANA_PAYOUT_SIGNING_KEY?.trim());
+  const mainnet = (process.env.SOLANA_NETWORK?.trim() ?? 'mainnet-beta') === 'mainnet-beta';
+  const mint = (process.env.SOLANA_USDC_MINT?.trim() ?? 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v') === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+  return {
+    supabaseUrl, serviceKey, rpcUrl, payoutWallet, signerConfigured,
+    submissionEmergencyEnabled: process.env.WITHDRAWALS_ENABLED === 'true',
+    payoutEmergencyEnabled: process.env.PAYOUT_EXECUTION_ENABLED === 'true',
+    configured: Boolean(supabaseUrl && serviceKey && rpcUrl && payoutWallet && mainnet && mint),
+  };
+}
+
+export function mainnetConnection(config: WithdrawalServerConfig): Connection {
+  if (!config.rpcUrl || !/^https:\/\//.test(config.rpcUrl)) throw new Error('A secure Solana mainnet RPC is required');
+  return new Connection(config.rpcUrl, 'finalized');
+}
+
+export async function authenticateSupabaseUser(config: WithdrawalServerConfig, authorization: string | null): Promise<string | null> {
+  const bearer = authorization?.match(/^Bearer (\S+)$/i)?.[1];
+  if (!bearer || bearer === config.serviceKey) return null;
+  const response = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
+    headers: { apikey: config.serviceKey, Authorization: `Bearer ${bearer}` },
+    cache: 'no-store',
+  });
+  if (!response.ok) return null;
+  const user = await response.json() as { id?: unknown };
+  return typeof user.id === 'string' && /^[0-9a-f-]{36}$/i.test(user.id) ? user.id : null;
+}
+
+export async function supabaseServiceRequest<T>(
+  config: WithdrawalServerConfig, path: string, init: RequestInit = {},
+): Promise<T> {
+  const response = await fetch(`${config.supabaseUrl}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: config.serviceKey,
+      Authorization: `Bearer ${config.serviceKey}`,
+      'Content-Type': 'application/json',
+      ...init.headers,
+    },
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({})) as { message?: string };
+    throw new Error(error.message || 'Withdrawal database operation failed');
+  }
+  return response.json() as Promise<T>;
+}
+
+export async function supabaseUserRequest<T>(
+  config: WithdrawalServerConfig, bearer: string, path: string, init: RequestInit = {},
+): Promise<T> {
+  const response = await fetch(`${config.supabaseUrl}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: config.serviceKey,
+      Authorization: `Bearer ${bearer}`,
+      'Content-Type': 'application/json',
+      ...init.headers,
+    },
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('Administrator action was rejected');
+  return response.json() as Promise<T>;
+}

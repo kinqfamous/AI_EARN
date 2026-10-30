@@ -1,0 +1,49 @@
+{
+  "name": "ai-earn-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.6 <23"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "next lint",
+    "test:redemption": "node --experimental-strip-types tests/redemption.test.mjs",
+    "test:chat": "node --experimental-strip-types tests/chat.test.mjs",
+    "test:chat-client": "node --experimental-strip-types tests/chat-client.test.mjs",
+    "test:payments": "node --experimental-strip-types tests/payments-verification.test.mjs",
+    "test:subscriptions": "node --experimental-strip-types tests/subscription-entitlements.test.mjs",
+    "test:referrals": "node --experimental-strip-types tests/referrals.test.mjs",
+    "test:leaderboard": "node --experimental-strip-types tests/leaderboard-privacy.test.mjs",
+    "test:admin-rbac": "node --experimental-strip-types tests/admin-rbac.test.mjs",
+    "withdrawals:worker": "node --experimental-strip-types scripts/withdrawal-worker.mjs"
+  },
+  "dependencies": {
+    "@google/genai": "^2.32.0",
+    "@hookform/resolvers": "^3.9.1",
+    "@solana/spl-token": "0.4.15",
+    "@solana/web3.js": "1.99.0",
+    "bs58": "6.0.0",
+    "framer-motion": "^11.11.17",
+    "lucide-react": "^0.468.0",
+    "next": "^14.2.21",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-hook-form": "^7.54.2",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "autoprefixer": "^10.4.20",
+    "eslint": "^8.57.1",
+    "eslint-config-next": "^14.2.35",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.16",
+    "typescript": "^5.7.2"
+  }
+}
