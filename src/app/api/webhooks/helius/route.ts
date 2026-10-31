@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { databaseRpc } from '@/lib/public-api';
-import { paymentConfiguration, paymentServiceReady } from '@/lib/payments/config';
+import { logPaymentConfigurationFailure, paymentConfiguration, paymentConfigurationIssues } from '@/lib/payments/config';
 import { verifyFinalizedUsdcSignature } from '@/lib/payments/server';
 
 export const runtime = 'nodejs';
@@ -13,7 +13,11 @@ function sameSecret(a: string, b: string) {
 
 export async function POST(request: Request) {
   const config = paymentConfiguration();
-  if (!paymentServiceReady() || !config.heliusWebhookSecret) return Response.json({ code: 'WEBHOOK_NOT_CONFIGURED' }, { status: 503 });
+  const configurationIssues = paymentConfigurationIssues();
+  if (configurationIssues.length) {
+    logPaymentConfigurationFailure('/api/webhooks/helius', configurationIssues);
+    return Response.json({ code: 'WEBHOOK_NOT_CONFIGURED' }, { status: 503 });
+  }
   const authorization = request.headers.get('authorization') ?? '';
   if (!sameSecret(authorization, config.heliusWebhookSecret) && !sameSecret(authorization, `Bearer ${config.heliusWebhookSecret}`)) {
     return Response.json({ code: 'UNAUTHORIZED' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });

@@ -10,6 +10,16 @@ export type MembershipPlan = {
   enabled: boolean;
 };
 
+export type PublicSubscriptionPromotion = {
+  id: string;
+  planId: PlanId;
+  name: string;
+  discountType: 'percentage' | 'fixed_usd';
+  discountValue: number;
+  endAt: string;
+  bannerText: string | null;
+};
+
 export const DEMO_CONFIG = {
   redemption: {
     enabled: false,

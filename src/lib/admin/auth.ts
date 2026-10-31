@@ -8,7 +8,7 @@ export type VerifiedSession = { userId: string; email: string; createdAt: string
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function adminDbConfig() {
-  const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim().replace(/\/$/, '');
+  const url = (process.env.SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || '').replace(/\/$/, '');
   const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   return { url, key, configured: Boolean(url && key) };
 }
@@ -21,9 +21,23 @@ export async function adminDb<T>(path: string, init: RequestInit = {}): Promise<
     headers: { apikey: config.key, Authorization: `Bearer ${config.key}`, 'Content-Type': 'application/json', ...init.headers },
     cache: 'no-store',
   });
-  if (!response.ok) throw new Error('Management database request failed');
+  if (!response.ok) {
+    const details = await response.json().catch(() => ({})) as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown };
+    const error = new Error(typeof details.message === 'string' ? details.message : 'Management database request failed') as Error & {
+      status?: number; databaseCode?: string; databaseDetails?: string; databaseHint?: string;
+    };
+    error.status = response.status;
+    if (typeof details.code === 'string') error.databaseCode = details.code;
+    if (typeof details.details === 'string') error.databaseDetails = details.details;
+    if (typeof details.hint === 'string') error.databaseHint = details.hint;
+    throw error;
+  }
   if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+  // PostgREST returns an empty body for successful writes using
+  // `Prefer: return=minimal` (often status 201). Do not try to JSON-parse it.
+  const body = await response.text();
+  if (!body.trim()) return undefined as T;
+  return JSON.parse(body) as T;
 }
 
 export async function adminRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {

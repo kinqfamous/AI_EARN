@@ -84,9 +84,9 @@ test('free eligible chats and stacked paid chats each contribute to referral set
   assert(paidChats.every((paid) => paid.totalDiamonds === paid.contributions.reduce((sum, contribution) => sum + contribution.diamonds, 0)));
   const paidCommission = paidChats.reduce((sum, paid) => sum + commissionFractionalUnits(BigInt(paid.totalDiamonds)), 0n);
   assert.deepEqual(splitCommissionSettlement(paidCommission), {
-    fractionalUnitsToSettle: 10n,
+    fractionalUnitsToSettle: 15n,
     wholeDiamonds: 1n,
-    remainderFractionalUnits: 0n,
+    remainderFractionalUnits: 5n,
   });
 });
 

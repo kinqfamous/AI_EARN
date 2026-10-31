@@ -22,8 +22,11 @@ const chatRequestSchema = z.object({
   assistantMessageId: z.string().uuid(),
   utcDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   conversationTitle: z.string().trim().min(1).max(120),
-  conversationCreatedAt: z.string().datetime(),
-  userMessageCreatedAt: z.string().datetime(),
+  // PostgREST can serialize timestamptz values with either `Z` or `+00:00`.
+  // Both are valid RFC 3339 UTC timestamps and occur when a saved conversation
+  // is loaded before the user sends the next message.
+  conversationCreatedAt: z.string().datetime({ offset: true }),
+  userMessageCreatedAt: z.string().datetime({ offset: true }),
   messages: z.array(messageSchema).min(1).max(24),
 }).superRefine((value, context) => {
   if (value.messages.at(-1)?.role !== 'user') {
@@ -160,8 +163,17 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (authenticatedUserId) await chatRpc('release_eligible_chat_request', { p_user_id: authenticatedUserId, p_chat_request_id: parsed.data.chatRequestId }).catch(() => {});
-    console.error('Chat history write failed', { message: error instanceof Error ? error.message : 'unknown database error' });
-    return json(503, { code: 'CHAT_HISTORY_UNAVAILABLE', message: 'Chat history could not be saved to your account. Apply the persistent chat history migration and retry.' });
+    const databaseError = error as (Error & { status?: number; databaseCode?: string; databaseDetails?: string; databaseHint?: string }) | null;
+    console.error('Chat history write failed', {
+      status: databaseError?.status ?? 'unknown', code: databaseError?.databaseCode ?? 'unknown',
+      message: databaseError?.message ?? 'unknown database error', details: databaseError?.databaseDetails,
+      hint: databaseError?.databaseHint,
+    });
+    const networkReason = databaseError?.message
+      ? databaseError.message.replace(/https?:\/\/\S+/gi, '[url]').replace(/[^a-zA-Z0-9 _.-]/g, '').slice(0, 80)
+      : 'unknown';
+    const reference = `CHAT_HISTORY_UNAVAILABLE:${databaseError?.status ?? 'unknown'}:${databaseError?.databaseCode ?? 'unknown'}:${networkReason || 'unknown'}`;
+    return json(503, { code: 'CHAT_HISTORY_UNAVAILABLE', message: `Chat history could not be saved to your account. Reference: ${reference}` });
   }
 
   const abortController = new AbortController();
@@ -242,7 +254,12 @@ export async function POST(request: Request) {
             });
             historySaved = true;
           } catch (error) {
-            console.error('Completed chat history write failed', { message: error instanceof Error ? error.message : 'unknown database error' });
+            const databaseError = error as (Error & { status?: number; databaseCode?: string; databaseDetails?: string; databaseHint?: string }) | null;
+            console.error('Completed chat history write failed', {
+              status: databaseError?.status ?? 'unknown', code: databaseError?.databaseCode ?? 'unknown',
+              message: databaseError?.message ?? 'unknown database error', details: databaseError?.databaseDetails,
+              hint: databaseError?.databaseHint,
+            });
           }
           emit('done', { utcDate: serverDay, diamondsCredited, historySaved });
         }

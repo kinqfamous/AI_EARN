@@ -1,0 +1,58 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { getAccessToken } from '@/lib/supabase/auth';
+
+type Promotion = Record<string, unknown> & { id: string; name: string; planIds: string[] };
+const paidPlans = ['starter', 'basic', 'pro', 'business', 'elite'];
+async function api(init?: RequestInit) {
+  const token = getAccessToken();
+  const response = await fetch('/api/admin/promotions', { ...init, headers: { ...(init?.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init?.body ? { 'Content-Type': 'application/json' } : {}) }, cache: 'no-store' });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(String(data.code || 'PROMOTIONS_UNAVAILABLE'));
+  return data;
+}
+
+export function PromotionManagementPanel() {
+  const [items, setItems] = useState<Promotion[]>([]);
+  const [redemptions, setRedemptions] = useState<Array<Record<string, unknown>>>([]);
+  const [audits, setAudits] = useState<Array<Record<string, unknown>>>([]);
+  const [metrics, setMetrics] = useState<Record<string, unknown>>({});
+  const [editing, setEditing] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ name: '', description: '', planIds: ['starter'], discountType: 'percentage', discountValue: '20', startAt: '', endAt: '', status: 'draft', visibility: 'public', promoCode: '', bannerText: '', maxRedemptions: '', perUserLimit: '' });
+  const load = useCallback(async () => { const data = await api(); setItems(data.promotions || []); setRedemptions(data.redemptions || []); setAudits(data.audits || []); setMetrics(data.metrics || {}); }, []);
+  useEffect(() => { void load().catch((e) => setError(e.message)); }, [load]);
+  const change = (key: string, value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const selectPlans = (plan: string, checked: boolean) => setForm((current) => ({ ...current, planIds: checked ? [...new Set([...current.planIds, plan])] : current.planIds.filter((x) => x !== plan) }));
+  const startEdit = (promotion: Promotion) => {
+    setEditing(promotion.id);
+    setForm({ name: promotion.name, description: String(promotion.description || ''), planIds: promotion.planIds, discountType: String(promotion.discount_type), discountValue: String(promotion.discount_value), startAt: String(promotion.start_at).slice(0, 16), endAt: String(promotion.end_at).slice(0, 16), status: String(promotion.status), visibility: String(promotion.visibility), promoCode: String(promotion.promo_code || ''), bannerText: String(promotion.banner_text || ''), maxRedemptions: String(promotion.max_redemptions || ''), perUserLimit: String(promotion.per_user_limit || '') });
+  };
+  const submit = async () => {
+    if (form.planIds.length === 0 || !form.startAt || !form.endAt) { setError('Choose at least one paid plan and both dates.'); return; }
+    setSaving(true); setError('');
+    const payload = { ...form, discountValue: Number(form.discountValue), startAt: new Date(form.startAt).toISOString(), endAt: new Date(form.endAt).toISOString(), maxRedemptions: form.maxRedemptions || null, perUserLimit: form.perUserLimit || null };
+    try { await api({ method: editing ? 'PATCH' : 'POST', body: JSON.stringify(editing ? { id: editing, payload } : payload) }); setEditing(null); setForm({ name: '', description: '', planIds: ['starter'], discountType: 'percentage', discountValue: '20', startAt: '', endAt: '', status: 'draft', visibility: 'public', promoCode: '', bannerText: '', maxRedemptions: '', perUserLimit: '' }); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'PROMOTION_SAVE_FAILED'); } finally { setSaving(false); }
+  };
+  const removeDraft = async (promotion: Promotion) => {
+    if (promotion.status !== 'draft' || redemptions.some((row) => row.promotion_id === promotion.id)) return;
+    if (!window.confirm(`Delete unused draft “${promotion.name}”? This is recorded in the audit trail.`)) return;
+    try { await api({ method: 'DELETE', body: JSON.stringify({ id: promotion.id }) }); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'PROMOTION_DELETE_FAILED'); }
+  };
+  const metric = (key: string) => Number(metrics[key] || 0);
+  const metricBig = (key: string) => { const value = String(metrics[key] || '0'); return /^\d+$/.test(value) ? BigInt(value) : 0n; };
+  const totalDiscount = metricBig('discountGrantedCents');
+  const revenueBaseUnits = metricBig('promotionRevenueBaseUnits');
+  const usdCents = (cents: bigint) => `$${(cents / 100n).toLocaleString()}.${String(cents % 100n).padStart(2, '0')}`;
+  const usdBaseUnits = (base: bigint) => `$${(base / 1_000_000n).toLocaleString()}.${String(base % 1_000_000n).padStart(6, '0')}`;
+  return <div className="subscription-list">
+    <div className="management-metrics"><article className="mini-card"><small>Total promotions</small><b>{metric('totalPromotions')}</b></article><article className="mini-card"><small>Active</small><b>{metric('activePromotions')}</b></article><article className="mini-card"><small>Scheduled</small><b>{metric('scheduledPromotions')}</b></article><article className="mini-card"><small>Expired</small><b>{metric('expiredPromotions')}</b></article><article className="mini-card"><small>Redemptions</small><b>{metric('totalRedemptions')}</b></article><article className="mini-card"><small>Discount value · actual revenue</small><b>{usdCents(totalDiscount)} · {usdBaseUnits(revenueBaseUnits)}</b></article></div>
+    <section className="card form-card" style={{ maxWidth: 'none' }}><h3 className="section-title">{editing ? 'Edit promotion' : 'Create promotion'}</h3><div className="grid2"><label className="field">Name<input className="input" value={form.name} onChange={(e) => change('name', e.target.value)}/></label><label className="field">Description<input className="input" value={form.description} onChange={(e) => change('description', e.target.value)}/></label><label className="field">Discount type<select className="input" value={form.discountType} onChange={(e) => change('discountType', e.target.value)}><option value="percentage">Percentage</option><option value="fixed_usd">Fixed USD</option></select></label><label className="field">Discount value<input className="input" type="number" min="0.01" step="0.01" value={form.discountValue} onChange={(e) => change('discountValue', e.target.value)}/></label><label className="field">Starts (local time; stored UTC)<input className="input" type="datetime-local" value={form.startAt} onChange={(e) => change('startAt', e.target.value)}/></label><label className="field">Ends (local time; stored UTC)<input className="input" type="datetime-local" value={form.endAt} onChange={(e) => change('endAt', e.target.value)}/></label><label className="field">Status<select className="input" value={form.status} onChange={(e) => change('status', e.target.value)}>{['draft','scheduled','active','paused','expired','cancelled'].map((x) => <option key={x}>{x}</option>)}</select></label><label className="field">Visibility<select className="input" value={form.visibility} onChange={(e) => change('visibility', e.target.value)}><option value="public">Public</option><option value="code_only">Code only</option></select></label><label className="field">Coupon code<input className="input" value={form.promoCode} onChange={(e) => change('promoCode', e.target.value.toUpperCase())} placeholder="Optional public code"/></label><label className="field">Banner text<input className="input" value={form.bannerText} onChange={(e) => change('bannerText', e.target.value)}/></label><label className="field">Maximum redemptions<input className="input" type="number" min="1" value={form.maxRedemptions} onChange={(e) => change('maxRedemptions', e.target.value)}/></label><label className="field">Per-user limit<input className="input" type="number" min="1" value={form.perUserLimit} onChange={(e) => change('perUserLimit', e.target.value)}/></label></div><fieldset className="field"><legend>Paid tiers</legend><div className="actions">{paidPlans.map((plan) => <label className="checkrow" key={plan}><input type="checkbox" checked={form.planIds.includes(plan)} onChange={(e) => selectPlans(plan, e.target.checked)}/>{plan}</label>)}</div></fieldset><div className="actions"><button className="btn btn-primary" disabled={saving || !form.name.trim()} onClick={() => void submit()}>{saving ? 'Saving…' : editing ? 'Save new version' : 'Create promotion'}</button>{editing && <button className="btn" onClick={() => setEditing(null)}>Cancel</button>}</div>{error && <p role="status">{error}</p>}</section>
+    <section className="card"><h3 className="section-title">Discount promotions</h3><div className="tablewrap"><table className="table"><thead><tr><th>Name</th><th>Plans</th><th>Discount</th><th>Window</th><th>Status</th><th>Redemptions</th><th>Action</th></tr></thead><tbody>{items.map((item) => { const count = redemptions.filter((r) => r.promotion_id === item.id).length; return <tr key={item.id}><td>{item.name}</td><td>{item.planIds.join(', ')}</td><td>{item.discount_type === 'percentage' ? `${item.discount_value}%` : `$${item.discount_value}`}</td><td>{new Date(String(item.start_at)).toLocaleString()} – {new Date(String(item.end_at)).toLocaleString()}</td><td>{String(item.status)}</td><td>{count}</td><td><div className="actions"><button className="btn" onClick={() => startEdit(item)}>Edit / status</button><button className="btn" disabled={item.status !== 'draft' || count > 0} onClick={() => void removeDraft(item)}>Delete draft</button></div></td></tr>; })}</tbody></table></div></section>
+    <section className="card"><h3 className="section-title">Recent redemptions</h3><div className="tablewrap"><table className="table"><thead><tr><th>When</th><th>User</th><th>Plan</th><th>Regular</th><th>Discount</th><th>Paid</th></tr></thead><tbody>{redemptions.map((row) => <tr key={String(row.id)}><td>{String(row.redeemed_at)}</td><td>{String(row.user_id)}</td><td>{String(row.plan_id)}</td><td>${(Number(row.regular_price_usd_cents)/100).toFixed(2)}</td><td>${(Number(row.discount_amount_usd_cents)/100).toFixed(2)}</td><td>${(Number(row.final_price_usd_cents)/100).toFixed(2)}</td></tr>)}</tbody></table></div><details><summary>Audit trail</summary>{audits.map((row) => <div className="subscription-row" key={String(row.id)}><span>{String(row.action)} · {String(row.actor_user_id)} · {String(row.created_at)}</span></div>)}</details></section>
+  </div>;
+}

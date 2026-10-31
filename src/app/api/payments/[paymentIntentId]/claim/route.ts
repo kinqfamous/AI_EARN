@@ -1,5 +1,5 @@
 import { databaseRpc, requireUser } from '@/lib/public-api';
-import { paymentConfiguration, paymentServiceReady } from '@/lib/payments/config';
+import { logPaymentConfigurationFailure, paymentConfiguration, paymentConfigurationIssues } from '@/lib/payments/config';
 import { verifyFinalizedUsdcSignature } from '@/lib/payments/server';
 import { getFinancialOperationBlockResponse } from '@/lib/admin/auth';
 
@@ -8,7 +8,11 @@ export const dynamic = 'force-dynamic';
 const noStore = { 'Cache-Control': 'no-store' };
 
 export async function POST(request: Request, { params }: { params: Promise<{ paymentIntentId: string }> }) {
-  if (!paymentServiceReady()) return Response.json({ code: 'PAYMENTS_NOT_CONFIGURED' }, { status: 503, headers: noStore });
+  const configurationIssues = paymentConfigurationIssues();
+  if (configurationIssues.length) {
+    logPaymentConfigurationFailure('/api/payments/[paymentIntentId]/claim', configurationIssues);
+    return Response.json({ code: 'PAYMENTS_NOT_CONFIGURED' }, { status: 503, headers: noStore });
+  }
   const userId = await requireUser(request);
   if (!userId) return Response.json({ code: 'SIGN_IN_REQUIRED' }, { status: 401, headers: noStore });
   const blocked = await getFinancialOperationBlockResponse(userId);

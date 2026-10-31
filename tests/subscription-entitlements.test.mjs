@@ -13,50 +13,56 @@ const subscription = (id, planId, overrides = {}) => ({
   ...overrides,
 });
 
-test('Basic plus Elite stacks to 340 chats and 5 eligible diamonds per chat', () => {
+test('Basic plus Elite stacks to 150 chats and 7 eligible diamonds per chat', () => {
   const result = calculateEntitlements([subscription('basic-1', 'basic'), subscription('elite-1', 'elite')], NOW, plans);
-  assert.equal(result.dailyChatLimit, 340);
-  assert.equal(result.eligibleDiamondsPerChat, 5);
+  assert.equal(result.dailyChatLimit, 150);
+  assert.equal(result.eligibleDiamondsPerChat, 7);
 });
 
-test('Starter plus Basic plus Elite stacks to 365 chats and 6 diamonds', () => {
+test('Starter plus Basic plus Elite stacks to 169 chats and 8 diamonds', () => {
   const result = calculateEntitlements([subscription('starter-1', 'starter'), subscription('basic-1', 'basic'), subscription('elite-1', 'elite')], NOW, plans);
-  assert.equal(result.dailyChatLimit, 365);
-  assert.equal(result.eligibleDiamondsPerChat, 6);
+  assert.equal(result.dailyChatLimit, 169);
+  assert.equal(result.eligibleDiamondsPerChat, 8);
 });
 
-test('Pro plus Business plus Elite stacks to 525 chats and 9 diamonds', () => {
+test('Pro plus Business plus Elite stacks to 246 chats and 12 diamonds', () => {
   const result = calculateEntitlements([subscription('pro-1', 'pro'), subscription('business-1', 'business'), subscription('elite-1', 'elite')], NOW, plans);
-  assert.equal(result.dailyChatLimit, 525);
-  assert.equal(result.eligibleDiamondsPerChat, 9);
+  assert.equal(result.dailyChatLimit, 246);
+  assert.equal(result.eligibleDiamondsPerChat, 12);
 });
 
 test('one chat creates one contribution per eligible subscription and one total', () => {
   const result = allocateStackedReward({ chatRequestId: 'chat-1', plans, subscriptions: [subscription('basic-1', 'basic'), subscription('elite-1', 'elite')], completedAt: NOW });
-  assert.deepEqual(result.contributions.map((item) => item.diamonds), [1, 4]);
-  assert.equal(result.totalDiamonds, 5);
+  assert.deepEqual(result.contributions.map((item) => item.diamonds), [2, 5]);
+  assert.equal(result.totalDiamonds, 7);
 });
 
 test('exhausted Basic stops contributing while Elite continues', () => {
-  const subscriptions = [subscription('basic-1', 'basic', { earnedDiamonds: 900 }), subscription('elite-1', 'elite')];
-  assert.equal(calculateEntitlements(subscriptions, NOW, plans).eligibleDiamondsPerChat, 4);
+  const subscriptions = [subscription('basic-1', 'basic', { earnedDiamonds: 960 }), subscription('elite-1', 'elite')];
+  assert.equal(calculateEntitlements(subscriptions, NOW, plans).eligibleDiamondsPerChat, 5);
 });
 
 test('expiration removes only the expired subscription allowance and rate', () => {
   const basic = subscription('basic-1', 'basic', { expiresAt: '2026-11-10T00:00:00.000Z', earnedDiamonds: 100 });
   const elite = subscription('elite-1', 'elite', { activatedAt: '2026-11-10T00:00:00.000Z', expiresAt: '2026-12-10T00:00:00.000Z' });
   const result = calculateEntitlements([basic, elite], NOW, plans);
-  assert.equal(result.dailyChatLimit, 300);
-  assert.equal(result.eligibleDiamondsPerChat, 4);
+  assert.equal(result.dailyChatLimit, 134);
+  assert.equal(result.eligibleDiamondsPerChat, 5);
   assert.equal(basic.earnedDiamonds, 100);
 });
 
 test('each cap is independent and a final partial contribution is allowed', () => {
-  const subscriptions = [subscription('basic-1', 'basic', { earnedDiamonds: 899 }), subscription('elite-1', 'elite', { earnedDiamonds: 24_999 })];
+  const subscriptions = [subscription('basic-1', 'basic', { earnedDiamonds: 959 }), subscription('elite-1', 'elite', { earnedDiamonds: 20_099 })];
   const result = allocateStackedReward({ chatRequestId: 'chat-final', plans, subscriptions, completedAt: NOW });
   assert.equal(result.totalDiamonds, 2);
   assert.deepEqual(result.contributions.map((item) => item.diamonds), [1, 1]);
-  assert.deepEqual(result.subscriptions.map((item) => item.earnedDiamonds), [900, 25_000]);
+  assert.deepEqual(result.subscriptions.map((item) => item.earnedDiamonds), [960, 20_100]);
+});
+
+test('each subscription stops paying once its own UTC daily diamond allowance is exhausted', () => {
+  const subscriptions = [subscription('starter-1', 'starter'), subscription('elite-1', 'elite')];
+  const result = allocateStackedReward({ chatRequestId: 'daily-cap', plans, subscriptions, completedAt: NOW, dailyEarnedBySubscription: new Map([['starter-1', 19], ['elite-1', 665]]) });
+  assert.deepEqual(result.contributions.map((item) => [item.planId, item.diamonds]), [['elite', 5]]);
 });
 
 test('the same chat and subscription contribution is idempotent', () => {
@@ -66,15 +72,11 @@ test('the same chat and subscription contribution is idempotent', () => {
   assert.equal(result.contributions.length, 0);
 });
 
-test('duplicate tiers are rejected while all different active plans stack', () => {
+test('duplicate tiers and more than three active plans are rejected', () => {
   assert.throws(() => calculateEntitlements([subscription('b1', 'basic'), subscription('b2', 'basic')], NOW, plans), /Duplicate/);
-  const allPaidPlans = calculateEntitlements([
-    subscription('s', 'starter'), subscription('b', 'basic'), subscription('p', 'pro'),
-    subscription('biz', 'business'), subscription('e', 'elite'),
-  ], NOW, plans);
-  assert.equal(allPaidPlans.activeSubscriptionCount, 5);
-  assert.equal(allPaidPlans.dailyChatLimit, 590);
-  assert.equal(allPaidPlans.eligibleDiamondsPerChat, 11);
+  assert.throws(() => calculateEntitlements([
+    subscription('s', 'starter'), subscription('b', 'basic'), subscription('p', 'pro'), subscription('biz', 'business'),
+  ], NOW, plans), /At most three/);
 });
 
 test('no active paid plan uses the free fallback without reviving expired plans', () => {
@@ -85,10 +87,15 @@ test('no active paid plan uses the free fallback without reviving expired plans'
 });
 
 test('all six database-shaped plan rows display and enforce the same reward values', () => {
-  const caps = { free: 100, starter: 450, basic: 900, pro: 3_000, business: 11_500, elite: 25_000 };
+  const caps = { free: 300, starter: 570, basic: 960, pro: 2_880, business: 9_600, elite: 20_100 };
   assert.equal(plans.length, 6);
   for (const plan of plans) {
     assert.equal(plan.monthlyDiamondCap, caps[plan.id], `${plan.id} display cap`);
+    assert.equal(plan.maxChatsPerUtcDay * plan.diamondsPerEligibleChat * 30, plan.monthlyDiamondCap, `${plan.id} 30-day total`);
+    assert.equal(plan.maxChatsPerUtcDay * plan.diamondsPerEligibleChat, ({ free: 10, starter: 19, basic: 32, pro: 96, business: 320, elite: 670 })[plan.id], `${plan.id} daily total`);
+    assert.equal(plan.monthlyDiamondCap / 100, ({ free: 3, starter: 5.7, basic: 9.6, pro: 28.8, business: 96, elite: 201 })[plan.id], `${plan.id} gross reward value`);
+    const roi = plan.monthlyPriceUsdc === 0 ? null : Math.round(((plan.monthlyDiamondCap / 100 - plan.monthlyPriceUsdc) / plan.monthlyPriceUsdc) * 100);
+    assert.equal(roi, ({ free: null, starter: 90, basic: 92, pro: 92, business: 92, elite: 101 })[plan.id], `${plan.id} baseline gross ROI`);
     if (plan.id === 'free') {
       const fallback = calculateEntitlements([], NOW, plans);
       assert.equal(fallback.dailyChatLimit, plan.maxChatsPerUtcDay);

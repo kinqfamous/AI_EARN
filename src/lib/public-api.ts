@@ -1,7 +1,7 @@
 import { authenticateSupabaseUser } from '@/lib/withdrawals/server';
 
 export function supabasePublicApiConfig() {
-  const supabaseUrl = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL)?.trim().replace(/\/$/, '') ?? '';
+  const supabaseUrl = (process.env.SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || '').replace(/\/$/, '');
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? '';
   return { supabaseUrl, serviceKey, configured: Boolean(supabaseUrl && serviceKey) };
 }
@@ -12,7 +12,11 @@ export async function databaseRpc<T>(name: string, args: Record<string, unknown>
     method: 'POST', headers: { apikey: config.serviceKey, Authorization: `Bearer ${config.serviceKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(args), cache: 'no-store',
   });
-  if (!response.ok) throw new Error('DATABASE_UNAVAILABLE');
+  if (!response.ok) {
+    const error = new Error('DATABASE_UNAVAILABLE') as Error & { status: number };
+    error.status = response.status;
+    throw error;
+  }
   return response.json() as Promise<T>;
 }
 export async function requireUser(request: Request) {
