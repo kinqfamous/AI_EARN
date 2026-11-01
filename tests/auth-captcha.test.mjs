@@ -11,6 +11,19 @@ function makeStorage() {
   };
 }
 
+function testSession() {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const accessToken = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: '00000000-0000-4000-8000-000000000001', exp: Math.floor(Date.now() / 1000) + 3600, iat: Math.floor(Date.now() / 1000), role: 'authenticated' })}.signature`;
+  return {
+    access_token: accessToken, refresh_token: 'test-refresh', expires_in: 3600,
+    token_type: 'bearer', user: {
+      id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated',
+      email: 'person@example.test', app_metadata: { provider: 'email', providers: ['email'] },
+      user_metadata: {}, created_at: new Date().toISOString(),
+    },
+  };
+}
+
 async function withAuthEnvironment(fetchStub, run) {
   const original = {
     url: process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -41,7 +54,7 @@ test('password login serializes captchaToken using Supabase Auth wire format', a
   let submitted;
   await withAuthEnvironment(async (_url, init) => {
     submitted = JSON.parse(init.body);
-    return Response.json({ access_token: 'test-access', refresh_token: 'test-refresh', user: { id: 'test-user' } });
+    return Response.json(testSession());
   }, async () => {
     await loginEmail('person@example.test', 'test-password', 'fresh-login-captcha-token');
   });

@@ -17,6 +17,7 @@ export type SubscriptionEntitlement = ActiveSubscription & {
   monthlyDiamondCap: number;
   remainingDiamondCapacity: number;
   eligibleDiamondRate: number;
+  dailyDiamondBudget?: number;
 };
 
 export type EntitlementSummary = {
@@ -26,6 +27,10 @@ export type EntitlementSummary = {
   eligibleDiamondsPerChat: number;
   dailyDiamondPotential: number;
   isFreeFallback: boolean;
+  policyActive?: boolean;
+  policyEffectiveAt?: string;
+  freeDailyChatLimit?: number;
+  freeDailyDiamondBudget?: number;
 };
 
 const timestamp = (value: string): number => {

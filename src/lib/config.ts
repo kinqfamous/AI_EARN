@@ -8,6 +8,13 @@ export type MembershipPlan = {
   maxChatsPerUtcDay: number;
   monthlyDiamondCap: number;
   enabled: boolean;
+  paidChatsPerUtcDay?: number;
+  dailyDiamondBudget?: number;
+  totalChatsPerUtcDay?: number;
+  totalDiamondsPerUtcDay?: number;
+  rewardPolicyEffectiveAt?: string;
+  rewardPolicyUpcoming?: boolean;
+  grossRoiPercent?: number | null;
 };
 
 export type PublicSubscriptionPromotion = {

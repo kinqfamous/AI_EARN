@@ -30,6 +30,7 @@ process.env.SUPABASE_URL = 'http://local-supabase.test';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'local-test-service-key';
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'local-test-anon-key';
 const reviewPayment = require('../src/app/api/admin/payments/route.ts').POST;
+const adminAccess = require('../src/app/api/admin/access/route.ts').GET;
 const userId = '11111111-1111-4111-8111-111111111111';
 const jwt = (aal) => `header.${Buffer.from(JSON.stringify({ aal, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.signature`;
 
@@ -43,9 +44,14 @@ test('payment review endpoint rejects unauthenticated users and non-staff role c
   });
 
   let roleRows = [];
-  globalThis.fetch = async (input) => {
+  let userValidationCalls = 0;
+  globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
-    if (url.pathname === '/auth/v1/user') return Response.json({ id: userId, email: 'user@example.test', email_confirmed_at: '2026-10-30T00:00:00Z' });
+    if (url.pathname === '/auth/v1/user') {
+      userValidationCalls += 1;
+      if (new Headers(init.headers).get('Authorization') === 'Bearer revoked-session-token') return Response.json({ message: 'Invalid session' }, { status: 401 });
+      return Response.json({ id: userId, email: 'user@example.test', email_confirmed_at: '2026-10-30T00:00:00Z' });
+    }
     if (url.pathname === '/rest/v1/terms_acceptances') return Response.json([{ user_id: userId }]);
     if (url.pathname === '/rest/v1/admin_staff_roles') return Response.json(roleRows);
     if (url.pathname === '/rest/v1/rpc/admin_user_is_restricted') return Response.json(false);
@@ -69,4 +75,17 @@ test('payment review endpoint rejects unauthenticated users and non-staff role c
   }));
   assert.equal(moderatorWithoutMfa.status, 403);
   assert.equal((await moderatorWithoutMfa.json()).code, 'MFA_REQUIRED');
+
+  const revoked = await reviewPayment(new Request('http://localhost/api/admin/payments', {
+    method: 'POST', headers: { Authorization: 'Bearer revoked-session-token', 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  }));
+  assert.equal(revoked.status, 403);
+  assert.equal((await revoked.json()).code, 'ADMIN_REQUIRED');
+
+  userValidationCalls = 0;
+  const accessResponse = await adminAccess(new Request('http://localhost/api/admin/access', {
+    headers: { Authorization: `Bearer ${jwt('aal1')}` },
+  }));
+  assert.equal(accessResponse.status, 200);
+  assert.equal(userValidationCalls, 1, 'admin access must reuse the per-request session verification');
 });

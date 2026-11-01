@@ -12,7 +12,7 @@ import { useDailyChat } from '@/hooks/useDailyChat';
 import type { EntitlementSummary } from '@/lib/subscriptions/entitlements';
 import { LeaderboardPage } from '@/components/LeaderboardPage';
 import { NotificationBell } from '@/components/NotificationBell';
-import { clearAuthSession, exchangeCallbackCode, getAccessToken, getAuthSession, getSupabaseProjectReference, getTurnstileSiteKeyHint, loginEmail, logout, refreshAuthSession, registerEmail, requestPasswordReset, supabaseAuthConfigured, updatePassword } from '@/lib/supabase/auth';
+import { clearAuthSession, exchangeCallbackCode, getAccessToken, getAuthIssuedAt, getAuthSession, getSupabaseProjectReference, getTurnstileSiteKeyHint, initializeAuthSession, loginEmail, logout, refreshAuthSession, registerEmail, requestPasswordReset, subscribeAuthState, supabaseAuthConfigured, updatePassword } from '@/lib/supabase/auth';
 import { TurnstileWidget, type TurnstileWidgetStatus } from '@/components/TurnstileWidget';
 
 type Activity = { id: string; when: string; type: string; diamonds: number; status: string; date: string };
@@ -29,8 +29,12 @@ function Badge({ children, good = false }: { children: ReactNode; good?: boolean
 export function App() {
   const pathname = usePathname() || '/register';
   const router = useRouter();
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+  const callbackHandledRef = useRef<string | null>(null);
   const [username, setUsername] = useState('username');
   const [accountEmail, setAccountEmail] = useState('');
+  const [authReady, setAuthReady] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<PlanId>('starter');
   const [diamonds, setDiamonds] = useState<number>(0);
   const [diamondBalanceLoaded, setDiamondBalanceLoaded] = useState(false);
@@ -57,20 +61,25 @@ export function App() {
     activeSubscriptions: [], activeSubscriptionCount: 0, dailyChatLimit: 0,
     eligibleDiamondsPerChat: 0, dailyDiamondPotential: 0, isFreeFallback: true,
   });
+  const [subscriptionHistory, setSubscriptionHistory] = useState<Array<{ id: string; planId: string; status: string; activatedAt: string; expiresAt: string }>>([]);
+  const diamondRefreshInFlightRef = useRef<Promise<void> | null>(null);
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2600); };
-  const refreshDiamondBalance = async () => {
+  const refreshDiamondBalance = useCallback(async () => {
+    if (diamondRefreshInFlightRef.current) return diamondRefreshInFlightRef.current;
+    const request = (async () => {
     const session = await refreshAuthSession().catch(() => null);
     const token = session?.access_token ?? getAccessToken();
     if (!token) return;
     try {
       const response = await fetch('/api/diamonds', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
       if (response.status === 401) {
-        clearAuthSession(); setAccountEmail('');
-        router.replace('/login?reason=session_expired');
+        // An API 401 can also come from a temporary backend/auth outage. Keep
+        // the refresh token and let Supabase's auth state determine validity.
+        setDiamondBalanceUnavailable(true);
         return;
       }
       if (!response.ok) { setDiamondBalanceUnavailable(true); return; }
-      const data = await response.json() as { totalDiamonds?: string; availableDiamonds?: string; activity?: Array<{ id: string; type: string; diamonds: string; createdAt: string }>; chatEntitlements?: (Omit<EntitlementSummary, 'dailyDiamondPotential'> & { dailyDiamondPotential?: number; dailyChats?: number }) | null };
+      const data = await response.json() as { totalDiamonds?: string; availableDiamonds?: string; activity?: Array<{ id: string; type: string; diamonds: string; createdAt: string }>; subscriptions?: Array<{ id: string; plan_id: string; status: string; activated_at: string; expires_at: string }>; chatEntitlements?: (Omit<EntitlementSummary, 'dailyDiamondPotential'> & { dailyDiamondPotential?: number; dailyChats?: number }) | null };
       const total = data.totalDiamonds ?? data.availableDiamonds;
       if (typeof total === 'string' && /^\d+$/.test(total)) {
         setDiamonds(Number(total));
@@ -81,6 +90,7 @@ export function App() {
         id: item.id, type: item.type, diamonds: Number(item.diamonds), when: new Date(item.createdAt).toLocaleString(),
         date: new Date(item.createdAt).toISOString().slice(0, 10), status: 'Confirmed',
       })));
+      if (Array.isArray(data.subscriptions)) setSubscriptionHistory(data.subscriptions.map((item) => ({ id: item.id, planId: item.plan_id, status: item.status, activatedAt: item.activated_at, expiresAt: item.expires_at })));
       if (data.chatEntitlements) {
         const serverEntitlements = data.chatEntitlements;
       const dailyDiamondPotential = Number.isSafeInteger(serverEntitlements.dailyDiamondPotential)
@@ -97,7 +107,11 @@ export function App() {
     } catch {
       setDiamondBalanceUnavailable(true);
     }
-  };
+    })();
+    diamondRefreshInFlightRef.current = request;
+    try { await request; }
+    finally { if (diamondRefreshInFlightRef.current === request) diamondRefreshInFlightRef.current = null; }
+  }, []);
   const loadPlans = useCallback(async () => {
     setPlansLoading(true);
     setPlansError('');
@@ -149,10 +163,33 @@ export function App() {
   const title = navTitle(pathname);
   const auth = ['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/reset-password'].includes(pathname);
 
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = subscribeAuthState((session, event) => {
+      if (!active) return;
+      if (session?.user?.email) setAccountEmail(session.user.email);
+      if (event === 'SIGNED_OUT') {
+        setAccountEmail('');
+        setManagementRole(null);
+        setBootstrapAvailable(false);
+        if (!['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/reset-password'].includes(pathnameRef.current)) {
+          router.replace('/login?reason=session_expired');
+        }
+      }
+    });
+    void initializeAuthSession().then((session) => {
+      if (!active) return;
+      if (session?.user?.email) setAccountEmail(session.user.email);
+      setAuthReady(true);
+    });
+    return () => { active = false; unsubscribe(); };
+  }, [router]);
+
   // Referral attribution is intentionally idempotent. Retry it after any
   // signed-in navigation so a transient callback/API failure cannot lose a
   // referral permanently; the database locks the relationship once committed.
   useEffect(() => {
+    if (!authReady) return;
     if (auth) return;
     const session = getAuthSession();
     const referralCode = session?.user?.user_metadata?.referral_code?.trim();
@@ -162,9 +199,10 @@ export function App() {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
       body: JSON.stringify({ referralCode }),
     }).catch(() => {});
-  }, [auth, pathname]);
+  }, [auth, authReady, pathname]);
 
   useEffect(() => {
+    if (!authReady) return;
     if (auth) {
       setDiamonds(0);
       setDiamondBalanceLoaded(false);
@@ -175,18 +213,17 @@ export function App() {
       return;
     }
     void refreshDiamondBalance();
-    const timer = window.setInterval(() => { void refreshDiamondBalance(); }, 30_000);
     const refreshWhenVisible = () => { if (document.visibilityState === 'visible') void refreshDiamondBalance(); };
     window.addEventListener('focus', refreshWhenVisible);
     document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
-      window.clearInterval(timer);
       window.removeEventListener('focus', refreshWhenVisible);
       document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
-  }, [auth, pathname]);
+  }, [auth, authReady, pathname, refreshDiamondBalance]);
 
   useEffect(() => {
+    if (!authReady) return;
     if (['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/reset-password'].includes(pathname)) return;
     const token = getAccessToken();
     if (!token) {
@@ -208,7 +245,7 @@ export function App() {
         }
       }).catch(() => { if (active) { setManagementRole(null); setBootstrapAvailable(false); } });
     return () => { active = false; };
-  }, [pathname, router]);
+  }, [authReady, pathname, router]);
 
   useEffect(() => {
     if (auth || pathname.startsWith('/admin') || pathname.startsWith('/moderator')) return;
@@ -232,21 +269,20 @@ export function App() {
   const goto = (href: string) => router.push(href);
 
   useEffect(() => {
+    if (!authReady) return;
     const cutoff = Number(process.env.NEXT_PUBLIC_AUTH_FRESH_LOGIN_AFTER || 0);
     if (!cutoff || ['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/reset-password'].includes(pathname)) return;
-    const token = getAccessToken();
-    if (!token) return;
-    try {
-      const claims = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { iat?: unknown };
-      if (typeof claims.iat !== 'number' || claims.iat < cutoff) {
-        clearAuthSession();
-        setAccountEmail('');
-        router.replace('/login?reason=session_expired');
-      }
-    } catch { clearAuthSession(); router.replace('/login?reason=session_expired'); }
-  }, [pathname, router]);
+    if (!getAccessToken()) return;
+    const issuedAt = getAuthIssuedAt();
+    if (issuedAt === null || issuedAt < cutoff) {
+      clearAuthSession();
+      setAccountEmail('');
+      router.replace('/login?reason=session_expired');
+    }
+  }, [authReady, pathname, router]);
 
   useEffect(() => {
+    if (!authReady) return;
     try {
       const signedInEmail = getAuthSession()?.user?.email;
       if (signedInEmail) setAccountEmail(signedInEmail);
@@ -257,16 +293,17 @@ export function App() {
       }
     } catch { /* Ignore malformed browser demo state. */ }
     setAccountLoaded(true);
-  }, []);
-
-  useEffect(() => { const timer = window.setInterval(() => { void refreshAuthSession().catch(() => {}); }, 60_000); return () => window.clearInterval(timer); }, []);
+  }, [authReady]);
 
   useEffect(() => {
+    if (!authReady) return;
     if (pathname !== '/auth/callback') return;
     const code = new URLSearchParams(window.location.search).get('code');
     if (!code) { notify('This confirmation link is invalid or expired. Please request a new one.'); router.push('/login'); return; }
+    if (callbackHandledRef.current === code) return;
+    callbackHandledRef.current = code;
     void exchangeCallbackCode(code).then(async (session) => { if (session.user?.email) setAccountEmail(session.user.email); if (session.user?.user_metadata?.username) setUsername(session.user.user_metadata.username); else await loadAccountUsername(session.access_token, setUsername); const referralCode = session.user?.user_metadata?.referral_code; if (referralCode) await fetch('/api/referrals/attribute', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ referralCode }) }).catch(() => {}); const next = new URLSearchParams(window.location.search).get('next'); router.push(next === '/reset-password' ? next : '/dashboard'); notify(next === '/reset-password' ? 'Reset your password to finish.' : 'Email confirmed. You are now signed in.'); }).catch((error) => { notify(error instanceof Error ? error.message : 'Sign-in link could not be verified.'); router.push('/login'); });
-  }, [pathname, router]);
+  }, [authReady, pathname, router]);
 
   useEffect(() => {
     const candidate = new URLSearchParams(window.location.search).get('ref')?.trim().toUpperCase() ?? '';
@@ -301,6 +338,7 @@ export function App() {
     }
     notify(copied ? 'Copied to clipboard.' : 'Could not copy. Select and copy the value manually.');
   };
+  if (!authReady && !auth) return <main className="auth-screen" aria-busy="true"><section className="auth-card"><div className="auth-logo"><Brand/></div><p className="auth-sub">Restoring your session…</p></section></main>;
   if (auth) return <AuthPage path={pathname} goto={goto} setUsername={setUsername} setAccountEmail={setAccountEmail} notify={notify} showPass={showPass} setShowPass={setShowPass} linkedReferralCode={linkedReferralCode}/>;
 
   const managementPath = pathname.startsWith('/admin') || pathname.startsWith('/moderator');
@@ -317,7 +355,7 @@ export function App() {
     : managementRole === 'moderator'
       ? [['Operations Overview', '/moderator'], ['Users', '/moderator/users'], ['Withdrawals', '/moderator/withdrawals'], ['Payments', '/moderator/payments']]
       : [];
-  return <div className="shell"><aside className="sidebar"><Brand/><nav className="nav">{managementPath ? <>{managementLinks.map(([label, href]) => <Link key={href} href={href} className={pathname === href ? 'active' : ''}><ShieldCheck/>{label}</Link>)}<Link href="/dashboard"><Home/>User Home</Link></> : <>{routes.map((item) => <Link key={item.href} href={item.href} className={pathname === item.href ? 'active' : ''}>{iconMap[item.icon]}{item.label}</Link>)}{managementRole === 'super_admin' && <Link href="/admin"><ShieldCheck/>Admin Panel</Link>}{managementRole === 'moderator' && <Link href="/moderator"><ShieldCheck/>Moderator Panel</Link>}{bootstrapAvailable && <Link href="/admin"><ShieldCheck/>Initialize Admin</Link>}</>}</nav><div className="side-bottom">{!managementPath && <div className="side-note"><b>Active subscriptions: {entitlements.activeSubscriptionCount} active</b>{entitlements.eligibleDiamondsPerChat} {entitlements.eligibleDiamondsPerChat === 1 ? 'diamond' : 'diamonds'} per eligible chat.<Link className="subtle-link" href="/premium" style={{ display: 'block', marginTop: 8 }}>Compare plans <ChevronRight size={13}/></Link></div>}<button className="nav" style={{ display: 'flex', width: '100%' }} onClick={() => { void logout().finally(() => { setAccountEmail(''); goto('/login'); }); }}><Settings/>Log out</button></div></aside>
+  return <div className="shell"><aside className="sidebar"><Brand/><nav className="nav">{managementPath ? <>{managementLinks.map(([label, href]) => <Link key={href} href={href} className={pathname === href ? 'active' : ''}><ShieldCheck/>{label}</Link>)}<Link href="/dashboard"><Home/>User Home</Link></> : <>{routes.map((item) => <Link key={item.href} href={item.href} className={pathname === item.href ? 'active' : ''}>{iconMap[item.icon]}{item.label}</Link>)}{managementRole === 'super_admin' && <Link href="/admin"><ShieldCheck/>Admin Panel</Link>}{managementRole === 'moderator' && <Link href="/moderator"><ShieldCheck/>Moderator Panel</Link>}{bootstrapAvailable && <Link href="/admin"><ShieldCheck/>Initialize Admin</Link>}</>}</nav><div className="side-bottom">{!managementPath && <div className="side-note"><b>Active paid plans: {entitlements.activeSubscriptionCount}/3</b>Free is included. Potential today: {entitlements.dailyDiamondPotential} ◆.<Link className="subtle-link" href="/premium" style={{ display: 'block', marginTop: 8 }}>Compare plans <ChevronRight size={13}/></Link></div>}<button className="nav" style={{ display: 'flex', width: '100%' }} onClick={() => { void logout().finally(() => { setAccountEmail(''); goto('/login'); }); }}><Settings/>Log out</button></div></aside>
     <main className={`main ${pathname === '/chat' ? 'main-chat' : ''}`}><header className="topbar"><h1>{title}</h1><div className="top-actions">{managementPath && <Link className="admin-user-home" href="/dashboard"><Home size={16}/>User Home</Link>}<NotificationBell/><span className="userlabel">@{username}</span><button type="button" className="avatar topbar-profile-button" aria-label="Open your profile" title="Open your profile" onClick={() => goto('/settings')}><UserRound size={18}/></button></div></header>
       <div className={`content ${pathname === '/chat' ? 'content-chat' : ''}`}>
         {managementPath && <ManagementPage path={pathname} role={managementRole} bootstrapAvailable={bootstrapAvailable && pathname === '/admin'} onBootstrap={bootstrap}/>}
@@ -325,7 +363,7 @@ export function App() {
         {pathname === '/chat' && <Chat chat={chat} diamonds={diamonds} dailyChats={dailyChats} input={chatInput} setInput={setChatInput} send={recordChat} entitlements={entitlements} remainingChats={remainingChats} limitReached={limitReached} history={mobileHistory} setHistory={setMobileHistory} notify={notify} goto={goto}/>}
         {pathname === '/deposit' && <Deposit plans={plans} plansAvailable={plansAvailable} plansLoading={plansLoading} plansError={plansError} retryPlans={loadPlans} selectedPlan={selectedPlan} setSelectedPlan={setSelectedPlan} status={depositStatus} setStatus={setDepositStatus} notify={notify} copy={copy} goto={goto}/>}
         {pathname === '/withdraw' && <WithdrawalPage/>}
-        {pathname === '/premium' && <MembershipPage plans={plans} promotions={promotions} plansAvailable={plansAvailable} plansLoading={plansLoading} plansError={plansError} retryPlans={loadPlans} entitlements={entitlements} setSelectedPlan={setSelectedPlan} goto={goto}/>}
+        {pathname === '/premium' && <MembershipPage plans={plans} promotions={promotions} plansAvailable={plansAvailable} plansLoading={plansLoading} plansError={plansError} retryPlans={loadPlans} entitlements={entitlements} subscriptions={subscriptionHistory} setSelectedPlan={setSelectedPlan} goto={goto}/>}
         {pathname === '/rewards' && <Rewards diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} activity={activity} goto={goto}/>}
         {pathname === '/referrals' && <ReferralPage accessToken={typeof window !== 'undefined' ? getAccessToken() ?? undefined : undefined} refreshDiamondBalance={refreshDiamondBalance}/>}
         {pathname === '/leaderboard' && <><div className="mobile-shortcuts ranks-shortcut"><Button kind="primary" onClick={() => goto('/rewards')}><Diamond size={17}/> Diamond rewards</Button></div><LeaderboardPage/></>}
@@ -388,11 +426,65 @@ function DailyActivityTable({ activity }: { activity: Activity[] }) {
   return <div className="tablewrap" style={{ maxHeight: 320 }}><table className="table"><thead><tr><th>Date (UTC)</th><th>Diamonds acquired</th></tr></thead><tbody>{days.map((day) => <tr key={day}><td>{new Date(`${day}T00:00:00.000Z`).toLocaleDateString(undefined, { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' })}</td><td>+{(totals.get(day) ?? 0).toLocaleString()} ◆</td></tr>)}</tbody></table></div>;
 }
 
-function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plansError, retryPlans, entitlements, setSelectedPlan, goto }: { plans: MembershipPlan[]; promotions: PublicSubscriptionPromotion[]; plansAvailable: boolean; plansLoading: boolean; plansError: string; retryPlans: () => Promise<void>; entitlements: EntitlementSummary; setSelectedPlan: (id: PlanId) => void; goto: (s: string) => void }) {
+function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plansError, retryPlans, entitlements, subscriptions, setSelectedPlan, goto }: { plans: MembershipPlan[]; promotions: PublicSubscriptionPromotion[]; plansAvailable: boolean; plansLoading: boolean; plansError: string; retryPlans: () => Promise<void>; entitlements: EntitlementSummary; subscriptions: Array<{ id: string; planId: string; status: string; activatedAt: string; expiresAt: string }>; setSelectedPlan: (id: PlanId) => void; goto: (s: string) => void }) {
   const activePlanIds = new Set(entitlements.activeSubscriptions.map((subscription) => subscription.planId));
-  if (plansLoading) return <><div className="pagehead"><h2>Membership plans</h2><p>Different paid plans can be active together. Their chat allowances and eligible reward rates stack.</p></div><div className="notice" role="status">Loading membership plans…</div></>;
-  if (!plansAvailable) return <><div className="pagehead"><h2>Membership plans</h2><p>Different paid plans can be active together. Their chat allowances and eligible reward rates stack.</p></div><div className="notice" role="alert">{plansError.startsWith('PLAN_CATALOG_CONFIGURATION_MISSING') ? 'Membership plans are temporarily unavailable while service configuration is updated.' : plansError ? 'Plan details could not be loaded.' : 'Plan details are unavailable right now.'}{plansError && <small className="help" style={{ display: 'block', marginTop: 8 }}>Reference: {plansError}</small>}<div className="actions" style={{ marginTop: 12 }}><Button onClick={() => void retryPlans()}>Try again</Button></div></div></>;
-  return <><div className="pagehead"><h2>Membership plans</h2><p>Different paid plans can be active together. Each paid plan lasts exactly 30 days.</p></div>{!plansAvailable ? <div className="notice">Plan details are unavailable right now. Please reload shortly.</div> : <><div className="three"><div className="mini-card"><small>Active subscriptions</small><b>{entitlements.activeSubscriptionCount} active</b></div><div className="mini-card"><small>Combined daily chats</small><b>{entitlements.dailyChatLimit}</b></div><div className="mini-card"><small>Eligible diamonds / chat</small><b>{entitlements.eligibleDiamondsPerChat} ◆</b></div></div><div className="plan-grid" style={{ marginTop: 20 }}>{plans.map((item) => { const current = item.id === 'free' ? entitlements.isFreeFallback : activePlanIds.has(item.id as Exclude<PlanId, 'free'>); const popular = item.id === 'pro'; const offer = promotions.find((promotion) => promotion.planId === item.id); const discountCents = !offer ? 0 : offer.discountType === 'percentage' ? Math.floor(item.monthlyPriceUsdc * 100 * offer.discountValue / 100) : Math.round(offer.discountValue * 100); const sale = item.monthlyPriceUsdc * 100 - discountCents; return <article key={item.id} className={`card plan ${popular ? 'featured' : ''}`}>{popular && <span className="badge">POPULAR</span>}<div className="card-label"><span>{item.name.toUpperCase()}</span>{current && <Badge good>{item.id === 'free' ? 'Active fallback' : 'Active'}</Badge>}{offer && <Badge>{offer.discountType === 'percentage' ? `${offer.discountValue}% OFF` : `$${offer.discountValue} OFF`}</Badge>}{!item.enabled && <Badge>Unavailable</Badge>}</div><h3 style={{ font: '800 25px Manrope', margin: '13px 0 0' }}>{item.name}</h3><p className="plan-price">{offer ? <><s>${item.monthlyPriceUsdc}</s> <b>${(sale / 100).toFixed(2)}</b></> : item.monthlyPriceUsdc === 0 ? '$0' : `$${item.monthlyPriceUsdc}`} <small>{item.monthlyPriceUsdc === 0 ? 'Free access' : 'USDC / 30 days'}</small></p>{offer && <small className="help">{offer.bannerText || offer.name} · ends {new Date(offer.endAt).toLocaleDateString()}</small>}<hr className="divider"/><div className="plan-stat"><span>Diamonds / eligible chat</span><b>{item.diamondsPerEligibleChat} ◆</b></div><div className="plan-stat"><span>Rewarded chats / day</span><b>{item.maxChatsPerUtcDay}</b></div>{current ? <Button className="btn-wide" disabled>{item.id === 'free' ? 'Current access' : 'Already active'}</Button> : item.monthlyPriceUsdc === 0 || !item.enabled ? <Button className="btn-wide" disabled>{item.enabled ? 'Free fallback' : 'Unavailable'}</Button> : <Button kind={popular ? 'primary' : 'default'} className="btn-wide" onClick={() => { setSelectedPlan(item.id); goto('/deposit'); }}>Add subscription</Button>}</article>; })}</div><div className="card" style={{ marginTop: 20 }}><h3 className="section-title">Active subscription details</h3>{entitlements.activeSubscriptions.length ? <div className="subscription-list">{entitlements.activeSubscriptions.map((subscription) => <div className="subscription-row" key={subscription.id}><div><b>{subscription.planName}</b><span>{subscription.diamondsPerEligibleChat} ◆ per eligible chat</span></div><div><small>Expires</small><b>{new Date(subscription.expiresAt).toLocaleDateString()}</b></div></div>)}</div> : <div className="notice" style={{ marginTop: 15 }}>No paid subscription is active. The Free fallback currently provides {entitlements.dailyChatLimit} chats per day and {entitlements.eligibleDiamondsPerChat} diamond per eligible chat.</div>}</div><div className="notice" style={{ marginTop: 18 }}>Discounts change only the purchase price. Chat limits and reward caps stay the same. Each active paid plan has its own 30-day cap. Stacked paid plans can reward one eligible chat under each active plan; Free rewards do not stack with paid plans.</div></>}</>;
+  if (plansLoading) return <><div className="pagehead"><h2>Membership plans</h2><p>Review Free and paid reward contributions and their daily totals.</p></div><div className="notice" role="status">Loading membership plans…</div></>;
+  if (!plansAvailable) return <><div className="pagehead"><h2>Membership plans</h2><p>Review Free and paid reward contributions and their daily totals.</p></div><div className="notice" role="alert">{plansError.startsWith('PLAN_CATALOG_CONFIGURATION_MISSING') ? 'Membership plans are temporarily unavailable while service configuration is updated.' : plansError ? 'Plan details could not be loaded.' : 'Plan details are unavailable right now.'}{plansError && <small className="help" style={{ display: 'block', marginTop: 8 }}>Reference: {plansError}</small>}<div className="actions" style={{ marginTop: 12 }}><Button onClick={() => void retryPlans()}>Try again</Button></div></div></>;
+  const slotFull = entitlements.activeSubscriptionCount >= 3;
+  const effectiveAt = plans.find((item) => item.rewardPolicyEffectiveAt)?.rewardPolicyEffectiveAt;
+  return <>
+    <div className="pagehead"><h2>Membership plans</h2><p>Different paid plans can be active together. Each paid plan lasts exactly 30 days.</p></div>
+    <div className="notice"><b>Different paid plans can be active together. Each paid plan lasts exactly 30 days.</b><br/>You can have up to 3 different paid plans active at once. When a plan expires, you can purchase another plan immediately. Your Free plan is always included and does not count toward this limit.</div>
+    {plans.some((item) => item.rewardPolicyUpcoming) && effectiveAt && <div className="notice" style={{ marginTop: 12 }} role="status">The approved reward table below is upcoming and becomes active at {new Date(effectiveAt).toLocaleString(undefined, { timeZone: 'UTC' })} UTC. Current rewards remain in force until then.</div>}
+    <div className="three" style={{ marginTop: 18 }}>
+      <div className="mini-card"><small>Active paid plans</small><b>{entitlements.activeSubscriptionCount}/3</b></div>
+      <div className="mini-card"><small>Daily chats available now</small><b>{entitlements.dailyChatLimit}</b></div>
+      <div className="mini-card"><small>Diamonds available today</small><b>{entitlements.dailyDiamondPotential.toLocaleString()} ◆</b></div>
+    </div>
+    <div className="plan-grid" style={{ marginTop: 20 }}>{plans.map((item) => {
+      const isFree = item.id === 'free';
+      const current = !isFree && activePlanIds.has(item.id as Exclude<PlanId, 'free'>);
+      const popular = item.id === 'pro';
+      const offer = promotions.find((promotion) => promotion.planId === item.id);
+      const discountCents = !offer ? 0 : offer.discountType === 'percentage' ? Math.floor(item.monthlyPriceUsdc * 100 * offer.discountValue / 100) : Math.round(offer.discountValue * 100);
+      const sale = item.monthlyPriceUsdc * 100 - discountCents;
+      const paidChats = item.paidChatsPerUtcDay ?? (isFree ? 0 : item.maxChatsPerUtcDay);
+      const totalChats = item.totalChatsPerUtcDay ?? item.maxChatsPerUtcDay;
+      const totalDiamonds = item.totalDiamondsPerUtcDay ?? (item.diamondsPerEligibleChat * item.maxChatsPerUtcDay);
+      const canBuy = !isFree && item.enabled && !current && !slotFull;
+      return <article key={item.id} className={`card plan ${popular ? 'featured' : ''}`}>
+        {popular && <span className="badge">POPULAR</span>}
+        <div className="card-label"><span>{item.name.toUpperCase()}</span>{isFree ? <Badge good>Always included</Badge> : current && <Badge good>Active</Badge>}{item.rewardPolicyUpcoming && <Badge>Upcoming</Badge>}{offer && <Badge>{offer.discountType === 'percentage' ? `${offer.discountValue}% OFF` : `$${offer.discountValue} OFF`}</Badge>}{!item.enabled && <Badge>Unavailable</Badge>}</div>
+        <h3 style={{ font: '800 25px Manrope', margin: '13px 0 0' }}>{item.name}</h3>
+        <p className="plan-price">{offer ? <><s>${item.monthlyPriceUsdc}</s> <b>${(sale / 100).toFixed(2)}</b></> : isFree ? '$0' : `$${item.monthlyPriceUsdc}`} <small>{isFree ? 'Free access' : 'USDC / 30 days'}</small></p>
+        {offer && <small className="help">{offer.bannerText || offer.name} · ends {new Date(offer.endAt).toLocaleDateString()}</small>}
+        <hr className="divider"/>
+        <div className="plan-stat"><span>Paid chats / day</span><b>{paidChats}</b></div>
+        <div className="plan-stat"><span>Total chats / day (Free included once)</span><b>{totalChats}</b></div>
+        <div className="plan-stat"><span>Diamonds contributed / day</span><b>{isFree ? totalDiamonds : item.dailyDiamondBudget ?? totalDiamonds} ◆</b></div>
+        {!isFree && <div className="plan-stat"><span>Total diamonds / day with Free</span><b>{totalDiamonds} ◆</b></div>}
+        <div className="plan-stat"><span>30-day rewards</span><b>{item.monthlyDiamondCap.toLocaleString()} ◆</b></div>
+        {!isFree && <div className="plan-stat"><span>Gross ROI</span><b>{item.grossRoiPercent === null || item.grossRoiPercent === undefined ? 'Unavailable' : `${item.grossRoiPercent}%`}</b></div>}
+        {current ? <Button className="btn-wide" disabled>Already active</Button>
+          : isFree ? <Button className="btn-wide" disabled>Always included</Button>
+            : !item.enabled ? <Button className="btn-wide" disabled>Unavailable</Button>
+              : slotFull ? <Button className="btn-wide" disabled>All 3 paid slots are active</Button>
+                : <Button kind={popular ? 'primary' : 'default'} className="btn-wide" onClick={() => { setSelectedPlan(item.id); goto('/deposit'); }}>Add subscription</Button>}
+      </article>;
+    })}</div>
+    <div className="card" style={{ marginTop: 20 }}><h3 className="section-title">Active subscription details</h3>
+      {entitlements.activeSubscriptions.length ? <div className="subscription-list">{entitlements.activeSubscriptions.map((subscription) => <div className="subscription-row" key={subscription.id}>
+        <div><b>{subscription.planName}</b><span>{subscription.dailyChatLimit} paid chats/day · {subscription.dailyDiamondBudget ?? 0} paid diamonds/day</span></div>
+        <div><small>Expires at</small><b>{new Date(subscription.expiresAt).toLocaleString()}</b></div>
+      </div>)}</div> : <div className="notice" style={{ marginTop: 15 }}>Free is always included and provides 10 chats and 10 diamonds per UTC day, subject to its rolling 30-day reward cap.</div>}
+    </div>
+    {subscriptions.some((subscription) => subscription.status !== 'active' || Date.parse(subscription.expiresAt) <= Date.now()) && <div className="card" style={{ marginTop: 16 }}>
+      <h3 className="section-title">Subscription history</h3><div className="subscription-list">{subscriptions.filter((subscription) => subscription.status !== 'active' || Date.parse(subscription.expiresAt) <= Date.now()).map((subscription) => <div className="subscription-row" key={subscription.id}>
+        <div><b>{plans.find((plan) => plan.id === subscription.planId)?.name ?? subscription.planId}</b><span>{new Date(subscription.activatedAt).toLocaleString()} – {new Date(subscription.expiresAt).toLocaleString()}</span></div>
+        <div><small>Status</small><b>{Date.parse(subscription.expiresAt) <= Date.now() ? 'Expired' : subscription.status}</b></div>
+      </div>)}</div>
+    </div>}
+  </>;
 }
 
 function Deposit({ plans, plansAvailable, plansLoading, plansError, retryPlans, selectedPlan, setSelectedPlan, status, setStatus, notify, copy, goto }: { plans: MembershipPlan[]; plansAvailable: boolean; plansLoading: boolean; plansError: string; retryPlans: () => Promise<void>; selectedPlan: PlanId; setSelectedPlan: (id: PlanId) => void; status: string; setStatus: (s: string) => void; notify: (s: string) => void; copy: (s: string) => void; goto: (path: string) => void }) {
@@ -644,7 +736,7 @@ function SettingsPage({ username, email, setUsername, wallet, setWallet, notify,
   </div></>;
 }
 
-type PublicPlatformInfo = { diamondsPerUsdc: number | null; processingNoticeHours: number | null; withdrawalFeeBps: number | null; minWithdrawalDiamonds: number | null; maxDailyWithdrawalDiamonds: number | null; supportEmail: string | null; dailyResetSchedule: string | null; plans: Array<{ id: string; name: string; priceUsdc: number; dailyChatLimit: number; diamondsPerChat: number }> };
+type PublicPlatformInfo = { diamondsPerUsdc: number | null; processingNoticeHours: number | null; withdrawalFeeBps: number | null; minWithdrawalDiamonds: number | null; maxDailyWithdrawalDiamonds: number | null; supportEmail: string | null; dailyResetSchedule: string | null; plans: Array<{ id: string; name: string; priceUsdc: number; dailyChatLimit: number; paidChatLimit?: number; dailyDiamonds?: number; paidDiamonds?: number; thirtyDayRewardDiamonds?: number; rewardPolicyUpcoming?: boolean; rewardPolicyEffectiveAt?: string | null }> };
 
 function AboutFaqSections() {
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -667,7 +759,7 @@ function AboutFaqSections() {
     ['How do I create an account?', <>Open the registration page, enter the required information, complete any required human verification, and follow the account confirmation instructions. Once your account is ready, sign in to access the AI chat dashboard.</>],
     ['How do I start earning diamonds?', <>Open the AI Chat page and send a message. Eligible conversations earn diamonds according to your current subscription plan, per-chat reward and remaining daily allowance.</>],
     ['Do I need a paid subscription?', <>No. AI EARN provides a Free plan with its own chat and reward limits. Paid plans provide additional benefits according to the currently available subscription options.</>],
-    ['How do subscription plans work?', <>Each subscription plan has its current price and daily chat allowance. Eligible chat rewards and available plans are shown below when platform settings load. Review current plan details before purchasing.{info?.plans?.length ? <ul>{info.plans.filter(p => p.id === 'free' || p.priceUsdc > 0).map(p => <li key={p.id}>{p.name}: {p.priceUsdc === 0 ? 'Free' : `${p.priceUsdc} USDC`} · {p.dailyChatLimit} chats/day · {p.diamondsPerChat} diamonds per eligible chat</li>)}</ul> : null}</>],
+    ['How do subscription plans work?', <>Free provides 10 chats and 10 diamonds daily. Paid plans add their own daily chats and diamond budgets; Free is included once in the combined totals. Each rewarded chat is assigned one available reward bucket. Review whether the reward table is upcoming before purchasing.{info?.plans?.length ? <ul>{info.plans.filter(p => p.id === 'free' || p.priceUsdc > 0).map(p => <li key={p.id}>{p.name}: {p.priceUsdc === 0 ? 'Free' : `${p.priceUsdc} USDC`} · {p.paidChatLimit ?? 0} paid chats/day · {p.dailyChatLimit} total chats/day · {p.dailyDiamonds ?? 0} total diamonds/day · {p.thirtyDayRewardDiamonds ?? 0} diamonds/30 days{p.rewardPolicyUpcoming ? ` · upcoming from ${new Date(p.rewardPolicyEffectiveAt || '').toLocaleString(undefined, { timeZone: 'UTC' })} UTC` : ''}</li>)}</ul> : null}</>],
     ['Can I activate multiple subscription plans?', <>Yes. Users may activate up to three different paid plans simultaneously. The same paid plan cannot be purchased twice while an instance of that plan remains active. Each active plan has its own expiration date.</>],
     ['What happens when my subscription expires?', <>The expired subscription stops contributing new rewards and chat allowances. Other active subscriptions remain available until their respective expiration dates.</>],
     ['What are diamonds?', <>Diamonds are AI EARN’s internal reward units. Eligible diamonds can be redeemed according to the platform’s current conversion rate and withdrawal requirements.</>],
@@ -749,16 +841,17 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
   useEffect(() => { if (!register || username.length < 3 || username.length > 20 || !/^[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)*$/.test(username) || !supabaseAuthConfigured()) { setUsernameAvailability(''); return; } setUsernameAvailability('Checking username…'); const timer = window.setTimeout(() => { void fetch(`/api/usernames/availability?username=${encodeURIComponent(username)}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(data => setUsernameAvailability(data ? (data.available ? 'Username available' : 'Username is already taken') : 'Username check unavailable')).catch(() => setUsernameAvailability('Username check unavailable')); }, 350); return () => window.clearTimeout(timer); }, [register, username]);
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setError('');
+    if (authAttemptInFlightRef.current) return;
     const enteredPassword = passwordInput.current?.value ?? password;
     const enteredConfirm = confirmInput.current?.value ?? confirm;
     if (!supabaseAuthConfigured()) { setError('Supabase authentication is not configured. Add NEXT_PUBLIC_SUPABASE_URL and a public Supabase anon or publishable key, then restart the app.'); return; }
     if (reset) {
       if (enteredPassword.length < 8 || !/[A-Z]/.test(enteredPassword) || !/[a-z]/.test(enteredPassword) || !/[0-9]/.test(enteredPassword)) { setError('Use 8+ characters with uppercase, lowercase, and a number.'); return; }
       if (enteredPassword !== enteredConfirm) { setError('Passwords do not match. Re-enter both passwords, then try again.'); return; }
-      setBusy(true); try { await updatePassword(enteredPassword); goto('/dashboard'); notify('Password updated successfully.'); } catch (e) { setError(e instanceof Error ? e.message : 'Password update failed.'); } finally { setBusy(false); } return;
+      authAttemptInFlightRef.current = true; setBusy(true); try { await updatePassword(enteredPassword); goto('/dashboard'); notify('Password updated successfully.'); } catch (e) { setError(e instanceof Error ? e.message : 'Password update failed.'); } finally { authAttemptInFlightRef.current = false; setBusy(false); } return;
     }
     if (!email.includes('@')) { setError('Enter a valid email address.'); return; }
-    if (forgot) { setBusy(true); try { await requestPasswordReset(email); goto('/verify-email'); notify('If the account exists, password reset instructions have been sent.'); } catch (e) { setError(e instanceof Error ? e.message : 'Password reset could not be requested.'); } finally { setBusy(false); } return; }
+    if (forgot) { authAttemptInFlightRef.current = true; setBusy(true); try { await requestPasswordReset(email); goto('/verify-email'); notify('If the account exists, password reset instructions have been sent.'); } catch (e) { setError(e instanceof Error ? e.message : 'Password reset could not be requested.'); } finally { authAttemptInFlightRef.current = false; setBusy(false); } return; }
     if (register) {
       if (!/^[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)*$/.test(username) || username.length < 3 || username.length > 20) { setError('Use 3–20 letters or numbers, with single underscores between words.'); return; }
       if (enteredPassword.length < 8 || !/[A-Z]/.test(enteredPassword) || !/[a-z]/.test(enteredPassword) || !/[0-9]/.test(enteredPassword)) { setError('Use 8+ characters with uppercase, lowercase, and a number.'); return; }

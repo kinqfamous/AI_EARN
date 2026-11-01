@@ -43,7 +43,7 @@ test('returns available plus reserved wallet balance even when a supplemental ac
     if (url.pathname === '/auth/v1/user') return Response.json({ id: userId });
     if (url.pathname === '/rest/v1/diamond_wallets') return Response.json([{ available_diamonds: '7', reserved_diamonds: '3' }]);
     if (url.pathname === '/rest/v1/admin_reward_adjustments') return Response.json({ code: '42P01', message: 'table does not exist' }, { status: 404 });
-    if (url.pathname === '/rest/v1/chat_reward_ledger' || url.pathname === '/rest/v1/chat_reward_requests' || url.pathname === '/rest/v1/referral_reward_ledger') return Response.json([]);
+    if (url.pathname === '/rest/v1/chat_reward_ledger' || url.pathname === '/rest/v1/chat_reward_requests' || url.pathname === '/rest/v1/referral_reward_ledger' || url.pathname === '/rest/v1/user_subscriptions') return Response.json([]);
     if (url.pathname === '/rest/v1/rpc/get_authoritative_chat_entitlements') return Response.json(null);
     throw new Error(`Unexpected request: ${url.pathname}`);
   };
@@ -51,7 +51,7 @@ test('returns available plus reserved wallet balance even when a supplemental ac
   const response = await getDiamonds(request);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
-    availableDiamonds: '7', reservedDiamonds: '3', totalDiamonds: '10', activity: [], chatEntitlements: null,
+    availableDiamonds: '7', reservedDiamonds: '3', totalDiamonds: '10', activity: [], chatEntitlements: null, subscriptions: [],
   });
 });
 

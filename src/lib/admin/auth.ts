@@ -53,7 +53,17 @@ function tokenAal(token: string): string | null {
   } catch { return null; }
 }
 
-export async function getVerifiedSession(request: Request): Promise<VerifiedSession | null> {
+const verifiedSessionByRequest = new WeakMap<Request, Promise<VerifiedSession | null>>();
+
+export function getVerifiedSession(request: Request): Promise<VerifiedSession | null> {
+  const existing = verifiedSessionByRequest.get(request);
+  if (existing) return existing;
+  const pending = verifySession(request);
+  verifiedSessionByRequest.set(request, pending);
+  return pending;
+}
+
+async function verifySession(request: Request): Promise<VerifiedSession | null> {
   const config = adminDbConfig();
   if (!config.configured) return null;
   const bearer = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
