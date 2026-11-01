@@ -31,6 +31,9 @@ export async function POST(request: Request) {
     });
     return Response.json({ intent }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
+    if (error instanceof Error && error.message === 'PLAN_ALREADY_SUBSCRIBED') {
+      return Response.json({ code: 'PLAN_ALREADY_SUBSCRIBED', message: 'You already have an active subscription to this plan.' }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
+    }
     const errorCode = error instanceof Error && ['DATABASE_NOT_CONFIGURED', 'DATABASE_UNAVAILABLE'].includes(error.message)
       ? error.message
       : 'UNEXPECTED_ERROR';

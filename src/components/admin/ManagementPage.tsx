@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { getAccessToken } from '@/lib/supabase/auth';
+import { challengeMfaFactor, enrollMfaTotp, getAccessToken, listMfaFactors, removeMfaFactor, type SupabaseMfaFactor, type SupabaseTotpEnrollment, verifyMfaFactor } from '@/lib/supabase/auth';
 import { WithdrawalAdminPanel } from '@/components/admin/WithdrawalAdminPanel';
 import { PaymentReviewPanel } from '@/components/admin/PaymentReviewPanel';
 import { AdminNotificationPanel } from '@/components/admin/AdminNotificationPanel';
@@ -45,6 +45,16 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable }: 
   const [rewardType, setRewardType] = useState('missing_reward');
   const [rewardReason, setRewardReason] = useState('');
   const [rewardRequestKey, setRewardRequestKey] = useState('');
+  const [confirmRewardOpen, setConfirmRewardOpen] = useState(false);
+  const [rewardMfaOpen, setRewardMfaOpen] = useState(false);
+  const [rewardMfaFactors, setRewardMfaFactors] = useState<SupabaseMfaFactor[]>([]);
+  const [rewardMfaFactorId, setRewardMfaFactorId] = useState('');
+  const [rewardMfaCode, setRewardMfaCode] = useState('');
+  const [rewardMfaEnrollment, setRewardMfaEnrollment] = useState<SupabaseTotpEnrollment | null>(null);
+  const [rewardMfaSetupCode, setRewardMfaSetupCode] = useState('');
+  const [withdrawalAccessToken, setWithdrawalAccessToken] = useState<string | undefined>();
+  const [rewardMfaError, setRewardMfaError] = useState('');
+  const [rewardMfaLoading, setRewardMfaLoading] = useState(false);
   const [days, setDays] = useState(30);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -59,6 +69,7 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable }: 
   useEffect(() => { if (path === '/admin/team') void loadTeam().catch((e) => setMessage(e.message)); }, [path, loadTeam]);
   useEffect(() => { if (path === '/admin/subscriptions' && role === 'super_admin') void loadSubscriptions().catch((e) => setMessage(e.message)); }, [path, role, loadSubscriptions]);
   useEffect(() => { if (path === '/admin/rewards' && typeof window !== 'undefined') { const target = new URLSearchParams(window.location.search).get('userId'); if (target) setRewardUserId(target); } }, [path]);
+  useEffect(() => { if (path.endsWith('/withdrawals')) setWithdrawalAccessToken(getAccessToken() ?? undefined); }, [path]);
 
   const mutate = async (operation: () => Promise<unknown>, success: string) => {
     setBusy(true); setMessage('');
@@ -67,6 +78,107 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable }: 
     finally { setBusy(false); }
   };
   const enforce = (userId: string, action: string) => mutate(() => api('/api/admin/enforcement', { method: 'POST', body: JSON.stringify({ userId, action, reason, durationHours: duration }) }), 'Account action recorded and audited.');
+  const requestRewardMfa = async () => {
+    setRewardMfaOpen(true); setRewardMfaError(''); setRewardMfaCode(''); setRewardMfaEnrollment(null); setRewardMfaSetupCode(''); setRewardMfaLoading(true);
+    try {
+      const token = getAccessToken();
+      if (!token) throw new Error('Sign in again before verifying MFA.');
+      const factors = (await listMfaFactors(token)).filter((factor) => factor.status === 'verified' && (!factor.factor_type || factor.factor_type === 'totp'));
+      setRewardMfaFactors(factors);
+      setRewardMfaFactorId((current) => factors.some((factor) => factor.id === current) ? current : factors[0]?.id ?? '');
+      if (!factors.length) setRewardMfaError('No verified authenticator is enrolled on this admin account. Set one up here to approve admin actions.');
+    } catch (error) { setRewardMfaError(error instanceof Error ? error.message : 'Authenticator factors could not be loaded.'); }
+    finally { setRewardMfaLoading(false); }
+  };
+  const startRewardMfaEnrollment = async () => {
+    const token = getAccessToken();
+    if (!token) { setRewardMfaError('Your session expired. Sign in again before setting up an authenticator.'); return; }
+    setRewardMfaLoading(true); setRewardMfaError('');
+    try {
+      const enrollment = await enrollMfaTotp(token);
+      setRewardMfaEnrollment(enrollment);
+      setRewardMfaSetupCode('');
+    } catch (error) { setRewardMfaError(error instanceof Error ? error.message : 'Authenticator setup could not start.'); }
+    finally { setRewardMfaLoading(false); }
+  };
+  const cancelRewardMfaEnrollment = async () => {
+    const enrollment = rewardMfaEnrollment;
+    if (!enrollment) return;
+    setRewardMfaLoading(true); setRewardMfaError('');
+    try {
+      const token = getAccessToken();
+      if (token) await removeMfaFactor(enrollment.id, token);
+      setRewardMfaEnrollment(null); setRewardMfaSetupCode('');
+    } catch (error) { setRewardMfaError(error instanceof Error ? error.message : 'Could not cancel authenticator setup.'); }
+    finally { setRewardMfaLoading(false); }
+  };
+  const completeRewardMfaEnrollment = async () => {
+    const code = rewardMfaSetupCode.trim();
+    const enrollment = rewardMfaEnrollment;
+    if (!enrollment || !/^\d{6,8}$/.test(code)) { setRewardMfaError('Enter the current code from the authenticator you just added.'); return; }
+    const token = getAccessToken();
+    if (!token) { setRewardMfaError('Your session expired. Sign in again before verifying the authenticator.'); return; }
+    setBusy(true); setRewardMfaError('');
+    try {
+      const challengeId = await challengeMfaFactor(enrollment.id, token);
+      await verifyMfaFactor(enrollment.id, challengeId, code, token);
+      setRewardMfaEnrollment(null); setRewardMfaSetupCode(''); setRewardMfaOpen(false);
+      setRewardMfaFactors([{ id: enrollment.id, factor_type: 'totp', status: 'verified', friendly_name: 'AI EARN Admin' }]);
+      setRewardMfaFactorId(enrollment.id);
+      setMessage('Authenticator enrolled and verified for this admin account.');
+    } catch (error) {
+      setRewardMfaError(error instanceof Error ? error.message : 'Authenticator code could not be verified.');
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    if (confirmRewardOpen) await recordRewardAdjustment();
+  };
+  const verifyRewardMfaAndRetry = async () => {
+    const code = rewardMfaCode.replace(/\s/g, '');
+    if (!rewardMfaFactorId || !/^\d{6,8}$/.test(code)) { setRewardMfaError('Enter the current 6 to 8 digit code from your authenticator app.'); return; }
+    const token = getAccessToken();
+    if (!token) { setRewardMfaError('Your session expired. Sign in again before retrying.'); return; }
+    setBusy(true); setRewardMfaError('');
+    try {
+      const challengeId = await challengeMfaFactor(rewardMfaFactorId, token);
+      await verifyMfaFactor(rewardMfaFactorId, challengeId, code, token);
+      setRewardMfaOpen(false); setRewardMfaCode('');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Authenticator code could not be verified.';
+      setRewardMfaError(/mfa_verification_failed|invalid.*code/i.test(message) ? 'That authenticator code was not accepted. Check the current code and try again.' : message);
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    if (confirmRewardOpen) await recordRewardAdjustment();
+    else setMessage('Authenticator verified for this admin session.');
+  };
+  const recordRewardAdjustment = async () => {
+    const key = rewardRequestKey || crypto.randomUUID();
+    setRewardRequestKey(key); setBusy(true); setMessage('');
+    try {
+      await api('/api/admin/rewards', { method: 'POST', body: JSON.stringify({ userId: rewardUserId, delta: rewardDelta, type: rewardType, reason: rewardReason, idempotencyKey: key }) });
+      setRewardRequestKey(''); setRewardDelta(''); setRewardReason(''); setConfirmRewardOpen(false);
+      setMessage('Diamond adjustment recorded in the audited ledger.');
+    } catch (error) {
+      if (error instanceof Error && error.message === 'MFA_REQUIRED') {
+        setMessage('Verify your authenticator code to record this diamond adjustment.');
+        void requestRewardMfa();
+      } else setMessage(error instanceof Error ? error.message : 'Adjustment could not be recorded.');
+    }
+    finally { setBusy(false); }
+  };
+  useEffect(() => {
+    if (!confirmRewardOpen && !rewardMfaOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || busy) return;
+      if (rewardMfaOpen && !rewardMfaEnrollment) setRewardMfaOpen(false);
+      else setConfirmRewardOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [confirmRewardOpen, rewardMfaOpen, rewardMfaEnrollment, busy]);
 
   if (bootstrapAvailable) return <section className="card form-card" style={{ maxWidth: 640 }}><h2>Initialize AI EARN administration</h2><p className="help">This account matches the verified email configured in the server environment. Bootstrap is one-time and becomes unavailable after the primary administrator is recorded.</p><button className="btn btn-primary" disabled={busy} onClick={() => void mutate(onBootstrap, 'Primary administrator initialized.')}>Initialize primary admin</button>{message && <p role="status">{message}</p>}</section>;
   if (!role) return <section className="card" style={{ maxWidth: 640 }}><h2>Management access required</h2><p className="help">This account is not authorized for management tools. Staff permissions are checked by the server on every request.</p><Link className="subtle-link" href="/dashboard">Return to AI EARN</Link></section>;
@@ -75,6 +187,7 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable }: 
     ? [['Overview', '/admin'], ['Users', '/admin/users'], ['Team', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Notifications', '/admin/notifications'], ['Maintenance', '/admin/maintenance']]
     : [['Overview', '/moderator'], ['Users', '/moderator/users'], ['Withdrawals', '/moderator/withdrawals'], ['Payments', '/moderator/payments']];
   const requested = path.startsWith('/moderator') && role === 'super_admin' ? path.replace('/moderator', '/admin') : path;
+  const subscriptionRevenue = overview?.subscriptionRevenue as Record<string, unknown> | undefined;
 
   return <div className="management-page">
     <div className="pagehead"><p className="eyebrow">{role === 'super_admin' ? 'SUPER ADMIN' : 'MODERATOR'} · VERIFIED STAFF SESSION</p><h2>{titles[path] || titles[requested] || 'Management'}</h2><p>Management actions are authenticated server-side and written to the append-only audit log.</p></div>
@@ -83,9 +196,9 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable }: 
     {(path === '/admin' || path === '/moderator') && <>
       <div className="section-row"><label className="field compact-field">Activity window<select className="input" value={days} onChange={(e) => setDays(Number(e.target.value))}><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option></select></label><button className="btn" onClick={() => void loadOverview()}>Refresh</button></div>
       <div className="management-metrics">{[
-        ['Registered users', fmt(overview?.registeredUsers)], ['Active users · chat activity', fmt(overview?.activeUsers)], ['New registrations', fmt(overview?.newRegistrations)], ['Suspended accounts', fmt(overview?.suspendedUsers)], ['Permanently blocked', fmt(overview?.blockedUsers)], ['Active subscriptions', fmt(overview?.activeSubscriptions)], ['Pending withdrawals', fmt(overview?.pendingWithdrawals)], ['Processing withdrawals', fmt(overview?.processingWithdrawals)], ['Completed withdrawals', fmt(overview?.completedWithdrawals)], ['Verified USDC payouts', fmtUsdcBase(overview?.verifiedPayoutUsdcBaseUnits)], ['Available diamonds', `${fmt(overview?.availableDiamonds)} ◆`], ['Reserved diamonds', `${fmt(overview?.reservedDiamonds)} ◆`], ['Burned diamonds', `${fmt(overview?.burnedDiamonds)} ◆`], ['Legitimate chat rewards', `${fmt(overview?.legitimateChatRewardDiamonds)} ◆`], ['Manual diamond adjustments', `${fmt(overview?.manualDiamondAdjustments)} ◆`], ['Referral commissions', `${fmt(overview?.referralCommissionDiamonds)} ◆`],
+        ['Registered users', fmt(overview?.registeredUsers)], ['Active users · chat activity', fmt(overview?.activeUsers)], ['New registrations', fmt(overview?.newRegistrations)], ['Suspended accounts', fmt(overview?.suspendedUsers)], ['Permanently blocked', fmt(overview?.blockedUsers)], ['Active subscriptions', fmt(overview?.activeSubscriptions)], ['Pending withdrawals', fmt(overview?.pendingWithdrawals)], ['Processing withdrawals', fmt(overview?.processingWithdrawals)], ['Completed withdrawals', fmt(overview?.completedWithdrawals)], ['Verified USDC payouts', fmtUsdcBase(overview?.verifiedPayoutUsdcBaseUnits)], ...(role === 'super_admin' ? [['All-time subscription revenue', fmtUsdcBase(subscriptionRevenue?.allTimeUsdcBaseUnits)], [`Subscription revenue · last ${days} days`, fmtUsdcBase(subscriptionRevenue?.periodUsdcBaseUnits)], ['Approved subscription payments', fmt(subscriptionRevenue?.allTimePaymentCount)]] : []), ['Available diamonds', `${fmt(overview?.availableDiamonds)} ◆`], ['Reserved diamonds', `${fmt(overview?.reservedDiamonds)} ◆`], ['Burned diamonds', `${fmt(overview?.burnedDiamonds)} ◆`], ['Legitimate chat rewards', `${fmt(overview?.legitimateChatRewardDiamonds)} ◆`], ['Manual diamond adjustments', `${fmt(overview?.manualDiamondAdjustments)} ◆`], ['Referral commissions', `${fmt(overview?.referralCommissionDiamonds)} ◆`],
       ].map(([label, value]) => <article className="card management-metric" key={String(label)}><small>{String(label)}</small><strong>{String(value)}</strong></article>)}</div>
-      <div className="notice" style={{ marginTop: 16 }}>Payment and revenue totals are not included in this overview. Exact verified deposits activate automatically; mismatched or unmatched receipts require staff review in Payments.</div>
+      {role === 'super_admin' && <div className="notice" style={{ marginTop: 16 }}>{subscriptionRevenue ? 'Subscription revenue includes approved, verified payment intents only. Pending, rejected, expired, and unmatched receipts are excluded until approved.' : 'Subscription revenue totals are unavailable. Apply the latest database migration and refresh this page.'}</div>}
       <section className="card" style={{ marginTop: 18 }}><h3 className="section-title">Recent administrator activity</h3>{Array.isArray(overview?.recentStaffActivity) && (overview?.recentStaffActivity as Array<Record<string, unknown>>).length ? (overview?.recentStaffActivity as Array<Record<string, unknown>>).map((event, index) => <div className="subscription-row" key={`${event.created_at}-${index}`}><div><b>{String(event.action_type)}</b><span>{String(event.reason)}</span></div><div><small>Actor role</small><b>{String(event.actor_role)}</b></div><div><small>Time</small><b>{String(event.created_at)}</b></div></div>) : <p className="help">No staff actions have been recorded.</p>}</section>
     </>}
     {path.endsWith('/users') && <>
@@ -95,10 +208,34 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable }: 
     </>}
     {path === '/admin/team' && role === 'super_admin' && <div className="grid2"><section className="card form-card" style={{ maxWidth: 'none' }}><h3 className="section-title">Assign Moderator</h3><p className="help">Only registered accounts with verified email may be assigned. Moderator access includes user review and withdrawal review only.</p><label className="field">Registered email<input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="person@example.com"/></label><label className="field">Reason<input className="input" minLength={8} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why this person needs moderator access"/></label><button className="btn btn-primary" disabled={busy || !email || reason.trim().length < 8} onClick={() => void mutate(() => api('/api/admin/team', { method: 'POST', body: JSON.stringify({ email, reason }) }), 'Moderator role assigned.')}>Assign Moderator</button></section><section className="card"><h3 className="section-title">Current Moderators</h3>{team.length === 0 ? <p className="help">No moderators currently have access.</p> : team.map((member) => <div className="subscription-row" key={member.user_id}><div><b>{member.email || member.user_id}</b><span>{member.user_id} · assigned {new Date(member.assigned_at).toLocaleString()}</span></div><button className="btn" disabled={busy} onClick={() => { if (!window.confirm(`Remove moderator access for ${member.email || member.user_id}?`)) return; const why = window.prompt('Reason for removing moderator access (minimum 8 characters):') || ''; if (why.trim().length >= 8) void mutate(() => api('/api/admin/team', { method: 'DELETE', body: JSON.stringify({ userId: member.user_id, reason: why }) }), 'Moderator access removed and audited.'); }}>Remove moderator</button></div>)}</section></div>}
     {path === '/admin/subscriptions' && role === 'super_admin' && <><section className="card"><h3 className="section-title">Versioned plan economics</h3><PlanEconomicsPanel/></section><section className="card"><h3 className="section-title">Discount promotions</h3><PromotionManagementPanel/></section><div className="notice">Subscription records are read-only here. Exact verified deposits activate automatically; Payments is for mismatched transfers that need staff review. Do not manually activate an entitlement without a verified payment or a separately audited goodwill workflow.</div><section className="card"><h3 className="section-title">Recent subscription records</h3><div className="tablewrap" style={{ marginTop: 14 }}><table className="table"><thead><tr><th>Subscription</th><th>User ID</th><th>Plan</th><th>Status</th><th>Started</th><th>Expires</th><th>Earned</th></tr></thead><tbody>{subscriptions.map((item) => <tr key={String(item.id)}><td>{String(item.id)}</td><td>{String(item.user_id)}</td><td>{String(item.plan_id)}</td><td>{String(item.status)}</td><td>{String(item.activated_at)}</td><td>{String(item.expires_at)}</td><td>{fmt(item.earned_diamonds)} ◆</td></tr>)}</tbody></table></div><div className="section-row"><button className="btn" disabled={subscriptionPage === 0} onClick={() => setSubscriptionPage(Math.max(0, subscriptionPage - 1))}>Previous</button><span className="help">Page {subscriptionPage + 1}</span><button className="btn" disabled={subscriptions.length < 100} onClick={() => setSubscriptionPage(subscriptionPage + 1)}>Next</button></div></section></>}
-    {path === '/admin/rewards' && role === 'super_admin' && <section className="card form-card" style={{ maxWidth: 760 }}><h3 className="section-title">Audited diamond adjustment</h3><p className="help">Creates an immutable adjustment record and changes only available diamonds in one transaction. The same request key prevents a retry from crediting twice. Moderators cannot use this operation.</p><label className="field">Target user ID<input className="input" value={rewardUserId} onChange={(e) => { setRewardUserId(e.target.value); setRewardRequestKey(''); }} placeholder="UUID from the staff user directory"/></label><label className="field">Diamond adjustment<input className="input" type="number" step="1" min="-1000000000" max="1000000000" value={rewardDelta} onChange={(e) => { setRewardDelta(e.target.value); setRewardRequestKey(''); }} placeholder="Positive to credit, negative to deduct"/></label><label className="field">Adjustment type<select className="input" value={rewardType} onChange={(e) => { setRewardType(e.target.value); setRewardRequestKey(''); }}><option value="missing_reward">Verified missing reward</option><option value="support_compensation">Support-approved compensation</option><option value="calculation_correction">Reward calculation correction</option><option value="fraud_reversal">Fraud reversal</option></select></label><label className="field">Mandatory reason<input className="input" value={rewardReason} onChange={(e) => { setRewardReason(e.target.value); setRewardRequestKey(''); }} placeholder="Explain the evidence and reason"/></label><button className="btn btn-primary" disabled={busy || !rewardUserId || !/^-?\d+$/.test(rewardDelta) || BigInt(rewardDelta || '0') === 0n || rewardReason.trim().length < 8} onClick={() => { if (!window.confirm(`Confirm adjustment of ${rewardDelta} diamonds for user ${rewardUserId}?`)) return; const key = rewardRequestKey || crypto.randomUUID(); setRewardRequestKey(key); setBusy(true); setMessage(''); void api('/api/admin/rewards', { method: 'POST', body: JSON.stringify({ userId: rewardUserId, delta: rewardDelta, type: rewardType, reason: rewardReason, idempotencyKey: key }) }).then(() => { setRewardRequestKey(''); setRewardDelta(''); setRewardReason(''); setMessage('Diamond adjustment recorded in the audited ledger.'); }).catch((e) => setMessage(e.message)).finally(() => setBusy(false)); }}>Record adjustment</button>{rewardRequestKey && <small className="help">Retry key retained after an error: {rewardRequestKey}</small>}</section>}
+    {path === '/admin/rewards' && role === 'super_admin' && <section className="card form-card" style={{ maxWidth: 760 }}><h3 className="section-title">Audited diamond adjustment</h3><p className="help">Creates an immutable adjustment record and changes only available diamonds in one transaction. The same request key prevents a retry from crediting twice. Moderators cannot use this operation.</p><button className="btn" type="button" disabled={busy} onClick={() => void requestRewardMfa()}>Set up or verify admin authenticator</button><label className="field">Target user ID<input className="input" value={rewardUserId} onChange={(e) => { setRewardUserId(e.target.value); setRewardRequestKey(''); }} placeholder="UUID from the staff user directory"/></label><label className="field">Diamond adjustment<input className="input" type="number" step="1" min="-1000000000" max="1000000000" value={rewardDelta} onChange={(e) => { setRewardDelta(e.target.value); setRewardRequestKey(''); }} placeholder="Positive to credit, negative to deduct"/></label><label className="field">Adjustment type<select className="input" value={rewardType} onChange={(e) => { setRewardType(e.target.value); setRewardRequestKey(''); }}><option value="missing_reward">Verified missing reward</option><option value="support_compensation">Support-approved compensation</option><option value="calculation_correction">Reward calculation correction</option><option value="fraud_reversal">Fraud reversal</option></select></label><label className="field">Mandatory reason<input className="input" value={rewardReason} onChange={(e) => { setRewardReason(e.target.value); setRewardRequestKey(''); }} placeholder="Explain the evidence and reason"/></label><button className="btn btn-primary" disabled={busy || !rewardUserId || !/^-?\d+$/.test(rewardDelta) || BigInt(rewardDelta || '0') === 0n || rewardReason.trim().length < 8} onClick={() => setConfirmRewardOpen(true)}>Record adjustment</button>{rewardRequestKey && <small className="help">Retry key retained after an error: {rewardRequestKey}</small>}</section>}
+    {confirmRewardOpen && <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setConfirmRewardOpen(false); }}><section className="dialog reward-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="reward-confirm-title" aria-describedby="reward-confirm-description"><button className="close" type="button" aria-label="Close confirmation" disabled={busy} onClick={() => setConfirmRewardOpen(false)}>×</button><h3 id="reward-confirm-title">Confirm diamond adjustment</h3><p id="reward-confirm-description">Review this audited wallet adjustment before recording it.</p><div className="notice reward-confirm-details"><div><b>{BigInt(rewardDelta || '0') > 0n ? 'Credit' : 'Deduct'}</b><span>{BigInt(rewardDelta || '0') < 0n ? (BigInt(rewardDelta || '0') * -1n).toLocaleString() : BigInt(rewardDelta || '0').toLocaleString()} ◆</span></div><div><b>Target user ID</b><span>{rewardUserId}</span></div><div><b>Adjustment type</b><span>{rewardType.replaceAll('_', ' ')}</span></div><div><b>Reason</b><span>{rewardReason}</span></div></div><div className="actions reward-confirm-actions"><button className="btn" type="button" disabled={busy} onClick={() => setConfirmRewardOpen(false)}>Cancel</button><button className="btn btn-primary" type="button" disabled={busy} onClick={() => void recordRewardAdjustment()}>{busy ? 'Recording…' : 'Confirm and record'}</button></div></section></div>}
+    {rewardMfaOpen && <div className="overlay mfa-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy && !rewardMfaEnrollment) setRewardMfaOpen(false); }}>
+      <section className="dialog reward-mfa-dialog" role="dialog" aria-modal="true" aria-labelledby="reward-mfa-title" aria-describedby="reward-mfa-description">
+        <button className="close" type="button" aria-label="Close MFA verification" disabled={busy || rewardMfaLoading || Boolean(rewardMfaEnrollment)} onClick={() => setRewardMfaOpen(false)}>×</button>
+        <h3 id="reward-mfa-title">{rewardMfaEnrollment ? 'Set up admin authenticator' : 'Verify admin MFA'}</h3>
+        <p id="reward-mfa-description">{rewardMfaEnrollment ? 'Scan this code with an authenticator app, then enter its current code to finish setup.' : 'Enter the current code from your authenticator app to approve admin actions.'}</p>
+        {rewardMfaLoading ? <p className="help" role="status">Loading authenticator setup…</p> : rewardMfaEnrollment ? <form className="form" onSubmit={(event) => { event.preventDefault(); void completeRewardMfaEnrollment(); }}>
+          <img className="reward-mfa-qr" alt="Authenticator setup QR code" src={rewardMfaEnrollment.totp.qr_code.startsWith('data:') ? rewardMfaEnrollment.totp.qr_code : `data:image/svg+xml,${encodeURIComponent(rewardMfaEnrollment.totp.qr_code)}`}/>
+          <label className="field">Manual setup key<input className="input" readOnly value={rewardMfaEnrollment.totp.secret} onFocus={(event) => event.currentTarget.select()}/></label>
+          <p className="help">Keep this key private. If you cannot scan the QR code, enter the key in your authenticator app.</p>
+          <label className="field">Authenticator code<input className="input" autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" maxLength={8} value={rewardMfaSetupCode} onChange={(event) => setRewardMfaSetupCode(event.target.value.replace(/\D/g, ''))} placeholder="6-digit code"/></label>
+          {rewardMfaError && <p className="error" role="alert">{rewardMfaError}</p>}
+          <div className="actions reward-confirm-actions"><button className="btn" type="button" disabled={busy} onClick={() => void cancelRewardMfaEnrollment()}>Cancel setup</button><button className="btn btn-primary" type="submit" disabled={busy || !/^\d{6,8}$/.test(rewardMfaSetupCode)}>{busy ? 'Verifying…' : 'Verify and enable'}</button></div>
+        </form> : rewardMfaFactors.length ? <form className="form" onSubmit={(event) => { event.preventDefault(); void verifyRewardMfaAndRetry(); }}>
+          {rewardMfaFactors.length > 1 && <label className="field">Authenticator<select className="input" value={rewardMfaFactorId} onChange={(event) => setRewardMfaFactorId(event.target.value)}>{rewardMfaFactors.map((factor) => <option value={factor.id} key={factor.id}>{factor.friendly_name || 'Authenticator app'}</option>)}</select></label>}
+          <label className="field">Authenticator code<input className="input" autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" maxLength={8} value={rewardMfaCode} onChange={(event) => setRewardMfaCode(event.target.value.replace(/\D/g, ''))} placeholder="6-digit code"/></label>
+          {rewardMfaError && <p className="error" role="alert">{rewardMfaError}</p>}
+          <div className="actions reward-confirm-actions"><button className="btn" type="button" disabled={busy} onClick={() => setRewardMfaOpen(false)}>Cancel</button><button className="btn btn-primary" type="submit" disabled={busy || !/^\d{6,8}$/.test(rewardMfaCode)}>{busy ? 'Verifying…' : 'Verify and approve'}</button></div>
+        </form> : <>
+          {rewardMfaError && <div className="notice" role="alert">{rewardMfaError}</div>}
+          <div className="actions"><button className="btn" type="button" onClick={() => setRewardMfaOpen(false)}>Close</button><button className="btn" type="button" onClick={() => void requestRewardMfa()}>Try again</button><button className="btn btn-primary" type="button" onClick={() => void startRewardMfaEnrollment()}>Set up authenticator</button></div>
+        </>}
+      </section>
+    </div>}
     {(path.endsWith('/payments')) && <PaymentReviewPanel/>}
     {path === '/admin/notifications' && role === 'super_admin' && <AdminNotificationPanel/>}
-    {path.endsWith('/withdrawals') && <WithdrawalAdminPanel/>}
+    {path.endsWith('/withdrawals') && <WithdrawalAdminPanel accessToken={withdrawalAccessToken}/>}
     {path === '/admin/maintenance' && <MaintenanceCard/>}
   </div>;
 }

@@ -38,16 +38,14 @@ export async function GET(request: Request) {
     });
     const settings = dashboard.settings as Record<string, unknown> | undefined;
     // Manual payouts do not require an application signing key. The server still
-    // validates the wallet/RPC configuration and the operator-controlled switch.
+    // validates the mainnet/RPC configuration. The persisted admin setting is
+    // the sole switch for accepting new requests.
     if (settings) {
-      settings.withdrawalsEnabled = settings.withdrawalsEnabled === true && config.submissionEmergencyEnabled && config.submissionConfigured;
-      settings.withdrawalsUnavailableReason = !config.submissionEmergencyEnabled
-        ? 'Withdrawals are paused by the server switch. Enable WITHDRAWALS_ENABLED for this deployment.'
-        : !config.submissionConfigured
-          ? 'Manual payout checks are not configured for Solana mainnet.'
-          : settings.withdrawalsEnabled === false
-            ? 'Withdrawals are disabled in administrator settings.'
-            : null;
+      const adminEnabled = settings.withdrawalsEnabled === true;
+      settings.withdrawalsEnabled = adminEnabled && config.submissionConfigured;
+      settings.withdrawalsUnavailableReason = !config.submissionConfigured
+        ? 'Manual payout checks are not configured for Solana mainnet.'
+        : !adminEnabled ? 'Withdrawals are disabled in administrator settings.' : null;
     }
     return Response.json(dashboard, { headers: noStore });
   } catch (error) {
@@ -61,7 +59,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const config = withdrawalServerConfig();
-  if (!config.databaseConfigured || !config.submissionConfigured || !config.submissionEmergencyEnabled) {
+  if (!config.databaseConfigured || !config.submissionConfigured) {
     return Response.json({ code: 'WITHDRAWALS_DISABLED', message: 'Withdrawal requests are currently unavailable.' }, { status: 503, headers: noStore });
   }
   const userId = await authenticateSupabaseUser(config, request.headers.get('authorization')).catch(() => null);

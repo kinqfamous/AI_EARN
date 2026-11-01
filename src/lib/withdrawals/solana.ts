@@ -1,6 +1,6 @@
 import { Connection, PublicKey, type ParsedInstruction, type ParsedTransactionWithMeta } from '@solana/web3.js';
 import {
-  getAccount, getAssociatedTokenAddressSync, getMint, TOKEN_PROGRAM_ID,
+  ASSOCIATED_TOKEN_PROGRAM_ID, getAccount, getAssociatedTokenAddressSync, getMint, TOKEN_PROGRAM_ID,
   TokenAccountNotFoundError, TokenInvalidAccountDataError,
   TokenInvalidAccountError, TokenInvalidAccountOwnerError,
 } from '@solana/spl-token';
@@ -12,7 +12,7 @@ export type ValidatedDestination = Readonly<{
   tokenAccount: string;
 }>;
 
-/** Policy: the recipient's native USDC ATA must already exist. We never create it. */
+/** Derive the recipient's native USDC ATA; it may be created as part of payout. */
 export async function validateUsdcDestination(
   connection: Connection,
   address: string,
@@ -31,7 +31,7 @@ export async function validateUsdcDestination(
   let account;
   try { account = await getAccount(connection, tokenAccount, 'finalized', TOKEN_PROGRAM_ID); }
   catch (error) {
-    if (error instanceof TokenAccountNotFoundError) throw new Error('This wallet has no native USDC token account yet. Create it in your wallet before requesting a withdrawal.');
+    if (error instanceof TokenAccountNotFoundError) return { wallet: owner.toBase58(), tokenAccount: tokenAccount.toBase58() };
     if (error instanceof TokenInvalidAccountDataError || error instanceof TokenInvalidAccountError || error instanceof TokenInvalidAccountOwnerError) {
       throw new Error('The destination USDC account is incompatible.');
     }
@@ -64,11 +64,24 @@ export function verifyFinalizedUsdcTransaction(transaction: ParsedTransactionWit
   if (destinationIndex < 0) return false;
   const before = transaction.meta.preTokenBalances?.find((item) => item.accountIndex === destinationIndex && item.mint === MAINNET_USDC_MINT.toBase58());
   const after = transaction.meta.postTokenBalances?.find((item) => item.accountIndex === destinationIndex && item.mint === MAINNET_USDC_MINT.toBase58());
-  // A missing pre-balance is rejected because ATA creation is not supported.
-  if (!before || !after || before.owner !== expected.destinationWallet || after.owner !== expected.destinationWallet ||
-    before.uiTokenAmount.decimals !== 6 || after.uiTokenAmount.decimals !== 6) return false;
-  if (BigInt(after.uiTokenAmount.amount) - BigInt(before.uiTokenAmount.amount) !== expected.amountBaseUnits) return false;
-  const checkedTransfer = transaction.transaction.message.instructions.some((instruction) => {
+  if (!after || (before && before.owner !== expected.destinationWallet) || after.owner !== expected.destinationWallet ||
+      (before && before.uiTokenAmount.decimals !== 6) || after.uiTokenAmount.decimals !== 6) return false;
+  if (
+      BigInt(after.uiTokenAmount.amount) - BigInt(before?.uiTokenAmount.amount ?? '0') !== expected.amountBaseUnits) return false;
+  const instructions = [
+    ...transaction.transaction.message.instructions,
+    ...(transaction.meta.innerInstructions ?? []).flatMap((group) => group.instructions),
+  ];
+  const createdAta = before !== undefined || instructions.some((instruction) => {
+    if (instruction.programId.toBase58() !== ASSOCIATED_TOKEN_PROGRAM_ID.toBase58()) return false;
+    const parsed = (instruction as ParsedInstruction).parsed as { type?: string; info?: Record<string, unknown> } | undefined;
+    return ['create', 'createIdempotent'].includes(parsed?.type ?? '') &&
+      parsed?.info?.account === expected.destinationTokenAccount &&
+      parsed?.info?.wallet === expected.destinationWallet &&
+      parsed?.info?.mint === MAINNET_USDC_MINT.toBase58();
+  });
+  if (!createdAta) return false;
+  const checkedTransfer = instructions.some((instruction) => {
     const parsed = (instruction as ParsedInstruction).parsed as { type?: string; info?: Record<string, unknown> } | undefined;
     const info = parsed?.info;
     if (!info || parsed?.type !== 'transferChecked') return false;

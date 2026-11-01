@@ -149,7 +149,7 @@ export function WithdrawalPage() {
   };
 
   return <>
-    <div className="pagehead"><h2>Withdraw diamonds</h2><p>Redeem eligible, settled diamonds for native USDC on Solana.</p></div>
+    <div className="pagehead"><h2>Withdraw diamonds</h2><p>Click <b>Redeem diamonds</b> to start a withdrawal request. Only eligible, settled diamonds that are available to redeem can be withdrawn for native USDC on Solana.</p><button className="btn btn-primary" type="button" disabled={!enabled} onClick={() => document.getElementById('withdrawal-request-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>Redeem diamonds <ArrowRight size={16}/></button></div>
     {!enabled && <div className="notice" role="status" style={{ marginBottom: 18 }}><b>Withdrawals are unavailable.</b> {settings?.withdrawalsUnavailableReason || error || (accessToken ? 'Withdrawal settings are loading or the server is not configured yet.' : 'Sign in to load your withdrawal account.')}</div>}
     <div className="three">
       <div className="mini-card"><small>Available diamonds</small><b>{dashboard ? `${displayDiamonds(dashboard.balance.availableDiamonds)} ◆` : 'Unavailable'}</b></div>
@@ -157,12 +157,12 @@ export function WithdrawalPage() {
       <div className="mini-card"><small>Total unburned balance</small><b>{dashboard ? `${displayDiamonds(dashboard.balance.totalUnburnedDiamonds)} ◆` : 'Unavailable'}</b></div>
     </div>
     <div className="grid2" style={{ marginTop: 18 }}>
-      <section className="card form-card" style={{ maxWidth: 'none' }}>
+      <section id="withdrawal-request-form" className="card form-card" style={{ maxWidth: 'none' }}>
         <h3 className="section-title">Request a withdrawal</h3>
         <p className="help">Enter a Solana wallet that can already receive native USDC. Exchange deposit addresses may not support this transfer.</p>
         <div className="form" style={{ marginTop: 18 }}>
           <div className="field"><label htmlFor="withdrawal-amount">Diamonds to withdraw</label><input id="withdrawal-amount" className="input" inputMode="numeric" value={amount} onChange={(event) => { setAmount(event.target.value); setRequestKey(null); sessionStorage.removeItem('aiearn-withdrawal-pending'); }} placeholder="Whole diamonds" disabled={!enabled}/></div>
-          <div className="field"><label htmlFor="withdrawal-wallet">Destination Solana wallet</label><input id="withdrawal-wallet" className="input" value={destination} onChange={(event) => { setDestination(event.target.value); setRequestKey(null); sessionStorage.removeItem('aiearn-withdrawal-pending'); }} placeholder="Solana wallet address" autoComplete="off" disabled={!enabled}/></div>
+          <div className="field"><label htmlFor="withdrawal-wallet">Destination Solana wallet</label><input id="withdrawal-wallet" className="input" value={destination} onChange={(event) => { setDestination(event.target.value); setRequestKey(null); sessionStorage.removeItem('aiearn-withdrawal-pending'); }} placeholder="Solana USDC wallet address" autoComplete="off" disabled={!enabled}/></div>
           <div className="plan-stat"><span>Conversion rate</span><b>{terms ? `${terms.diamondsPerUsdc.toString()} ◆ = 1 USDC` : 'Unavailable'}</b></div>
           <div className="plan-stat"><span>Minimum withdrawal</span><b>{terms ? `${terms.minWithdrawalDiamonds.toLocaleString()} ◆` : 'Unavailable'}</b></div>
           <div className="plan-stat"><span>Remaining today (UTC)</span><b>{remaining !== null ? `${remaining.toLocaleString()} ◆` : 'Unavailable'}</b></div>

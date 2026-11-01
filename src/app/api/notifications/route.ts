@@ -10,11 +10,9 @@ export async function GET(request: Request) {
   try {
     const preferences = await adminDb<Array<{ product_notifications: boolean }>>(
       `account_settings?select=product_notifications&user_id=eq.${userId}&limit=1`);
-    if (preferences[0]?.product_notifications === false) {
-      return Response.json({ notifications: [] }, { headers: noStoreHeaders() });
-    }
+    const notificationFilter = preferences[0]?.product_notifications === false ? '&notification_type=eq.payment' : '';
     const notifications = await adminDb<Array<Record<string, unknown>>>(
-      `user_notifications?select=id,title,message,created_at,read_at&recipient_user_id=eq.${userId}&order=created_at.desc&limit=50`);
+      `user_notifications?select=id,title,message,created_at,read_at,notification_type&recipient_user_id=eq.${userId}${notificationFilter}&order=created_at.desc&limit=50`);
     return Response.json({ notifications }, { headers: noStoreHeaders() });
   } catch { return Response.json({ code: 'NOTIFICATIONS_UNAVAILABLE' }, { status: 503, headers: noStoreHeaders() }); }
 }

@@ -13,15 +13,17 @@ export async function databaseRpc<T>(name: string, args: Record<string, unknown>
     body: JSON.stringify(args), cache: 'no-store',
   });
   if (!response.ok) {
-    const error = new Error('DATABASE_UNAVAILABLE') as Error & { status: number };
-    error.status = response.status;
+    const details = await response.json().catch(() => null) as { message?: unknown } | null;
+    const alreadySubscribed = details?.message === 'That plan is already active';
+    const error = new Error(alreadySubscribed ? 'PLAN_ALREADY_SUBSCRIBED' : 'DATABASE_UNAVAILABLE') as Error & { status: number };
+    error.status = alreadySubscribed ? 409 : response.status;
     throw error;
   }
   return response.json() as Promise<T>;
 }
 export async function requireUser(request: Request) {
   const publicConfig = supabasePublicApiConfig();
-  const config = { ...publicConfig, rpcUrl: '', payoutWallet: '', signerConfigured: false, submissionEmergencyEnabled: false, payoutEmergencyEnabled: false, databaseConfigured: publicConfig.configured, submissionConfigured: false, configured: publicConfig.configured };
+  const config = { ...publicConfig, rpcUrl: '', payoutWallet: '', signerConfigured: false, payoutEmergencyEnabled: false, databaseConfigured: publicConfig.configured, submissionConfigured: false, configured: publicConfig.configured };
   if (!config.configured) return null;
   return authenticateSupabaseUser(config, request.headers.get('authorization'));
 }

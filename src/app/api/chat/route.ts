@@ -129,10 +129,26 @@ export async function POST(request: Request) {
       });
       if (reservation.state === 'completed') return json(409, { code: 'CHAT_ALREADY_REWARDED', message: 'This chat request has already been completed.' });
       if (reservation.state === 'in_progress') return json(409, { code: 'CHAT_REQUEST_IN_PROGRESS', message: 'This chat request is already being answered. Wait a moment before trying again.' });
-      if (reservation.state !== 'reserved' || reservation.claimed !== true) return json(503, {
-        code: 'CHAT_RESERVATION_MIGRATION_REQUIRED',
-        message: 'Chat reservations need an update. Apply migration 202610300018_chat_request_single_flight.sql, then retry.',
-      });
+      if (reservation.state !== 'reserved' || reservation.claimed !== true) {
+        // The RPC may have written a reservation but returned an older response
+        // shape. This request will not reach the model, so release its quota
+        // slot before reporting the configuration error.
+        if (reservation.state === 'reserved') {
+          await chatRpc('release_eligible_chat_request', {
+            p_user_id: authenticatedUserId, p_chat_request_id: parsed.data.chatRequestId,
+          }).catch((error) => {
+            const releaseError = error as (Error & { databaseCode?: string }) | null;
+            console.error('Failed chat reservation cleanup', {
+              rpc: 'release_eligible_chat_request',
+              databaseCode: releaseError?.databaseCode ?? 'unknown',
+            });
+          });
+        }
+        return json(503, {
+          code: 'CHAT_RESERVATION_MIGRATION_REQUIRED',
+          message: 'Chat reservations need an update. Apply migration 202610310003_chat_reservation_single_flight_fix.sql, then retry.',
+        });
+      }
     } catch (error) {
       const dailyLimit = error instanceof Error && /daily chat limit/i.test(error.message);
       const rpcError = error as (Error & { databaseCode?: string; rpcName?: string }) | null;
@@ -141,11 +157,10 @@ export async function POST(request: Request) {
       console.error('Chat reward reservation failed', {
         rpc: rpcError?.rpcName ?? 'reserve_eligible_chat_request',
         databaseCode: rpcError?.databaseCode ?? 'unknown',
-        databaseMessage: rpcError?.message ?? 'unknown database error',
       });
       if (migrationMissing) return json(503, {
         code: 'CHAT_REWARD_MIGRATION_REQUIRED',
-        message: 'The chat reward database update is missing. Apply migrations 202610300011_authoritative_chat_diamond_minting.sql and 202610300018_chat_request_single_flight.sql, then retry.',
+        message: 'The chat reward database update is missing. Apply the pending chat reward migrations, including 202610300011_authoritative_chat_diamond_minting.sql and 202610310003_chat_reservation_single_flight_fix.sql, then retry.',
       });
       return json(dailyLimit ? 429 : 503, {
         code: dailyLimit ? 'DAILY_CHAT_LIMIT' : 'QUOTA_UNAVAILABLE',
@@ -166,13 +181,10 @@ export async function POST(request: Request) {
     const databaseError = error as (Error & { status?: number; databaseCode?: string; databaseDetails?: string; databaseHint?: string }) | null;
     console.error('Chat history write failed', {
       status: databaseError?.status ?? 'unknown', code: databaseError?.databaseCode ?? 'unknown',
-      message: databaseError?.message ?? 'unknown database error', details: databaseError?.databaseDetails,
-      hint: databaseError?.databaseHint,
     });
-    const networkReason = databaseError?.message
-      ? databaseError.message.replace(/https?:\/\/\S+/gi, '[url]').replace(/[^a-zA-Z0-9 _.-]/g, '').slice(0, 80)
-      : 'unknown';
-    const reference = `CHAT_HISTORY_UNAVAILABLE:${databaseError?.status ?? 'unknown'}:${databaseError?.databaseCode ?? 'unknown'}:${networkReason || 'unknown'}`;
+    const code = typeof databaseError?.databaseCode === 'string' && /^[A-Z0-9]{5}$/.test(databaseError.databaseCode)
+      ? databaseError.databaseCode : 'unknown';
+    const reference = `CHAT_HISTORY_UNAVAILABLE:${databaseError?.status ?? 'unknown'}:${code}`;
     return json(503, { code: 'CHAT_HISTORY_UNAVAILABLE', message: `Chat history could not be saved to your account. Reference: ${reference}` });
   }
 
@@ -257,8 +269,6 @@ export async function POST(request: Request) {
             const databaseError = error as (Error & { status?: number; databaseCode?: string; databaseDetails?: string; databaseHint?: string }) | null;
             console.error('Completed chat history write failed', {
               status: databaseError?.status ?? 'unknown', code: databaseError?.databaseCode ?? 'unknown',
-              message: databaseError?.message ?? 'unknown database error', details: databaseError?.databaseDetails,
-              hint: databaseError?.databaseHint,
             });
           }
           emit('done', { utcDate: serverDay, diamondsCredited, historySaved });

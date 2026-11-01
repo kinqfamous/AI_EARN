@@ -30,6 +30,7 @@
     "test:request-origin": "node --experimental-strip-types --test tests/request-origin.test.mjs",
     "test:admin-endpoint-auth": "node --test tests/admin-endpoint-auth.test.mjs",
     "test:helius-retry": "node --test tests/helius-webhook-retry.test.mjs",
+    "test:auth-captcha": "node --experimental-strip-types --test tests/auth-captcha.test.mjs",
     "withdrawals:worker": "node --experimental-strip-types scripts/withdrawal-worker.mjs"
   },
   "dependencies": {

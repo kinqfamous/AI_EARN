@@ -41,7 +41,6 @@ Object.assign(process.env, {
   SOLANA_PAYOUT_WALLET_ADDRESS: receivingWallet.toBase58(),
   HELIUS_WEBHOOK_SECRET: 'local-test-secret',
   PAYMENTS_ENABLED: 'true',
-  WITHDRAWALS_ENABLED: 'true',
   PAYOUT_EXECUTION_ENABLED: 'false',
 });
 

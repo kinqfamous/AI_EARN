@@ -7,9 +7,13 @@ export async function GET(request: Request) {
   const staff = await getManagementContext(request);
   if (!staff) return Response.json({ code: 'ADMIN_REQUIRED' }, { status: 403, headers: noStoreHeaders() });
   try {
-    const payments = await adminDb<Array<Record<string, unknown>>>(
-      'crypto_payments?select=signature,intent_id,user_id,amount_usdc_base_units,receiving_token_account,slot,block_time,status,detected_at&order=detected_at.desc&limit=100');
-    return Response.json({ payments, depositsEnabled: paymentServiceReady() }, { headers: noStoreHeaders() });
+    const [payments, manualSubmissions] = await Promise.all([
+      adminDb<Array<Record<string, unknown>>>(
+        'crypto_payments?select=signature,intent_id,user_id,amount_usdc_base_units,receiving_token_account,slot,block_time,status,detected_at&order=detected_at.desc&limit=100'),
+      adminDb<Array<Record<string, unknown>>>(
+        'payment_manual_review_submissions?select=id,payment_intent_id,user_id,user_email,username,sender_details,status,submitted_at&order=submitted_at.desc&limit=100'),
+    ]);
+    return Response.json({ payments, manualSubmissions, depositsEnabled: paymentServiceReady() }, { headers: noStoreHeaders() });
   } catch { return Response.json({ code: 'PAYMENT_QUEUE_UNAVAILABLE' }, { status: 503, headers: noStoreHeaders() }); }
 }
 

@@ -6,7 +6,6 @@ export type WithdrawalServerConfig = Readonly<{
   rpcUrl: string;
   payoutWallet: string;
   signerConfigured: boolean;
-  submissionEmergencyEnabled: boolean;
   payoutEmergencyEnabled: boolean;
   databaseConfigured: boolean;
   submissionConfigured: boolean;
@@ -29,7 +28,6 @@ export function withdrawalServerConfig(): WithdrawalServerConfig {
   const submissionConfigured = Boolean(databaseConfigured && rpcUrl && mainnet && mint);
   return {
     supabaseUrl, serviceKey, rpcUrl, payoutWallet, signerConfigured,
-    submissionEmergencyEnabled: process.env.WITHDRAWALS_ENABLED === 'true',
     payoutEmergencyEnabled: process.env.PAYOUT_EXECUTION_ENABLED === 'true',
     databaseConfigured, submissionConfigured,
     configured: Boolean(submissionConfigured && payoutWallet),

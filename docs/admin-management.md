@@ -106,4 +106,4 @@ npm run test:admin-rbac
 npm run test:chat-client
 ```
 
-The automated RBAC tests cover role capability boundaries, verified-email matching, enforcement decisions, and MFA assurance parsing. Database-level RLS, migration execution, multi-user concurrency, and full payment/payout integration still require a Supabase staging project and are not certified by these local checks. Keep `WITHDRAWALS_ENABLED` and `PAYOUT_EXECUTION_ENABLED` disabled until the payout worker, treasury controls, and reconciliation path are independently reviewed.
+The automated RBAC tests cover role capability boundaries, verified-email matching, enforcement decisions, and MFA assurance parsing. Database-level RLS, migration execution, multi-user concurrency, and full payment/payout integration still require a Supabase staging project and are not certified by these local checks. Keep the database withdrawal setting disabled until the treasury controls and reconciliation path are reviewed. Keep `PAYOUT_EXECUTION_ENABLED` disabled for manual payouts.

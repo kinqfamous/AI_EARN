@@ -27,7 +27,7 @@ The membership catalog is served from Supabase. A payment request stores its pla
 
 ### Withdrawals and referrals
 
-Withdrawal requests reserve diamonds through a database transaction and apply the stored fee and conversion settings. Payout is manual unless the separately gated execution worker is configured and verified. `WITHDRAWALS_ENABLED` and `PAYOUT_EXECUTION_ENABLED` default to `false`; never switch them on solely because the UI is visible. Referral rewards are recorded from eligible chat earnings and settled by the scheduled worker. See [withdrawals.md](withdrawals.md) and [referrals.md](referrals.md).
+Withdrawal requests reserve diamonds through a database transaction and apply the stored fee and conversion settings. The audited admin withdrawal setting controls whether users may submit requests. Payout is manual unless the separately gated execution worker is configured and verified; `PAYOUT_EXECUTION_ENABLED` defaults to `false`. Referral rewards are recorded from eligible chat earnings and settled by the scheduled worker. See [withdrawals.md](withdrawals.md) and [referrals.md](referrals.md).
 
 ## Public beta deployment checklist
 
