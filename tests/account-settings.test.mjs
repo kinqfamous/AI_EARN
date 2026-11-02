@@ -31,6 +31,7 @@ test('private settings persist and reload for the authenticated account', async 
   };
   process.env.SUPABASE_URL = 'http://local-supabase.test';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'local-test-service-key';
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'local-test-anon-key';
   const originalFetch = globalThis.fetch;
   let stored = null;
   const paths = [];

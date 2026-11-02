@@ -16,15 +16,21 @@ const userId = '11111111-1111-4111-8111-111111111111';
 const conversationId = '22222222-2222-4222-8222-222222222222';
 const requestId = '33333333-3333-4333-8333-333333333333';
 const assistantMessageId = '44444444-4444-4444-8444-444444444444';
+const secondUserId = '66666666-6666-4666-8666-666666666666';
 
 test('concurrent identical chat requests invoke the AI provider once', async (t) => {
   let providerCalls = 0;
-  let reservationCreated = false;
+  let failProvider = false;
+  const reservations = new Map();
+  let completedRewards = 0;
+  let releasedReservations = 0;
   class FakeGoogleGenAI {
-    constructor() {
+    constructor(options) {
+      assert.equal(options.httpOptions.retryOptions.attempts, 1, 'only the bounded custom fetch wrapper retries');
       this.models = {
         generateContentStream: async () => {
           providerCalls += 1;
+          if (failProvider) throw Object.assign(new Error('RESOURCE_EXHAUSTED'), { status: 429 });
           return (async function* () { yield { text: 'A single answer.' }; })();
         },
       };
@@ -47,6 +53,7 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
   };
   process.env.SUPABASE_URL = 'http://local-supabase.test';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'local-test-service-key';
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'local-test-anon-key';
   process.env.GEMINI_API_KEY = 'local-test-gemini-key';
 
   t.after(() => {
@@ -61,23 +68,25 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
     if (url.pathname === '/auth/v1/user') {
-      return Response.json({ id: userId, email: 'user@example.test', email_confirmed_at: new Date().toISOString() });
+      const secondUser = new Headers(init.headers).get('Authorization') === 'Bearer second-local-test-user-token';
+      return Response.json({ id: secondUser ? secondUserId : userId, email: secondUser ? 'second@example.test' : 'user@example.test', email_confirmed_at: new Date().toISOString() });
     }
     if (url.pathname === '/rest/v1/terms_acceptances') return Response.json([{ user_id: userId }]);
     if (url.pathname === '/rest/v1/rpc/admin_user_is_restricted') return Response.json(false);
     if (url.pathname === '/rest/v1/admin_platform_settings') return Response.json([{ setting_value: { enabled: false } }]);
     if (url.pathname === '/rest/v1/rpc/reserve_eligible_chat_request') {
       const payload = JSON.parse(init.body);
-      assert.equal(payload.p_user_id, userId);
-      assert.equal(payload.p_chat_request_id, requestId);
-      if (reservationCreated) return Response.json({ state: 'in_progress' });
-      reservationCreated = true;
+      assert.ok([userId, secondUserId].includes(payload.p_user_id));
+      const state = reservations.get(payload.p_chat_request_id);
+      if (state) return Response.json({ state: 'in_progress' });
+      reservations.set(payload.p_chat_request_id, 'reserved');
       return Response.json({ state: 'reserved', claimed: true });
     }
+    if (url.pathname === '/rest/v1/rpc/release_eligible_chat_request') { releasedReservations += 1; return Response.json(true); }
     if (url.pathname === '/rest/v1/chat_conversations' || url.pathname === '/rest/v1/chat_messages') {
       return new Response(null, { status: 204 });
     }
-    if (url.pathname === '/rest/v1/rpc/complete_eligible_chat_reward') return Response.json('1');
+    if (url.pathname === '/rest/v1/rpc/complete_eligible_chat_reward') { completedRewards += 1; return Response.json('1'); }
     throw new Error(`Unexpected Supabase path ${url.pathname}`);
   };
 
@@ -103,4 +112,28 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
   const streamResponse = first.status === 200 ? first : replay;
   await streamResponse.text();
   assert.equal(providerCalls, 1);
+
+  const makeUserRequest = (token, userConversationId, userChatRequestId, userAssistantId) => new Request('http://localhost/api/chat', {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, conversationId: userConversationId, chatRequestId: userChatRequestId, assistantMessageId: userAssistantId }),
+  });
+  const [userOne, userTwo] = await Promise.all([
+    POST(makeUserRequest('local-test-user-token', '77777777-7777-4777-8777-777777777777', '88888888-8888-4888-8888-888888888888', '99999999-9999-4999-8999-999999999999')),
+    POST(makeUserRequest('second-local-test-user-token', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc')),
+  ]);
+  assert.equal(userOne.status, 200);
+  assert.equal(userTwo.status, 200, 'a separate user request is not blocked by another user reservation');
+  await Promise.all([userOne.text(), userTwo.text()]);
+  assert.equal(providerCalls, 3, 'distinct users can generate concurrently');
+
+  failProvider = true;
+  const failedRequestId = '55555555-5555-4555-8555-555555555555';
+  const failed = await POST(new Request('http://localhost/api/chat', {
+    method: 'POST', headers: { Authorization: 'Bearer local-test-user-token', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, chatRequestId: failedRequestId }),
+  }));
+  assert.equal(failed.status, 429);
+  assert.equal((await failed.json()).code, 'AI_RATE_LIMITED');
+  assert.equal(releasedReservations, 1, 'provider failure releases the reservation');
+  assert.equal(completedRewards, 3, 'provider failure does not complete or award a reward');
 });

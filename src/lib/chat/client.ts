@@ -17,10 +17,12 @@ type ChatEvent = { event: 'meta' | 'chunk' | 'done'; data: Record<string, unknow
 export class ChatRequestError extends Error {
   readonly code: string;
   readonly utcDate?: string;
-  constructor(message: string, code: string, utcDate?: string) {
+  readonly requestId?: string;
+  constructor(message: string, code: string, utcDate?: string, requestId?: string) {
     super(message);
     this.code = code;
     this.utcDate = utcDate;
+    this.requestId = requestId;
   }
 }
 
@@ -74,9 +76,9 @@ export async function streamChat(request: ChatRequest, signal: AbortSignal, onEv
     signal, cache: 'no-store', credentials: 'same-origin',
   });
   if (!response.ok) {
-    let detail: { code?: string; message?: string; utcDate?: string } = {};
+    let detail: { code?: string; message?: string; utcDate?: string; requestId?: string } = {};
     try { detail = await response.json(); } catch { /* Use fallback message. */ }
-    throw new ChatRequestError(detail.message || 'The AI service is unavailable.', detail.code || 'HTTP_ERROR', detail.utcDate);
+    throw new ChatRequestError(detail.message || 'The AI service is unavailable.', detail.code || 'HTTP_ERROR', detail.utcDate, detail.requestId || response.headers.get('x-correlation-id') || undefined);
   }
   if (!response.body) throw new ChatRequestError('The AI response could not be streamed.', 'NO_STREAM');
   const reader = response.body.getReader();
@@ -98,7 +100,7 @@ export async function streamChat(request: ChatRequest, signal: AbortSignal, onEv
           let data: Record<string, unknown>;
           try { data = JSON.parse(dataLine) as Record<string, unknown>; } catch { throw new ChatRequestError('The AI response was malformed.', 'BAD_STREAM'); }
           if (event === 'error' || event === 'day_changed') {
-            throw new ChatRequestError(String(data.message || 'The AI request failed.'), String(data.code || (event === 'day_changed' ? 'DAY_CHANGED' : 'STREAM_ERROR')), typeof data.utcDate === 'string' ? data.utcDate : undefined);
+            throw new ChatRequestError(String(data.message || 'The AI request failed.'), String(data.code || (event === 'day_changed' ? 'DAY_CHANGED' : 'STREAM_ERROR')), typeof data.utcDate === 'string' ? data.utcDate : undefined, typeof data.requestId === 'string' ? data.requestId : undefined);
           }
           if (event === 'done') doneReceived = true;
           if (event === 'meta' || event === 'chunk' || event === 'done') onEvent({ event, data });

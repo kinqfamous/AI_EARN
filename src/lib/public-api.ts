@@ -1,4 +1,5 @@
 import { authenticateSupabaseUser } from '@/lib/withdrawals/server';
+import { requestCorrelationId } from '@/lib/supabase/server-auth';
 
 export function supabasePublicApiConfig() {
   const supabaseUrl = (process.env.SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || '').replace(/\/$/, '');
@@ -25,5 +26,5 @@ export async function requireUser(request: Request) {
   const publicConfig = supabasePublicApiConfig();
   const config = { ...publicConfig, rpcUrl: '', payoutWallet: '', signerConfigured: false, payoutEmergencyEnabled: false, databaseConfigured: publicConfig.configured, submissionConfigured: false, configured: publicConfig.configured };
   if (!config.configured) return null;
-  return authenticateSupabaseUser(config, request.headers.get('authorization'));
+  return authenticateSupabaseUser(config, request.headers.get('authorization'), requestCorrelationId(request));
 }

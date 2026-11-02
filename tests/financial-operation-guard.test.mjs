@@ -33,6 +33,7 @@ const receivingWallet = Keypair.generate().publicKey;
 Object.assign(process.env, {
   SUPABASE_URL: 'http://local-supabase.test',
   SUPABASE_SERVICE_ROLE_KEY: 'local-test-service-key',
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: 'local-test-anon-key',
   SOLANA_NETWORK: 'mainnet-beta',
   SOLANA_USDC_MINT: mint.toBase58(),
   SOLANA_USDC_RECEIVING_WALLET: receivingWallet.toBase58(),

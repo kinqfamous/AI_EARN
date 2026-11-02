@@ -17,6 +17,23 @@ async function api(init?: RequestInit) {
 
 const emptyPolicy = (planId: string): Policy => ({ planId, dailyChatSlots: 0, dailyDiamondBudget: 0, thirtyDayDiamondCap: 0 });
 
+function earliestInitialActivationUtc() {
+  const earliest = new Date();
+  earliest.setUTCHours(0, 0, 0, 0);
+  earliest.setUTCDate(earliest.getUTCDate() + 2);
+  return earliest.toISOString().slice(0, 16);
+}
+
+function initialActivationDraftError(value: string, earliest: string) {
+  if (!value) return '';
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return 'Enter a valid UTC date and time.';
+  const parsed = new Date(`${value}Z`);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 16) !== value) return 'Enter a real UTC date and time.';
+  if (value.slice(11) !== '00:00') return 'The activation time must be 00:00 UTC.';
+  if (value < earliest) return `That date is too soon. The earliest allowed activation is ${earliest} UTC.`;
+  return '';
+}
+
 export function PlanEconomicsPanel() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [versions, setVersions] = useState<Array<Record<string, unknown>>>([]);
@@ -25,10 +42,13 @@ export function PlanEconomicsPanel() {
   const [priceDrafts, setPriceDrafts] = useState<Record<string, number>>({});
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
   const [busy, setBusy] = useState('');
   const [activationAt, setActivationAt] = useState<string | null>(null);
   const [activationScheduled, setActivationScheduled] = useState(false);
   const [activationDraft, setActivationDraft] = useState('');
+  const earliestActivationAt = earliestInitialActivationUtc();
+  const activationDraftError = initialActivationDraftError(activationDraft, earliestActivationAt);
   const load = useCallback(async () => {
     const data = await api();
     setPlans(data.plans || []);
@@ -52,7 +72,7 @@ export function PlanEconomicsPanel() {
   const publishPolicy = async () => {
     if (reason.trim().length < 8) { setError('Enter an audit reason of at least 8 characters.'); return; }
     const policies = ['free', 'starter', 'basic', 'pro', 'business', 'elite'].map((id) => policyDrafts[id] || emptyPolicy(id));
-    setBusy('policy'); setError('');
+    setBusy('policy'); setError(''); setStatus('');
     try {
       const result = await api({ method: 'POST', body: JSON.stringify({ policies, reason }) });
       setReason(''); await load();
@@ -62,13 +82,23 @@ export function PlanEconomicsPanel() {
   };
 
   const scheduleInitialActivation = async () => {
-    if (!activationDraft || reason.trim().length < 8) { setError('Choose a UTC midnight and enter an audit reason of at least 8 characters.'); return; }
-    setBusy('activation'); setError('');
+    if (!activationDraft || reason.trim().length < 8) { setError('Choose an activation date and enter an audit reason of at least 8 characters.'); return; }
+    if (activationDraftError) { setError(activationDraftError); return; }
+    setBusy('activation'); setError(''); setStatus('');
     try {
       const result = await api({ method: 'POST', body: JSON.stringify({ activationAt: activationDraft, reason }) });
-      setReason(''); await load();
-      setError(`Initial reward policy scheduled for ${new Date(result.effectiveAt).toLocaleString(undefined, { timeZone: 'UTC' })} UTC.`);
-    } catch (e) { setError(e instanceof Error ? e.message : 'REWARD_POLICY_ACTIVATION_FAILED'); }
+      setReason('');
+      setActivationAt(result.effectiveAt);
+      setActivationScheduled(true);
+      setActivationDraft(new Date(result.effectiveAt).toISOString().slice(0, 16));
+      setStatus(`Initial reward policy scheduled for ${new Date(result.effectiveAt).toLocaleString(undefined, { timeZone: 'UTC' })} UTC.`);
+      void load().catch(() => setError('The activation was saved, but the panel could not refresh. Reload this page to confirm its status.'));
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'REWARD_POLICY_ACTIVATION_FAILED';
+      setError(message.startsWith('Initial activation must be a future UTC midnight')
+        ? `The database rejected that date as too soon. No activation was scheduled. Choose ${earliestInitialActivationUtc()} UTC or later.`
+        : message);
+    }
     finally { setBusy(''); }
   };
 
@@ -86,9 +116,13 @@ export function PlanEconomicsPanel() {
 
   return <div className="subscription-list">
     <p className="help">Reward policies are immutable versions published together for all tiers. Changes take effect at a future UTC midnight. {activationScheduled && activationAt ? `The initial policy is scheduled for ${new Date(activationAt).toLocaleString(undefined, { timeZone: 'UTC' })} UTC.` : 'The initial policy is inactive until a super-admin explicitly schedules it.'}</p>
+    {status && <p className="notice" role="status">{status}</p>}
+    {error && <p className="error" role="alert">{error}</p>}
     {!activationScheduled && <>
       <label className="field">Initial activation time (UTC, YYYY-MM-DDTHH:mm)<input className="input" type="text" inputMode="numeric" placeholder="YYYY-MM-DDT00:00" value={activationDraft} onChange={(e) => setActivationDraft(e.target.value)}/></label>
-      <button className="btn" disabled={busy !== '' || reason.trim().length < 8 || !activationDraft} onClick={() => void scheduleInitialActivation()}>{busy === 'activation' ? 'Scheduling…' : 'Schedule initial activation'}</button>
+      <small className="help">Choose 00:00 UTC. Earliest allowed: {earliestActivationAt} UTC (two UTC midnights ahead).</small>
+      {activationDraftError && <small className="error" role="alert">{activationDraftError}</small>}
+      <button className="btn" disabled={busy !== '' || reason.trim().length < 8 || !activationDraft || Boolean(activationDraftError)} onClick={() => void scheduleInitialActivation()}>{busy === 'activation' ? 'Scheduling…' : 'Schedule initial activation'}</button>
     </>}
     <label className="field">Change reason for audit<input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Required for each change (at least 8 characters)"/></label>
     <div className="tablewrap"><table className="table"><thead><tr><th>Plan</th><th>Price · USDC</th><th>Reward chat slots/day</th><th>Diamond budget/day</th><th>30-day cap</th><th>Price change</th></tr></thead><tbody>
@@ -102,7 +136,6 @@ export function PlanEconomicsPanel() {
       </tr>; })}
     </tbody></table></div>
     <button className="btn" disabled={busy !== '' || !activationScheduled || reason.trim().length < 8 || plans.length !== 6} onClick={() => void publishPolicy()}>{busy === 'policy' ? 'Scheduling…' : 'Schedule reward policy'}</button>
-    {error && <p role="status">{error}</p>}
     <details><summary>Reward policy audit ({policyRows.length})</summary>{policyRows.map((row) => <div className="subscription-row" key={row.id}><span>{row.plan_id} · {row.change_reason} · effective {new Date(row.effective_at).getUTCFullYear() > 9000 ? 'not scheduled' : `${new Date(row.effective_at).toLocaleString(undefined, { timeZone: 'UTC' })} UTC`}</span><b>{row.daily_chat_slots} chats · {row.daily_diamond_budget} diamonds/day · {row.thirty_day_diamond_cap} per 30 days</b></div>)}</details>
     <details><summary>Purchase term versions ({versions.length})</summary>{versions.map((version) => <div className="subscription-row" key={String(version.id)}><span>{String(version.plan_id)} · {String(version.change_reason)} · {String(version.effective_at)}</span><b>{String(version.price_usdc_cents)} cents</b></div>)}</details>
   </div>;

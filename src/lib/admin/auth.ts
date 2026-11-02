@@ -1,5 +1,6 @@
 import 'server-only';
 import { isMfaSatisfied, primaryAdminEmailMatches } from './permissions';
+import { requestCorrelationId, verifySupabaseAccessToken } from '@/lib/supabase/server-auth';
 
 type AuthUser = { id?: unknown; email?: unknown; email_confirmed_at?: unknown; created_at?: unknown };
 export type StaffRole = 'super_admin' | 'moderator';
@@ -68,11 +69,9 @@ async function verifySession(request: Request): Promise<VerifiedSession | null> 
   if (!config.configured) return null;
   const bearer = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
   if (!bearer || bearer === config.key) return null;
-  const response = await fetch(`${config.url}/auth/v1/user`, {
-    headers: { apikey: config.key, Authorization: `Bearer ${bearer}` }, cache: 'no-store',
-  }).catch(() => null);
-  if (!response?.ok) return null;
-  const user = await response.json().catch(() => null) as AuthUser | null;
+  const result = await verifySupabaseAccessToken(config.url, bearer, requestCorrelationId(request), 'management_api');
+  if (!result.ok) return null;
+  const user = result.user as AuthUser | null;
   if (!user || typeof user.id !== 'string' || !uuid.test(user.id) || typeof user.email !== 'string' ||
       typeof user.email_confirmed_at !== 'string') return null;
   const email = user.email.trim().toLowerCase();

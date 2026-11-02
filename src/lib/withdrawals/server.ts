@@ -1,4 +1,6 @@
 import { Connection } from '@solana/web3.js';
+import { randomUUID } from 'node:crypto';
+import { verifySupabaseAccessToken } from '@/lib/supabase/server-auth';
 
 export type WithdrawalServerConfig = Readonly<{
   supabaseUrl: string;
@@ -39,16 +41,11 @@ export function mainnetConnection(config: WithdrawalServerConfig): Connection {
   return new Connection(config.rpcUrl, 'finalized');
 }
 
-export async function authenticateSupabaseUser(config: WithdrawalServerConfig, authorization: string | null): Promise<string | null> {
+export async function authenticateSupabaseUser(config: WithdrawalServerConfig, authorization: string | null, correlationId: string = randomUUID()): Promise<string | null> {
   const bearer = authorization?.match(/^Bearer (\S+)$/i)?.[1];
   if (!bearer || bearer === config.serviceKey) return null;
-  const response = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
-    headers: { apikey: config.serviceKey, Authorization: `Bearer ${bearer}` },
-    cache: 'no-store',
-  });
-  if (!response.ok) return null;
-  const user = await response.json() as { id?: unknown };
-  return typeof user.id === 'string' && /^[0-9a-f-]{36}$/i.test(user.id) ? user.id : null;
+  const result = await verifySupabaseAccessToken(config.supabaseUrl, bearer, correlationId, 'public_api');
+  return result.ok && typeof result.user?.id === 'string' && /^[0-9a-f-]{36}$/i.test(result.user.id) ? result.user.id : null;
 }
 
 export async function supabaseServiceRequest<T>(

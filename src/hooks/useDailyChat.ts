@@ -207,7 +207,9 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
       if (failure instanceof ChatRequestError && failure.code === 'DAY_CHANGED') {
         applyDay(failure.utcDate || localUtcDay());
       } else if (!stopped && dateRef.current === requestDay) {
-        setError(failure instanceof Error ? failure.message : 'The AI request failed. Please retry.');
+        const message = failure instanceof Error ? failure.message : 'The AI request failed. Please retry.';
+        const requestId = failure instanceof ChatRequestError ? failure.requestId : undefined;
+        setError(requestId ? `${message} (Reference: ${requestId})` : message);
       }
     } finally { finishGeneration(); }
   };

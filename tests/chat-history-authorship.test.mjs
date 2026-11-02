@@ -27,6 +27,7 @@ require.extensions['.ts'] = (module, filename) => {
 };
 process.env.SUPABASE_URL = 'http://local-supabase.test';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'local-test-service-key';
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'local-test-anon-key';
 const history = require('../src/app/api/chat/history/route.ts');
 const userId = '11111111-1111-4111-8111-111111111111';
 const conversationId = '22222222-2222-4222-8222-222222222222';

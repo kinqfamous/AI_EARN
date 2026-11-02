@@ -27,7 +27,7 @@ require.extensions['.ts'] = (module, filename) => {
   module._compile(compiled.outputText, filename);
 };
 
-Object.assign(process.env, { SUPABASE_URL: 'http://local-supabase.test', SUPABASE_SERVICE_ROLE_KEY: 'local-test-service-key' });
+Object.assign(process.env, { SUPABASE_URL: 'http://local-supabase.test', SUPABASE_SERVICE_ROLE_KEY: 'local-test-service-key', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'local-test-anon-key' });
 const getDiamonds = require('../src/app/api/diamonds/route.ts').GET;
 
 test('returns available plus reserved wallet balance even when a supplemental activity table is missing', async (t) => {

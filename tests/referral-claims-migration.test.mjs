@@ -43,9 +43,11 @@ test('referral UI separates pending, claimable, and previously claimed rewards',
 
 test('subscription plan UI omits gross and maximum diamond projections', () => {
   const membership = app.slice(app.indexOf('function MembershipPage'), app.indexOf('\nfunction Deposit'));
-  assert.doesNotMatch(membership, /gross reward|gross ROI|Maximum diamonds|monthlyDiamondCap|diamondsPerUsdc|remainingDiamondCapacity/i);
-  assert.match(membership, /Diamonds \/ eligible chat/);
-  assert.match(membership, /Rewarded chats \/ day/);
+  assert.doesNotMatch(membership, /gross reward|gross ROI|30-day rewards|Maximum diamonds|monthlyDiamondCap|diamondsPerUsdc|remainingDiamondCapacity/i);
+  assert.match(membership, /Paid chats \/ day/);
+  assert.match(membership, /Total chats \/ day \(Free included once\)/);
+  assert.match(membership, /Diamonds contributed \/ day/);
+  assert.match(membership, /Total diamonds \/ day with Free/);
 });
 
 test('admin header offers a user dashboard link while admin navigation remains available', () => {

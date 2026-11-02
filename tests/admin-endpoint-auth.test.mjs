@@ -29,6 +29,7 @@ require.extensions['.ts'] = (module, filename) => {
 process.env.SUPABASE_URL = 'http://local-supabase.test';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'local-test-service-key';
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'local-test-anon-key';
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'local-test-anon-key';
 const reviewPayment = require('../src/app/api/admin/payments/route.ts').POST;
 const adminAccess = require('../src/app/api/admin/access/route.ts').GET;
 const userId = '11111111-1111-4111-8111-111111111111';

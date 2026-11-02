@@ -237,7 +237,19 @@ function authErrorMessage(error: { message?: string; status?: number; code?: str
   if (/redirect.*(allow|url)|not allowed.*redirect/i.test(message)) return 'Supabase rejected the callback URL. Allow this site’s /auth/callback URL in Supabase Auth settings.';
   if (/database error saving new user|error saving user/i.test(message)) return 'Supabase could not create the account in its database. Check that the auth/profile migrations and signup triggers are installed.';
   if (status === 401 || status === 403 || /invalid.*api.*key|apikey/i.test(message)) return 'Supabase rejected the public API key. Check the project URL and publishable/anon key in .env.local.';
-  if (status === 429) return 'Too many authentication attempts. Wait before trying again.';
+  if (code === 'over_email_send_rate_limit') return 'Signup email delivery is temporarily rate-limited. Please wait before requesting another confirmation email.';
+  if (code === 'over_request_rate_limit') {
+    if (operation === 'signup') return 'Too many signup requests from this network. Wait a few minutes before trying again.';
+    if (operation === 'password_login') return 'Too many login requests from this network. Wait a few minutes before trying again.';
+    if (operation === 'password_recovery') return 'Too many password reset requests from this network. Wait a few minutes before trying again.';
+  }
+  if (status === 429) {
+    if (operation === 'signup') return 'Signup is temporarily rate-limited. Wait before trying again.';
+    if (operation === 'password_login') return 'Too many authentication attempts. Wait before trying again.';
+    if (operation === 'password_recovery') return 'Too many password reset requests. Wait before trying again.';
+    if (operation.startsWith('mfa_')) return 'Too many verification attempts. Wait before trying again.';
+    return 'Supabase is temporarily rate-limiting this authentication request. Wait before trying again.';
+  }
   if (code === 'signup_disabled') return 'Email signups are disabled in this Supabase project. Enable signups under Auth settings.';
   if (status >= 500) return `Supabase returned a server/database error (${code || `HTTP ${status}`}). Check the latest Auth and Postgres logs.`;
   return `Supabase rejected the request (${code || `HTTP ${status}`}). Check the latest Auth logs for details.`;
