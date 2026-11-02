@@ -21,6 +21,8 @@ const secondUserId = '66666666-6666-4666-8666-666666666666';
 test('concurrent identical chat requests invoke the AI provider once', async (t) => {
   let providerCalls = 0;
   let failProvider = false;
+  let answerText = 'A single answer.';
+  const providerInputs = [];
   const reservations = new Map();
   let completedRewards = 0;
   let releasedReservations = 0;
@@ -28,10 +30,11 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
     constructor(options) {
       assert.equal(options.httpOptions.retryOptions.attempts, 1, 'only the bounded custom fetch wrapper retries');
       this.models = {
-        generateContentStream: async () => {
+        generateContentStream: async ({ contents }) => {
           providerCalls += 1;
+          providerInputs.push(contents);
           if (failProvider) throw Object.assign(new Error('RESOURCE_EXHAUSTED'), { status: 429 });
-          return (async function* () { yield { text: 'A single answer.' }; })();
+          return (async function* () { yield { text: answerText }; })();
         },
       };
     }
@@ -82,7 +85,11 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
       reservations.set(payload.p_chat_request_id, 'reserved');
       return Response.json({ state: 'reserved', claimed: true });
     }
-    if (url.pathname === '/rest/v1/rpc/release_eligible_chat_request') { releasedReservations += 1; return Response.json(true); }
+    if (url.pathname === '/rest/v1/rpc/release_eligible_chat_request') {
+      releasedReservations += 1;
+      reservations.delete(JSON.parse(init.body).p_chat_request_id);
+      return Response.json(true);
+    }
     if (url.pathname === '/rest/v1/chat_conversations' || url.pathname === '/rest/v1/chat_messages') {
       return new Response(null, { status: 204 });
     }
@@ -98,6 +105,23 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
     conversationCreatedAt: timestamp, userMessageCreatedAt: timestamp,
     messages: [{ role: 'user', content: 'Please answer once.' }],
   };
+  const validationLogs = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => validationLogs.push(args);
+  try {
+    const invalidPrompt = await POST(new Request('http://localhost/api/chat', {
+      method: 'POST', headers: { Authorization: 'Bearer local-test-user-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, chatRequestId: '55555555-5555-4555-8555-555555555555', messages: [{ role: 'user', content: 'X'.repeat(3_001) }] }),
+    }));
+    assert.equal(invalidPrompt.status, 400);
+    assert.match((await invalidPrompt.json()).message, /at most 3000/);
+    assert.equal(providerCalls, 0, 'invalid user prompt is rejected before Gemini');
+    assert.deepEqual(validationLogs[0][1], {
+      event: 'chat_request_invalid', requestId: validationLogs[0][1].requestId,
+      route: '/api/chat', field: 'messages[0].content', inputLength: 3_001,
+    });
+    assert.equal(JSON.stringify(validationLogs).includes('X'.repeat(3_001)), false, 'validation logs never include message content');
+  } finally { console.warn = originalWarn; }
   const makeRequest = () => new Request('http://localhost/api/chat', {
     method: 'POST',
     headers: { Authorization: 'Bearer local-test-user-token', 'Content-Type': 'application/json' },
@@ -136,4 +160,43 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
   assert.equal((await failed.json()).code, 'AI_RATE_LIMITED');
   assert.equal(releasedReservations, 1, 'provider failure releases the reservation');
   assert.equal(completedRewards, 3, 'provider failure does not complete or award a reward');
+
+  failProvider = false;
+  answerText = 'A'.repeat(3_500);
+  const retry = await POST(new Request('http://localhost/api/chat', {
+    method: 'POST', headers: { Authorization: 'Bearer local-test-user-token', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, chatRequestId: failedRequestId }),
+  }));
+  assert.equal(retry.status, 200, 'a failed request ID can be retried after release');
+  await retry.text();
+  assert.equal(completedRewards, 4, 'the successful retry completes the reward once');
+
+  // Simulate the client transcript builder over 20 turns. Gemini replies may
+  // exceed the user prompt limit and must remain valid model context.
+  const transcript = [];
+  const checkpoints = new Set([1, 5, 10, 20]);
+  for (let turn = 1; turn <= 20; turn += 1) {
+    const prompt = { role: 'user', content: `Follow-up ${turn}` };
+    const context = [...transcript, prompt];
+    let bounded = context.slice(-16);
+    while (bounded.length > 1 && bounded.reduce((total, message) => total + message.content.length, 0) > 12_000) bounded = bounded.slice(1);
+    const turnPayload = {
+      ...payload,
+      conversationId: '77777777-7777-4777-8777-777777777777',
+      chatRequestId: `${String(turn).padStart(8, '0')}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`,
+      assistantMessageId: `${String(turn).padStart(8, '0')}-bbbb-4bbb-8bbb-bbbbbbbbbbbb`,
+      messages: bounded,
+    };
+    const response = await POST(new Request('http://localhost/api/chat', {
+      method: 'POST', headers: { Authorization: 'Bearer local-test-user-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify(turnPayload),
+    }));
+    assert.equal(response.status, 200, `turn ${turn} should pass chat validation`);
+    await response.text();
+    transcript.push(prompt, { role: 'assistant', content: answerText });
+    while (transcript.length > 1 && transcript.reduce((total, message) => total + message.content.length, 0) > 12_000) transcript.shift();
+    if (checkpoints.has(turn)) assert.equal(completedRewards, 4 + turn, `${turn} consecutive turns complete exactly once each`);
+  }
+  assert.equal(providerInputs.at(-1).reduce((total, message) => total + message.parts[0].text.length, 0) <= 12_000, true);
+  assert.equal(providerInputs.at(-1).some((message) => message.parts[0].text.length > 3_000), true, 'assistant context over 3,000 characters is accepted');
 });

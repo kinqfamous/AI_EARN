@@ -52,7 +52,7 @@ test('a rejected bad_jwt stops chat before reservation, Gemini, or diamond rewar
     method: 'POST', headers: { Authorization: 'Bearer invalid-user-token', 'Content-Type': 'application/json' }, body: '{}',
   }));
   assert.equal(response.status, 401);
-  assert.equal((await response.json()).code, 'AUTH_REQUIRED');
+  assert.equal((await response.json()).code, 'SESSION_TOKEN_REJECTED');
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url.pathname, '/auth/v1/user');
   assert.equal(new Headers(requests[0].init.headers).get('apikey'), 'auth-project-public-key');

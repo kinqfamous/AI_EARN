@@ -164,6 +164,47 @@ export function App() {
   const auth = ['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/reset-password'].includes(pathname);
 
   useEffect(() => {
+    if (!authReady || auth || !getAccessToken()) return;
+    let active = true;
+    let lastSentAt = 0;
+    let lastEngagedAt = Date.now();
+    const heartbeat = () => {
+      if (!active || document.visibilityState !== 'visible' || Date.now() - lastEngagedAt > 90_000) return;
+      const token = getAccessToken();
+      if (!token) { active = false; window.clearInterval(interval); return; }
+      if (Date.now() - lastSentAt < 40_000) return;
+      lastSentAt = Date.now();
+      void fetch('/api/activity/heartbeat', {
+        method: 'POST', headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', credentials: 'same-origin',
+      }).then((response) => {
+        if (response.status === 401) { active = false; window.clearInterval(interval); }
+      }).catch(() => {});
+    };
+    const engage = () => { lastEngagedAt = Date.now(); heartbeat(); };
+    const onVisibility = () => { if (document.visibilityState === 'visible') engage(); };
+    const interval = window.setInterval(heartbeat, 45_000);
+    const unsubscribeAuthState = subscribeAuthState((session, event) => {
+      if (event === 'SIGNED_OUT' || !session?.access_token) { active = false; window.clearInterval(interval); }
+    });
+    heartbeat();
+    window.addEventListener('pointerdown', engage, { passive: true });
+    window.addEventListener('keydown', engage);
+    window.addEventListener('scroll', engage, { passive: true });
+    window.addEventListener('touchstart', engage, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      unsubscribeAuthState();
+      window.removeEventListener('pointerdown', engage);
+      window.removeEventListener('keydown', engage);
+      window.removeEventListener('scroll', engage);
+      window.removeEventListener('touchstart', engage);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [auth, authReady, pathname]);
+
+  useEffect(() => {
     let active = true;
     const unsubscribe = subscribeAuthState((session, event) => {
       if (!active) return;

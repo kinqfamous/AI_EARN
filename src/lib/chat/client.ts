@@ -1,5 +1,5 @@
 import type { ChatRole, Conversation, DailyChatSnapshot } from './types';
-import { getAccessToken } from '../supabase/auth.ts';
+import { clearAuthSession, getAccessToken, refreshRejectedAccessToken } from '../supabase/auth.ts';
 
 function sessionHeaders(): HeadersInit {
   if (typeof window === 'undefined') return {};
@@ -70,14 +70,45 @@ export async function deletePersistentConversation(conversationId: string, sourc
   if (!response.ok) throw new Error('This conversation could not be deleted from your account.');
 }
 
-export async function streamChat(request: ChatRequest, signal: AbortSignal, onEvent: (event: ChatEvent) => void): Promise<void> {
-  const response = await fetch('/api/chat', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', ...sessionHeaders() }, body: JSON.stringify(request),
+export async function streamChat(
+  request: ChatRequest,
+  signal: AbortSignal,
+  onEvent: (event: ChatEvent) => void,
+  recovery: { refresh: typeof refreshRejectedAccessToken; clear: typeof clearAuthSession } = {
+    refresh: refreshRejectedAccessToken, clear: clearAuthSession,
+  },
+): Promise<void> {
+  const body = JSON.stringify(request);
+  const send = (token?: string) => fetch('/api/chat', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : sessionHeaders()) }, body,
     signal, cache: 'no-store', credentials: 'same-origin',
   });
+  let response = await send();
+  let initialError: { code?: string; message?: string; requestId?: string } = {};
+  if (response.status === 401) {
+    initialError = await response.clone().json().catch(() => ({}));
+    if (initialError.code === 'SESSION_TOKEN_REJECTED') {
+      let refreshedSession;
+      try { refreshedSession = await recovery.refresh(); }
+      catch {
+        throw new ChatRequestError('Your session could not be refreshed right now. Retry shortly; you may need to sign in again if this continues.', 'AUTH_REFRESH_TEMPORARY', undefined, initialError.requestId || response.headers.get('x-correlation-id') || undefined);
+      }
+      if (!refreshedSession?.access_token) {
+        throw new ChatRequestError('Your sign-in session is invalid. Sign in again to continue.', 'SESSION_REAUTH_REQUIRED', undefined, initialError.requestId || response.headers.get('x-correlation-id') || undefined);
+      }
+      response = await send(refreshedSession.access_token);
+      if (response.status === 401) {
+        const retryError = await response.clone().json().catch(() => ({})) as { code?: string; requestId?: string };
+        if (retryError.code === 'SESSION_TOKEN_REJECTED') {
+          recovery.clear();
+          throw new ChatRequestError('Supabase rejected the refreshed session. Sign in again to continue.', 'SESSION_REAUTH_REQUIRED', undefined, retryError.requestId || response.headers.get('x-correlation-id') || undefined);
+        }
+      }
+    }
+  }
   if (!response.ok) {
-    let detail: { code?: string; message?: string; utcDate?: string; requestId?: string } = {};
-    try { detail = await response.json(); } catch { /* Use fallback message. */ }
+    const detail: { code?: string; message?: string; utcDate?: string; requestId?: string } = initialError;
+    try { Object.assign(detail, await response.json()); } catch { /* Use fallback message. */ }
     throw new ChatRequestError(detail.message || 'The AI service is unavailable.', detail.code || 'HTTP_ERROR', detail.utcDate, detail.requestId || response.headers.get('x-correlation-id') || undefined);
   }
   if (!response.body) throw new ChatRequestError('The AI response could not be streamed.', 'NO_STREAM');

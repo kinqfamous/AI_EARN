@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAccessToken, getSupabaseBrowserClient, loginEmail, logout, refreshAuthSession } from '../src/lib/supabase/auth.ts';
+import { getAccessToken, getSupabaseBrowserClient, loginEmail, logout, refreshAuthSession, refreshRejectedAccessToken } from '../src/lib/supabase/auth.ts';
 
 function makeStorage() {
   const values = new Map();
@@ -117,9 +117,27 @@ test('SDK login persists one session and concurrent refresh requests share the S
     assert.ok(getAccessToken(), 'temporary refresh failure must keep the stored session available');
     assert.ok(local.getItem(storageKey), 'temporary refresh failure must not clear persisted session data');
 
-    globalThis.fetch = async (input) => String(input).includes('/logout') ? Response.json({}) : Response.json({});
+    let forcedRefreshAttempts = 0;
+    globalThis.fetch = async (input) => {
+      if (String(input).includes('grant_type=refresh_token')) { forcedRefreshAttempts += 1; return Response.json(session(3600, 'refresh-forced')); }
+      return String(input).includes('/logout') ? Response.json({}) : Response.json({});
+    };
+    const forced = await refreshRejectedAccessToken();
+    assert.equal(forcedRefreshAttempts, 1, 'a rejected access token triggers one forced SDK refresh');
+    assert.equal(getAccessToken(), forced?.access_token);
     await logout();
     assert.equal(getAccessToken(), null);
+    assert.equal(local.getItem('sb-session-test-auth-token'), null);
+
+    globalThis.fetch = async (input) => String(input).includes('grant_type=password')
+      ? Response.json(session(3600, 'refresh-to-revoke'))
+      : String(input).includes('grant_type=refresh_token')
+        ? Response.json({ code: 'refresh_token_not_found', message: 'Refresh token not found' }, { status: 400 })
+        : Response.json({});
+    await loginEmail('person@example.test', 'password', 'turnstile-token');
+    const invalidRefresh = await refreshRejectedAccessToken();
+    assert.equal(invalidRefresh, null);
+    assert.equal(getAccessToken(), null, 'a confirmed revoked refresh token clears this browser session');
     assert.equal(local.getItem('sb-session-test-auth-token'), null);
   } finally {
     globalThis.fetch = original.fetch;

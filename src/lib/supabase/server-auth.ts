@@ -1,7 +1,7 @@
 import 'server-only';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
-type JwtMetadata = { algorithm: string | null; keyId: string | null; role: string | null; projectRef: string | null; issuerHost: string | null; expired: boolean | null };
+type JwtMetadata = { algorithm: string | null; keyId: string | null; role: string | null; projectRef: string | null; issuerHost: string | null; sessionId: string | null; expired: boolean | null };
 type AuthUser = { id?: unknown; email?: unknown; email_confirmed_at?: unknown; created_at?: unknown };
 
 function projectRef(url: string | undefined) {
@@ -15,7 +15,7 @@ function jwtMetadata(token: string | undefined): JwtMetadata {
   try {
     const [headerPart, payloadPart] = (token || '').split('.');
     const header = JSON.parse(Buffer.from(headerPart, 'base64url').toString('utf8')) as { alg?: unknown; kid?: unknown };
-    const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as { role?: unknown; ref?: unknown; iss?: unknown; exp?: unknown };
+    const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as { role?: unknown; ref?: unknown; iss?: unknown; exp?: unknown; session_id?: unknown; sid?: unknown };
     let issuerHost: string | null = null;
     if (typeof payload.iss === 'string') issuerHost = new URL(payload.iss).hostname;
     return {
@@ -24,9 +24,10 @@ function jwtMetadata(token: string | undefined): JwtMetadata {
       role: typeof payload.role === 'string' ? payload.role : null,
       projectRef: typeof payload.ref === 'string' ? payload.ref : null,
       issuerHost,
+      sessionId: typeof payload.session_id === 'string' ? payload.session_id : typeof payload.sid === 'string' ? payload.sid : null,
       expired: typeof payload.exp === 'number' ? payload.exp <= Math.floor(Date.now() / 1000) : null,
     };
-  } catch { return { algorithm: null, keyId: null, role: null, projectRef: null, issuerHost: null, expired: null }; }
+  } catch { return { algorithm: null, keyId: null, role: null, projectRef: null, issuerHost: null, sessionId: null, expired: null }; }
 }
 
 function legacyKeyProjectRef(key: string | undefined) {
@@ -63,9 +64,18 @@ function diagnostic(correlationId: string, operation: string, supabaseUrl: strin
   console.warn('[supabase-auth-diagnostic]', {
     event: 'user_token_validation_failed', correlationId, operation,
     configuredProjectRef: projectRef(supabaseUrl), tokenAlgorithm: metadata.algorithm, tokenKeyId: metadata.keyId,
-    tokenRole: metadata.role, tokenProjectRef: metadata.projectRef, tokenIssuerHost: metadata.issuerHost, tokenExpired: metadata.expired,
+    tokenRole: metadata.role, tokenProjectRef: metadata.projectRef, tokenIssuerHost: metadata.issuerHost,
+    sessionFingerprint: metadata.sessionId ? createHash('sha256').update(metadata.sessionId).digest('hex').slice(0, 16) : null,
+    tokenExpired: metadata.expired,
     ...details,
   });
+}
+
+function routeOperation(request: Request) {
+  try {
+    const pathname = new URL(request.url).pathname.replace(/\/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '/:id').slice(0, 160);
+    return `api:${pathname}`;
+  } catch { return 'api:unknown'; }
 }
 
 export async function verifySupabaseAccessToken(supabaseUrl: string, token: string, correlationId: string, operation: string) {
@@ -76,6 +86,16 @@ export async function verifySupabaseAccessToken(supabaseUrl: string, token: stri
       status: null, authCode: issue || 'PUBLIC_API_KEY_MISSING', apiKeyKind: 'unavailable',
     });
     return { ok: false as const, status: 503, authCode: issue || 'PUBLIC_API_KEY_MISSING', user: null };
+  }
+
+  const tokenMetadata = jwtMetadata(token);
+  const expectedRef = projectRef(supabaseUrl);
+  const issuerRef = tokenMetadata.issuerHost?.endsWith('.supabase.co') || tokenMetadata.issuerHost?.endsWith('.supabase.in')
+    ? tokenMetadata.issuerHost.split('.')[0] : null;
+  const tokenRef = tokenMetadata.projectRef || issuerRef;
+  if (expectedRef && tokenRef && expectedRef !== tokenRef) {
+    diagnostic(correlationId, operation, supabaseUrl, token, { status: 403, authCode: 'TOKEN_PROJECT_MISMATCH', apiKeyKind: apiKey.startsWith('sb_publishable_') ? 'publishable' : 'anon' });
+    return { ok: false as const, status: 403, authCode: 'TOKEN_PROJECT_MISMATCH', user: null };
   }
 
   let response: Response;
@@ -101,3 +121,5 @@ export async function verifySupabaseAccessToken(supabaseUrl: string, token: stri
   const user = await response.json().catch(() => null) as AuthUser | null;
   return { ok: Boolean(user && typeof user.id === 'string'), status: 200, authCode: null, user };
 }
+
+export { routeOperation };

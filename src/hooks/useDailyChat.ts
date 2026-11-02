@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChatRequestError, deletePersistentConversation, getPersistentChatHistory, getServerChatState, importPersistentChatHistory, streamChat, type ChatContextMessage } from '@/lib/chat/client';
 import { DEVELOPMENT_USER_ID, localChatStorage, newChatId } from '@/lib/chat/local-storage';
 import { getAuthSession } from '@/lib/supabase/auth';
-import { completedPromptCount, latestTwoMessages, messagesForConversation } from '@/lib/chat/selectors';
+import { completedPromptCount, contextForChatRequest, latestTwoMessages, messagesForConversation } from '@/lib/chat/selectors';
 import type { ChatMessage, Conversation, DailyChatSnapshot } from '@/lib/chat/types';
 
 const localUtcDay = () => new Date().toISOString().slice(0, 10);
@@ -150,13 +150,7 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
     const assistantMessage: ChatMessage = { id: newChatId(), conversationId: conversation.id, role: 'assistant', content: '', createdAt: now(), status: 'streaming' };
     saveMessage(assistantMessage);
     const conversationMessages = messagesRef.current.filter((message) => message.conversationId === conversation.id);
-    const userIndex = conversationMessages.findIndex((message) => message.id === userMessage.id);
-    const context: ChatContextMessage[] = conversationMessages.slice(0, userIndex + 1)
-      .filter((message) => ((message.status === 'complete') || message.id === userMessage.id))
-      .filter((message) => message.id !== assistantMessage.id)
-      .map((message) => ({ role: message.role, content: message.content }));
-    let bounded = context.slice(-16);
-    while (bounded.length > 1 && bounded.reduce((count, message) => count + message.content.length, 0) > 12_000) bounded = bounded.slice(1);
+    const bounded: ChatContextMessage[] = contextForChatRequest(conversationMessages, userMessage.id);
     const controller = new AbortController();
     abortRef.current = controller;
     setError('');

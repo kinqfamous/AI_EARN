@@ -12,6 +12,7 @@ import { PlanEconomicsPanel } from '@/components/admin/PlanEconomicsPanel';
 type Props = { path: string; role: 'super_admin' | 'moderator' | null; onBootstrap: () => Promise<void>; bootstrapAvailable: boolean };
 type UserRow = { id: string; email: string | null; username: string | null; created_at: string; last_sign_in_at: string | null; available_diamonds: string; reserved_diamonds: string; burned_diamonds: string; legitimate_chat_diamonds: string; subscriptions: Array<{ planId: string; status: string; expiresAt: string }>; enforcement_action: string | null; enforcement_expires_at: string | null };
 type Overview = Record<string, unknown>;
+type ActivityMetrics = { dailyActiveUsers: number; onlineUsers: number; freeUsersActiveToday: number; paidUsersActiveToday: number };
 
 async function api(path: string, init: RequestInit = {}) {
   const token = getAccessToken();
@@ -26,6 +27,9 @@ const titles: Record<string, string> = { '/admin': 'Admin overview', '/moderator
 
 export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable }: Props) {
   const [overview, setOverview] = useState<Overview | null>(null);
+  const [activityMetrics, setActivityMetrics] = useState<ActivityMetrics | null>(null);
+  const [activityMetricsError, setActivityMetricsError] = useState('');
+  const [activityMetricsLoading, setActivityMetricsLoading] = useState(false);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [total, setTotal] = useState(0);
   const [team, setTeam] = useState<Array<{ user_id: string; email: string | null; assigned_at: string }>>([]);
@@ -60,11 +64,32 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable }: 
   const [busy, setBusy] = useState(false);
 
   const loadOverview = useCallback(async () => { const data = await api(`/api/admin/overview?days=${days}`); setOverview(data.overview); }, [days]);
+  const loadActivityMetrics = useCallback(async () => {
+    setActivityMetricsLoading(true);
+    try {
+      const data = await api('/api/admin/analytics') as ActivityMetrics;
+      const values = [data.dailyActiveUsers, data.onlineUsers, data.freeUsersActiveToday, data.paidUsersActiveToday];
+      if (!values.every((value) => Number.isSafeInteger(value) && value >= 0) || data.freeUsersActiveToday + data.paidUsersActiveToday !== data.dailyActiveUsers) {
+        throw new Error('ACTIVITY_ANALYTICS_INVALID');
+      }
+      setActivityMetrics(data);
+      setActivityMetricsError('');
+    } catch (error) {
+      setActivityMetrics(null);
+      setActivityMetricsError(error instanceof Error ? `Activity metrics unavailable (${error.message}).` : 'Activity metrics unavailable.');
+    } finally { setActivityMetricsLoading(false); }
+  }, []);
   const loadUsers = useCallback(async () => { const data = await api(`/api/admin/users?q=${encodeURIComponent(query)}&page=${page}`); setUsers(data.users || []); setTotal(data.total || 0); }, [page, query]);
   const loadTeam = useCallback(async () => { const data = await api('/api/admin/team'); setTeam(data.team || []); }, []);
   const loadSubscriptions = useCallback(async () => { const data = await api(`/api/admin/subscriptions?page=${subscriptionPage}`); setSubscriptions(data.subscriptions || []); setPlans(data.plans || []); }, [subscriptionPage]);
   const loadEnforcementHistory = useCallback(async (userId: string) => { const data = await api(`/api/admin/enforcement?userId=${encodeURIComponent(userId)}`); setHistoryUserId(userId); setEnforcementHistory(data.events || []); }, []);
   useEffect(() => { setMessage(''); if (path === '/admin' || path === '/moderator') void loadOverview().catch((e) => setMessage(e.message)); }, [path, loadOverview]);
+  useEffect(() => {
+    if (path !== '/admin' && path !== '/moderator') return;
+    void loadActivityMetrics();
+    const timer = window.setInterval(() => { void loadActivityMetrics(); }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [path, loadActivityMetrics]);
   useEffect(() => { if (path.endsWith('/users')) void loadUsers().catch((e) => setMessage(e.message)); }, [path, loadUsers]);
   useEffect(() => { if (path === '/admin/team') void loadTeam().catch((e) => setMessage(e.message)); }, [path, loadTeam]);
   useEffect(() => { if (path === '/admin/subscriptions' && role === 'super_admin') void loadSubscriptions().catch((e) => setMessage(e.message)); }, [path, role, loadSubscriptions]);
@@ -194,7 +219,17 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable }: 
     <nav className="admin-nav" aria-label="Management navigation">{nav.map(([label, href]) => <Link className={path === href ? 'active' : ''} href={href} key={href}>{label}</Link>)}</nav>
     {message && <div className="notice" role="status" style={{ marginBottom: 16 }}>{message}</div>}
     {(path === '/admin' || path === '/moderator') && <>
-      <div className="section-row"><label className="field compact-field">Activity window<select className="input" value={days} onChange={(e) => setDays(Number(e.target.value))}><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option></select></label><button className="btn" onClick={() => void loadOverview()}>Refresh</button></div>
+      <div className="section-row"><label className="field compact-field">Activity window<select className="input" value={days} onChange={(e) => setDays(Number(e.target.value))}><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option></select></label><button className="btn" onClick={() => { void loadOverview(); void loadActivityMetrics(); }}>Refresh</button></div>
+      <div className="management-metrics" aria-busy={activityMetricsLoading}>
+        {[
+          ['Daily Active Users', activityMetrics?.dailyActiveUsers],
+          ['Currently Online', activityMetrics?.onlineUsers],
+          ['Free Users Active', activityMetrics?.freeUsersActiveToday],
+          ['Paid Users Active', activityMetrics?.paidUsersActiveToday],
+        ].map(([label, value]) => <article className="card management-metric" key={String(label)}><small>{String(label)}</small><strong>{activityMetricsLoading && !activityMetrics ? 'Loading…' : typeof value === 'number' ? value.toLocaleString() : '—'}</strong></article>)}
+      </div>
+      {activityMetricsLoading && activityMetrics && <p className="help" role="status">Refreshing activity metrics…</p>}
+      {activityMetricsError && <div className="notice" role="alert">{activityMetricsError} <button className="subtle-link" disabled={activityMetricsLoading} onClick={() => void loadActivityMetrics()}>Retry</button></div>}
       <div className="management-metrics">{[
         ['Registered users', fmt(overview?.registeredUsers)], ['Active users · chat activity', fmt(overview?.activeUsers)], ['New registrations', fmt(overview?.newRegistrations)], ['Suspended accounts', fmt(overview?.suspendedUsers)], ['Permanently blocked', fmt(overview?.blockedUsers)], ['Active subscriptions', fmt(overview?.activeSubscriptions)], ['Pending withdrawals', fmt(overview?.pendingWithdrawals)], ['Processing withdrawals', fmt(overview?.processingWithdrawals)], ['Completed withdrawals', fmt(overview?.completedWithdrawals)], ['Verified USDC payouts', fmtUsdcBase(overview?.verifiedPayoutUsdcBaseUnits)], ...(role === 'super_admin' ? [['All-time subscription revenue', fmtUsdcBase(subscriptionRevenue?.allTimeUsdcBaseUnits)], [`Subscription revenue · last ${days} days`, fmtUsdcBase(subscriptionRevenue?.periodUsdcBaseUnits)], ['Approved subscription payments', fmt(subscriptionRevenue?.allTimePaymentCount)]] : []), ['Available diamonds', `${fmt(overview?.availableDiamonds)} ◆`], ['Reserved diamonds', `${fmt(overview?.reservedDiamonds)} ◆`], ['Burned diamonds', `${fmt(overview?.burnedDiamonds)} ◆`], ['Legitimate chat rewards', `${fmt(overview?.legitimateChatRewardDiamonds)} ◆`], ['Manual diamond adjustments', `${fmt(overview?.manualDiamondAdjustments)} ◆`], ['Referral commissions', `${fmt(overview?.referralCommissionDiamonds)} ◆`],
       ].map(([label, value]) => <article className="card management-metric" key={String(label)}><small>{String(label)}</small><strong>{String(value)}</strong></article>)}</div>

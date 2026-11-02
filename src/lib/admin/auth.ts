@@ -1,6 +1,6 @@
 import 'server-only';
 import { isMfaSatisfied, primaryAdminEmailMatches } from './permissions';
-import { requestCorrelationId, verifySupabaseAccessToken } from '@/lib/supabase/server-auth';
+import { requestCorrelationId, routeOperation, verifySupabaseAccessToken } from '@/lib/supabase/server-auth';
 
 type AuthUser = { id?: unknown; email?: unknown; email_confirmed_at?: unknown; created_at?: unknown };
 export type StaffRole = 'super_admin' | 'moderator';
@@ -55,6 +55,11 @@ function tokenAal(token: string): string | null {
 }
 
 const verifiedSessionByRequest = new WeakMap<Request, Promise<VerifiedSession | null>>();
+const verifiedSessionFailureByRequest = new WeakMap<Request, { status: number; code: string }>();
+
+export function getVerifiedSessionFailure(request: Request) {
+  return verifiedSessionFailureByRequest.get(request) ?? null;
+}
 
 export function getVerifiedSession(request: Request): Promise<VerifiedSession | null> {
   const existing = verifiedSessionByRequest.get(request);
@@ -69,8 +74,11 @@ async function verifySession(request: Request): Promise<VerifiedSession | null> 
   if (!config.configured) return null;
   const bearer = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
   if (!bearer || bearer === config.key) return null;
-  const result = await verifySupabaseAccessToken(config.url, bearer, requestCorrelationId(request), 'management_api');
-  if (!result.ok) return null;
+  const result = await verifySupabaseAccessToken(config.url, bearer, requestCorrelationId(request), routeOperation(request));
+  if (!result.ok) {
+    verifiedSessionFailureByRequest.set(request, { status: result.status, code: result.authCode ?? 'UNKNOWN' });
+    return null;
+  }
   const user = result.user as AuthUser | null;
   if (!user || typeof user.id !== 'string' || !uuid.test(user.id) || typeof user.email !== 'string' ||
       typeof user.email_confirmed_at !== 'string') return null;

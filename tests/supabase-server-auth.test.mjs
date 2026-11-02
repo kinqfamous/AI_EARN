@@ -33,6 +33,11 @@ test('request correlation ids are accepted only in UUID form', () => {
   assert.match(auth.requestCorrelationId(new Request('http://localhost/api/chat', { headers: { 'x-correlation-id': 'not-safe' } })), /^[0-9a-f-]{36}$/i);
 });
 
+test('route diagnostics name the API endpoint without retaining record ids', () => {
+  assert.equal(auth.routeOperation(new Request('https://example.test/api/payments/11111111-1111-4111-8111-111111111111/check')),
+    'api:/api/payments/:id/check');
+});
+
 test('user validation uses the public API key and preserves the bearer user token', async (t) => {
   const env = { ...process.env };
   const originalFetch = globalThis.fetch;
@@ -76,6 +81,27 @@ test('a configured browser/server project mismatch fails closed without sending 
   assert.doesNotMatch(diagnostic, new RegExp(rawToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });
 
+test('a user JWT issued for another Supabase project fails closed before Auth validation', async (t) => {
+  const env = { ...process.env };
+  const originalFetch = globalThis.fetch;
+  const originalWarn = console.warn;
+  const logs = [];
+  t.after(() => { process.env = env; globalThis.fetch = originalFetch; console.warn = originalWarn; Module._resolveFilename = originalResolve; Module._load = originalLoad; require.extensions['.ts'] = originalTsLoader; });
+  process.env.SUPABASE_URL = `https://${projectRef}.supabase.co`;
+  process.env.NEXT_PUBLIC_SUPABASE_URL = `https://${projectRef}.supabase.co`;
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = jwt({ role: 'anon', ref: projectRef });
+  let fetchCalled = false;
+  globalThis.fetch = async () => { fetchCalled = true; throw new Error('must not call Auth for mismatched token project'); };
+  console.warn = (...args) => logs.push(args);
+  const token = jwt({ role: 'authenticated', ref: 'otherproject', iss: 'https://otherproject.supabase.co/auth/v1', session_id: 'sensitive-session-id' }, { alg: 'ES256', kid: 'test-kid' });
+  const result = await auth.verifySupabaseAccessToken(`https://${projectRef}.supabase.co`, token, 'corr-project-mismatch', 'unit_test');
+  assert.equal(result.authCode, 'TOKEN_PROJECT_MISMATCH');
+  assert.equal(fetchCalled, false);
+  const diagnostic = JSON.stringify(logs);
+  assert.match(diagnostic, /sessionFingerprint/);
+  assert.doesNotMatch(diagnostic, /sensitive-session-id/);
+});
+
 test('bad_jwt diagnostics include only safe metadata and a correlation id', async (t) => {
   const env = { ...process.env };
   const originalFetch = globalThis.fetch;
@@ -86,7 +112,7 @@ test('bad_jwt diagnostics include only safe metadata and a correlation id', asyn
   process.env.NEXT_PUBLIC_SUPABASE_URL = `https://${projectRef}.supabase.co`;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = jwt({ role: 'anon', ref: projectRef });
   process.env.SUPABASE_SERVICE_ROLE_KEY = jwt({ role: 'service_role', ref: projectRef });
-  const rawToken = jwt({ role: 'authenticated', iss: `https://${projectRef}.supabase.co/auth/v1` }, { alg: 'ES256', kid: 'redacted-test-key-id' });
+  const rawToken = jwt({ role: 'authenticated', iss: `https://${projectRef}.supabase.co/auth/v1`, session_id: 'session-id-test' }, { alg: 'ES256', kid: 'redacted-test-key-id' });
   globalThis.fetch = async () => Response.json({ code: 'bad_jwt', msg: 'invalid JWT' }, { status: 403 });
   console.warn = (...args) => logs.push(args);
   const result = await auth.verifySupabaseAccessToken(`https://${projectRef}.supabase.co`, rawToken, 'corr-98765432-1234-1234-1234-123456789012', 'unit_test');
@@ -97,6 +123,8 @@ test('bad_jwt diagnostics include only safe metadata and a correlation id', asyn
   assert.match(diagnostic, /ES256/);
   assert.match(diagnostic, /redacted-test-key-id/);
   assert.match(diagnostic, /corr-98765432/);
+  assert.match(diagnostic, /sessionFingerprint/);
+  assert.doesNotMatch(diagnostic, /session-id-test/);
   assert.doesNotMatch(diagnostic, /signature|rawToken|authenticated.*eyJ/);
   assert.doesNotMatch(diagnostic, new RegExp(rawToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });

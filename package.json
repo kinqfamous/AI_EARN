@@ -16,6 +16,7 @@
     "test:chat-client": "node --experimental-strip-types tests/chat-client.test.mjs",
     "test:chat-history": "node --test tests/chat-history-authorship.test.mjs",
     "test:chat-idempotency": "node --test tests/chat-idempotency.test.mjs",
+    "test:activity-analytics": "node --test tests/activity-analytics-api.test.mjs tests/activity-analytics-migration.test.mjs",
     "test:account-settings": "node --test tests/account-settings.test.mjs",
     "test:terms-acceptance": "node --test tests/terms-acceptance.test.mjs",
     "test:profile-trigger-cleanup": "node --test tests/profile-trigger-cleanup.test.mjs",

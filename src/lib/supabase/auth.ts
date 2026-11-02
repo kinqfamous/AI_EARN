@@ -219,6 +219,29 @@ export async function refreshAuthSession() {
   }
 }
 
+/** Force one SDK-managed refresh after the server confirms the access JWT is invalid. */
+export async function refreshRejectedAccessToken() {
+  await initializeAuthSession();
+  const { data, error } = await getSupabaseBrowserClient().auth.refreshSession();
+  if (error) {
+    const code = (error.code ?? '').toLowerCase();
+    const invalidRefresh = ['invalid_grant', 'refresh_token_not_found', 'refresh_token_already_used', 'session_not_found', 'session_expired', 'refresh_token_expired'].includes(code) ||
+      /refresh token (was )?(not found|expired|already used)|session (not found|expired)|invalid grant/i.test(error.message ?? '');
+    if (invalidRefresh) {
+      clearAuthSession();
+      return null;
+    }
+    throw error;
+  }
+  if (!data.session) {
+    clearAuthSession();
+    return null;
+  }
+  currentSession = data.session;
+  initialized = true;
+  return data.session;
+}
+
 function authErrorMessage(error: { message?: string; status?: number; code?: string }, operation: string) {
   const status = error.status ?? 400;
   const message = error.message ?? '';
@@ -349,8 +372,10 @@ export async function updatePassword(password: string) {
 export function clearAuthSession() {
   localStorage.removeItem(rememberPreferenceKey);
   browserStorage().removeItem(issuedAtStorageKey);
+  browserStorage().removeItem(`sb-${getSupabaseProjectReference() ?? 'aiearn'}-auth-token`);
   void getSupabaseBrowserClient().auth.signOut({ scope: 'local' }).catch(() => {});
   removeLegacySession();
+  notifyAuthListeners(null, 'SIGNED_OUT');
 }
 
 export async function logout() {

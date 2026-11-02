@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { localChatStorage, DEVELOPMENT_USER_ID } from '../src/lib/chat/local-storage.ts';
-import { completedPromptCount, latestTwoMessages } from '../src/lib/chat/selectors.ts';
+import { completedPromptCount, contextForChatRequest, latestTwoMessages } from '../src/lib/chat/selectors.ts';
 
 const store = new Map();
 globalThis.window = {};
@@ -32,6 +32,21 @@ test('dashboard preview returns the latest two individual messages', () => {
 test('daily usage counts completed user prompts only', () => {
   const items = [message('1', 'today', 'user', 'Hello'), message('2', 'today', 'assistant', 'Hi'), message('3', 'today', 'user', 'Failed', 'failed')];
   assert.equal(completedPromptCount(items), 1);
+});
+
+test('Gemini context excludes failed messages and retains long completed assistant replies', () => {
+  const items = [
+    message('u1', 'today', 'user', 'First question'),
+    message('a1', 'today', 'assistant', 'A'.repeat(3_500)),
+    message('u2', 'today', 'user', 'Failed question', 'failed'),
+    message('a2', 'today', 'assistant', 'Failed partial answer', 'failed'),
+    message('u3', 'today', 'user', 'Retry question', 'pending'),
+  ];
+  assert.deepEqual(contextForChatRequest(items, 'u3'), [
+    { role: 'user', content: 'First question' },
+    { role: 'assistant', content: 'A'.repeat(3_500) },
+    { role: 'user', content: 'Retry question' },
+  ]);
 });
 
 test('deleting a conversation removes its local messages', () => {

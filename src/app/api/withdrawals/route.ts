@@ -2,6 +2,7 @@ import { parseDiamondAmount } from '@/lib/redemption/pricing';
 import { validateUsdcDestination } from '@/lib/withdrawals/solana';
 import { authenticateSupabaseUser, mainnetConnection, supabaseServiceRequest, withdrawalServerConfig } from '@/lib/withdrawals/server';
 import { getFinancialOperationBlockResponse } from '@/lib/admin/auth';
+import { requestCorrelationId, routeOperation } from '@/lib/supabase/server-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -31,7 +32,7 @@ export async function GET(request: Request) {
   const config = withdrawalServerConfig();
   if (!config.databaseConfigured) return Response.json({ code: 'WITHDRAWALS_DATABASE_NOT_CONFIGURED' }, { status: 503, headers: noStore });
   try {
-    const userId = await authenticateSupabaseUser(config, request.headers.get('authorization'));
+    const userId = await authenticateSupabaseUser(config, request.headers.get('authorization'), requestCorrelationId(request), routeOperation(request));
     if (!userId) return Response.json({ code: 'AUTH_REQUIRED' }, { status: 401, headers: noStore });
     const dashboard = await supabaseServiceRequest<Record<string, unknown>>(config, 'rpc/get_withdrawal_dashboard', {
       method: 'POST', body: JSON.stringify({ p_user_id: userId }),
@@ -62,7 +63,7 @@ export async function POST(request: Request) {
   if (!config.databaseConfigured || !config.submissionConfigured) {
     return Response.json({ code: 'WITHDRAWALS_DISABLED', message: 'Withdrawal requests are currently unavailable.' }, { status: 503, headers: noStore });
   }
-  const userId = await authenticateSupabaseUser(config, request.headers.get('authorization')).catch(() => null);
+  const userId = await authenticateSupabaseUser(config, request.headers.get('authorization'), requestCorrelationId(request), routeOperation(request)).catch(() => null);
   if (!userId) return Response.json({ code: 'AUTH_REQUIRED' }, { status: 401, headers: noStore });
   const blocked = await getFinancialOperationBlockResponse(userId);
   if (blocked) return blocked;

@@ -1,6 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
-import { adminDb, adminDbConfig, getUserOperationBlock, getVerifiedSession } from '@/lib/admin/auth';
+import { adminDb, adminDbConfig, getUserOperationBlock, getVerifiedSession, getVerifiedSessionFailure } from '@/lib/admin/auth';
 import { requestCorrelationId } from '@/lib/supabase/server-auth';
 import { createGeminiRetryFetch, GeminiAttemptTimeoutError } from '@/lib/chat/gemini-fetch';
 
@@ -11,11 +11,17 @@ const SYSTEM_INSTRUCTION = 'You are AI EARN, a friendly, intelligent, conversati
 const MAX_BODY_BYTES = 24_000;
 const MAX_CONTEXT_CHARS = 12_000;
 const MAX_OUTPUT_CHARS = 8_000;
+const MAX_USER_MESSAGE_CHARS = 3_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 const messageSchema = z.object({
   role: z.enum(['user', 'assistant']),
-  content: z.string().trim().min(1).max(3_000),
+  content: z.string().trim().min(1).max(MAX_OUTPUT_CHARS),
+}).superRefine((message, context) => {
+  const maxLength = message.role === 'user' ? MAX_USER_MESSAGE_CHARS : MAX_OUTPUT_CHARS;
+  if (message.content.length > maxLength) {
+    context.addIssue({ code: z.ZodIssueCode.too_big, maximum: maxLength, type: 'string', inclusive: true, message: `String must contain at most ${maxLength} character(s)`, path: ['content'] });
+  }
 });
 
 const chatRequestSchema = z.object({
@@ -101,8 +107,8 @@ function safeProviderCode(error: unknown, status: number | null) {
   return status === null ? 'NETWORK_OR_TIMEOUT' : `HTTP_${status}`;
 }
 
-function logGemini(event: string, requestId: string, model: string, startedAt: number, attempts: number, status: number | null, code: string) {
-  const details = { event, requestId, model, durationMs: Math.max(0, Date.now() - startedAt), attempts, upstreamStatus: status, errorCode: code };
+function logGemini(event: string, requestId: string, model: string, startedAt: number, attempts: number, status: number | null, code: string, inputLength: number) {
+  const details = { event, requestId, route: '/api/chat', inputLength, model, durationMs: Math.max(0, Date.now() - startedAt), attempts, upstreamStatus: status, errorCode: code };
   if (event === 'gemini_request_failed') console.error('[chat-upstream]', details);
   else console.info('[chat-upstream]', details);
 }
@@ -112,7 +118,14 @@ export async function GET(request: Request) {
   if (!adminDbConfig().configured) return json(503, { code: 'QUOTA_UNAVAILABLE', message: 'Chat is unavailable until the secure account database is configured.' }, requestId);
   let quotaResetAt: string | null = null;
   const session = await getVerifiedSession(request);
-  if (!session) return json(401, { code: 'AUTH_REQUIRED', message: 'Sign in with a verified account to use AI chat.' }, requestId);
+  if (!session) {
+    const failure = getVerifiedSessionFailure(request);
+    const rejectedToken = failure?.code === 'bad_jwt';
+    return json(401, {
+      code: rejectedToken ? 'SESSION_TOKEN_REJECTED' : 'AUTH_REQUIRED',
+      message: rejectedToken ? 'Your saved sign-in token was rejected. Refreshing the session may restore access.' : 'Sign in with a verified account to use AI chat.',
+    }, requestId);
+  }
   const rows = await adminDb<Array<{ reset_at: string }>>(
     `admin_chat_quota_resets?select=reset_at&user_id=eq.${session.userId}&utc_date=eq.${utcDate()}&order=reset_at.desc&limit=1`,
   ).catch(() => null);
@@ -126,7 +139,14 @@ export async function POST(request: Request) {
   const respond = (status: number, body: Record<string, unknown>) => json(status, body, requestId);
   if (!adminDbConfig().configured) return respond(503, { code: 'QUOTA_UNAVAILABLE', message: 'Chat is unavailable until the secure account database is configured.' });
   const session = await getVerifiedSession(request);
-  if (!session) return respond(401, { code: 'AUTH_REQUIRED', message: 'Sign in with a verified account to use AI chat.' });
+  if (!session) {
+    const failure = getVerifiedSessionFailure(request);
+    const rejectedToken = failure?.code === 'bad_jwt';
+    return respond(401, {
+      code: rejectedToken ? 'SESSION_TOKEN_REJECTED' : 'AUTH_REQUIRED',
+      message: rejectedToken ? 'Your saved sign-in token was rejected. Refreshing the session may restore access.' : 'Sign in with a verified account to use AI chat.',
+    });
+  }
   const authenticatedUserId = session.userId;
   const block = await getUserOperationBlock(authenticatedUserId);
   if (block) return respond(block === 'suspended' ? 403 : 503, { code: block === 'suspended' ? 'ACCOUNT_RESTRICTED' : 'MAINTENANCE', message: block === 'suspended' ? 'AI chat is unavailable while this account is restricted.' : 'AI EARN is under maintenance. Please check back soon.' });
@@ -150,7 +170,23 @@ export async function POST(request: Request) {
     return respond(400, { code: 'MALFORMED', message: 'Chat request is not valid JSON.' });
   }
   const parsed = chatRequestSchema.safeParse(parsedBody);
-  if (!parsed.success) return respond(400, { code: 'VALIDATION', message: parsed.error.issues[0]?.message || 'Invalid chat request.' });
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const field = issue?.path.reduce((result, part) => typeof part === 'number' ? `${result}[${part}]` : `${result}${result ? '.' : ''}${String(part)}`, '') || 'request';
+    const fieldValue = issue?.path.reduce<unknown>((value, part) => {
+      if (typeof part === 'number' && Array.isArray(value)) return value[part];
+      if (typeof part === 'string' && value && typeof value === 'object') return (value as Record<string, unknown>)[part];
+      return undefined;
+    }, parsedBody);
+    const inputLength = typeof fieldValue === 'string' ? fieldValue.length : Array.isArray(fieldValue)
+      ? fieldValue.reduce((total, message) => total + (message && typeof message === 'object' && 'content' in message && typeof message.content === 'string' ? message.content.length : 0), 0)
+      : undefined;
+    console.warn('[chat-validation]', {
+      event: 'chat_request_invalid', requestId, route: '/api/chat', field,
+      inputLength,
+    });
+    return respond(400, { code: 'VALIDATION', message: issue?.message || 'Invalid chat request.' });
+  }
   const serverDay = utcDate();
   if (parsed.data.utcDate !== serverDay) return respond(409, { code: 'DAY_CHANGED', utcDate: serverDay, message: 'A new UTC day has started. Please send your message again.' });
 
@@ -241,6 +277,7 @@ export async function POST(request: Request) {
     role: message.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: message.content }],
   }));
+  const inputLength = contents.reduce((total, message) => total + message.parts[0].text.length, 0);
 
   let generator: AsyncGenerator<{ text?: string }>;
   try {
@@ -258,7 +295,7 @@ export async function POST(request: Request) {
     clearTimeout(timeout);
     if (authenticatedUserId) await chatRpc('release_eligible_chat_request', { p_user_id: authenticatedUserId, p_chat_request_id: parsed.data.chatRequestId }).catch(() => {});
     const status = typeof error === 'object' && error !== null && 'status' in error ? Number(error.status) : upstream.status;
-    logGemini('gemini_request_failed', requestId, model, upstreamStartedAt, upstream.attempts, Number.isFinite(status) ? status : null, safeProviderCode(error, Number.isFinite(status) ? status : null));
+    logGemini('gemini_request_failed', requestId, model, upstreamStartedAt, upstream.attempts, Number.isFinite(status) ? status : null, safeProviderCode(error, Number.isFinite(status) ? status : null), inputLength);
     const mapped = providerError(error, timedOut);
     return respond(mapped.status, { code: mapped.code, message: mapped.message });
   }
@@ -288,10 +325,10 @@ export async function POST(request: Request) {
         if (utcDate() !== serverDay) {
           emit('day_changed', { utcDate: utcDate(), message: 'The UTC day changed while generating. Please resend in the new daily chat.' });
         } else if (!answer.trim()) {
-          logGemini('gemini_empty_response', requestId, model, upstreamStartedAt, upstream.attempts, upstream.status, 'EMPTY_RESPONSE');
+          logGemini('gemini_empty_response', requestId, model, upstreamStartedAt, upstream.attempts, upstream.status, 'EMPTY_RESPONSE', inputLength);
           emit('error', { code: 'EMPTY_RESPONSE', message: 'Gemini returned an empty response. Please retry.' });
         } else {
-          logGemini('gemini_stream_completed', requestId, model, upstreamStartedAt, upstream.attempts, upstream.status, 'OK');
+          logGemini('gemini_stream_completed', requestId, model, upstreamStartedAt, upstream.attempts, upstream.status, 'OK', inputLength);
           let diamondsCredited = 0;
           const completedAt = new Date().toISOString();
           phase = 'reward_completion';
@@ -325,7 +362,7 @@ export async function POST(request: Request) {
         if (!request.signal.aborted && phase === 'gemini_stream') {
           const mapped = providerError(error, timedOut);
           const status = typeof error === 'object' && error !== null && 'status' in error ? Number(error.status) : upstream.status;
-          logGemini('gemini_request_failed', requestId, model, upstreamStartedAt, upstream.attempts, Number.isFinite(status) ? status : null, safeProviderCode(error, Number.isFinite(status) ? status : null));
+          logGemini('gemini_request_failed', requestId, model, upstreamStartedAt, upstream.attempts, Number.isFinite(status) ? status : null, safeProviderCode(error, Number.isFinite(status) ? status : null), inputLength);
           emit('error', { code: mapped.code, message: mapped.message });
         } else if (!request.signal.aborted && phase === 'reward_completion') {
           const databaseError = error as (Error & { status?: number; databaseCode?: string; rpcName?: string }) | null;
