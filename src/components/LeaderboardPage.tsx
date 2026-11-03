@@ -7,6 +7,7 @@ import { getAccessToken } from '@/lib/supabase/auth';
 type Leader = { rank: number; username: string; diamonds: string | number };
 type Payout = { username: string; amountUsdc: string; signature: string; completedAt: string };
 type PayoutTotals = { totalPaidUsdcBaseUnits: string; payoutCount: string };
+type DiamondTotals = { totalDiamondsMinted: string; totalDiamondsBurned: string };
 type Period = 'all_time' | 'daily' | 'weekly' | 'monthly';
 type Mine = { rank: number | null; username: string; lifetimeDiamonds: number };
 
@@ -30,6 +31,9 @@ export function LeaderboardPage() {
   const [leaders, setLeaders] = useState<Leader[]>([]);
   const [payouts, setPayouts] = useState<Payout[]>([]);
   const [payoutTotals, setPayoutTotals] = useState<PayoutTotals | null>(null);
+  const [diamondTotals, setDiamondTotals] = useState<DiamondTotals | null>(null);
+  const [totalsLoading, setTotalsLoading] = useState(true);
+  const [totalsError, setTotalsError] = useState('');
   const [updated, setUpdated] = useState<Date | null>(null);
   const [mine, setMine] = useState<Mine | null>(null);
   const [loading, setLoading] = useState(true);
@@ -41,6 +45,8 @@ export function LeaderboardPage() {
       if (!payoutResponse.ok || !Array.isArray(payoutData.items)) throw new Error('Verified payouts are temporarily unavailable.');
       setPayouts(payoutData.items);
       setPayoutTotals(payoutData.totals ?? null);
+      setDiamondTotals(payoutData.diamondTotals ?? null);
+      setTotalsError(payoutData.totals && payoutData.diamondTotals ? '' : 'Global lifetime totals are temporarily unavailable.');
       if (tab === 'earners') {
         const response = await fetch(`/api/leaderboard?period=${period}&limit=25&offset=${offset}`, { cache: 'no-store' });
         const data = await response.json();
@@ -52,13 +58,19 @@ export function LeaderboardPage() {
       if (token) { const response = await fetch('/api/leaderboard/me', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }); if (response.ok) setMine(await response.json()); }
       else setMine(null);
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to load leaderboard.'); }
-    finally { setLoading(false); }
+    finally { setLoading(false); setTotalsLoading(false); }
   }, [period, offset, tab]);
   useEffect(() => { void refresh(); const timer = window.setInterval(() => void refresh(), 30000); return () => window.clearInterval(timer); }, [refresh]);
   return <>
     <div className="pagehead"><h2><Trophy size={23} style={{ verticalAlign: 'middle', color: '#e9ad00' }}/> Leaderboard</h2><p>Top diamond earners and verified USDC payouts.</p></div>
     <section className="card" style={{ marginBottom: 20 }}><div className="section-row" style={{ margin: 0 }}><div><h3 className="section-title">Your ranking</h3><p className="help">{mine ? `@${mine.username} · ${mine.rank ? `Rank #${mine.rank}` : 'Not ranked yet'} · ${mine.lifetimeDiamonds.toLocaleString()} lifetime diamonds` : 'Sign in to view your private lifetime total and rank.'}</p></div>{!mine && <a className="subtle-link" href="/login">Log in <ExternalLink size={14}/></a>}</div></section>
-    <section className="card payout-totals" aria-label="Total verified payouts"><div><small>Total verified USDC paid out</small><b>{payoutTotals ? formatUsdcBaseUnits(payoutTotals.totalPaidUsdcBaseUnits) : '—'}</b></div><div><small>Verified payouts</small><b>{payoutTotals ? BigInt(payoutTotals.payoutCount).toLocaleString() : '—'}</b></div></section>
+    <section className="card payout-totals" aria-label="Global lifetime statistics">
+      <div><small>Total verified USDC paid out</small><b>{totalsLoading && !payoutTotals ? 'Loading…' : payoutTotals ? formatUsdcBaseUnits(payoutTotals.totalPaidUsdcBaseUnits) : '—'}</b></div>
+      <div><small>Verified payouts</small><b>{totalsLoading && !payoutTotals ? 'Loading…' : payoutTotals ? BigInt(payoutTotals.payoutCount).toLocaleString() : '—'}</b></div>
+      <div><small>Total diamonds minted</small><b>{totalsLoading && !diamondTotals ? 'Loading…' : diamondTotals ? `${formatDiamonds(diamondTotals.totalDiamondsMinted)} ◆` : '—'}</b></div>
+      <div><small>Total diamonds burned</small><b>{totalsLoading && !diamondTotals ? 'Loading…' : diamondTotals ? `${formatDiamonds(diamondTotals.totalDiamondsBurned)} ◆` : '—'}</b></div>
+      {totalsError && <p className="help" role="status" style={{ gridColumn: '1 / -1', margin: 0 }}>{totalsError}</p>}
+    </section>
     <div className="tabs"><button className={tab === 'earners' ? 'active' : ''} onClick={() => { setLoading(true); setTab('earners'); }}>Top Earners</button><button className={tab === 'payouts' ? 'active' : ''} onClick={() => { setLoading(true); setTab('payouts'); }}>Live Payouts</button></div>
     <section className="card" style={{ marginTop: 14 }}>
       <div className="section-row"><h3 className="section-title">{tab === 'earners' ? 'Diamond earnings' : 'Verified payouts'}</h3><div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>{tab === 'earners' && <select aria-label="Leaderboard period" className="input" style={{ width: 140 }} value={period} onChange={e => { setLoading(true); setOffset(0); setPeriod(e.target.value as Period); }}><option value="all_time">All time</option><option value="daily">Today (UTC)</option><option value="weekly">This week (UTC)</option><option value="monthly">This month (UTC)</option></select>}<button className="iconbtn" onClick={() => { setLoading(true); void refresh(); }} aria-label="Refresh"><RefreshCw size={16}/></button></div></div>

@@ -6,9 +6,12 @@ export async function GET(request: Request) {
   const limit = Math.min(100, Math.max(1, Number(new URL(request.url).searchParams.get('limit') ?? 20)));
   if (!Number.isInteger(limit)) return Response.json({ code: 'INVALID_QUERY' }, { status: 400, headers });
   try {
-    const items = await databaseRpc('get_public_payout_feed', { p_limit: limit });
-    const totals = await databaseRpc<{ totalPaidUsdcBaseUnits: string; payoutCount: string }>('get_public_payout_totals', {}).catch(() => null);
-    return Response.json({ items, totals }, { headers });
+    const [items, totals, diamondTotals] = await Promise.all([
+      databaseRpc('get_public_payout_feed', { p_limit: limit }),
+      databaseRpc<{ totalPaidUsdcBaseUnits: string; payoutCount: string }>('get_public_payout_totals', {}).catch(() => null),
+      databaseRpc<{ totalDiamondsMinted: string; totalDiamondsBurned: string }>('get_public_diamond_totals', {}).catch(() => null),
+    ]);
+    return Response.json({ items, totals, diamondTotals }, { headers });
   }
   catch { return Response.json({ code: 'PAYOUTS_UNAVAILABLE' }, { status: 503, headers }); }
 }

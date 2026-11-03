@@ -56,3 +56,4 @@
 @media(max-width:480px){.reward-confirm-dialog{padding:22px 18px}.reward-confirm-actions{grid-template-columns:1fr}.reward-confirm-actions .btn{width:100%}}
 .reward-mfa-dialog{width:min(100%,460px)}.mfa-overlay{z-index:60}
 .reward-mfa-dialog{max-height:calc(100dvh - 32px);overflow-y:auto}.reward-mfa-qr{display:block;width:min(100%,220px);height:auto;margin:4px auto 12px;background:#fff}
+@media(max-width:680px){.admin-nav{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin}.admin-nav a{flex:0 0 auto;white-space:nowrap}}
