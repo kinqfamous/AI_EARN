@@ -485,6 +485,8 @@ function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plans
     <div className="plan-grid" style={{ marginTop: 20 }}>{plans.map((item) => {
       const isFree = item.id === 'free';
       const current = !isFree && activePlanIds.has(item.id as Exclude<PlanId, 'free'>);
+      const expired = !isFree && !current && subscriptions.some((subscription) => subscription.planId === item.id &&
+        (subscription.status === 'expired' || Date.parse(subscription.expiresAt) <= Date.now()));
       const popular = item.id === 'pro';
       const offer = promotions.find((promotion) => promotion.planId === item.id);
       const discountCents = !offer ? 0 : offer.discountType === 'percentage' ? Math.floor(item.monthlyPriceUsdc * 100 * offer.discountValue / 100) : Math.round(offer.discountValue * 100);
@@ -495,15 +497,16 @@ function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plans
       const canBuy = !isFree && item.enabled && !current && !slotFull;
       return <article key={item.id} className={`card plan ${popular ? 'featured' : ''}`}>
         {popular && <span className="badge">POPULAR</span>}
-        <div className="card-label"><span>{item.name.toUpperCase()}</span>{isFree ? <Badge good>Always included</Badge> : current && <Badge good>Active</Badge>}{item.rewardPolicyUpcoming && <Badge>Upcoming</Badge>}{offer && <Badge>{offer.discountType === 'percentage' ? `${offer.discountValue}% OFF` : `$${offer.discountValue} OFF`}</Badge>}{!item.enabled && <Badge>Unavailable</Badge>}</div>
+        <div className="card-label"><span>{item.name.toUpperCase()}</span>{isFree ? <Badge good>Always included</Badge> : current ? <Badge good>Active</Badge> : expired ? <Badge>Expired</Badge> : canBuy ? <Badge>Available</Badge> : null}{offer && <Badge>{offer.discountType === 'percentage' ? `${offer.discountValue}% OFF` : `$${offer.discountValue} OFF`}</Badge>}{!item.enabled && <Badge>Unavailable</Badge>}</div>
         <h3 style={{ font: '800 25px Manrope', margin: '13px 0 0' }}>{item.name}</h3>
-        <p className="plan-price">{offer ? <><s>${item.monthlyPriceUsdc}</s> <b>${(sale / 100).toFixed(2)}</b></> : isFree ? '$0' : `$${item.monthlyPriceUsdc}`} <small>{isFree ? 'Free access' : 'USDC / 30 days'}</small></p>
+        <p className="plan-price">{offer ? <><s>${item.monthlyPriceUsdc}</s> <b>${(sale / 100).toFixed(2)}</b></> : isFree ? '$0' : `$${item.monthlyPriceUsdc}`} <small>{isFree ? 'USDC · always included' : 'USDC / 30 days'}</small></p>
         {offer && <small className="help">{offer.bannerText || offer.name} · ends {new Date(offer.endAt).toLocaleDateString()}</small>}
         <hr className="divider"/>
-        <div className="plan-stat"><span>Paid chats / day</span><b>{paidChats}</b></div>
+        <div className="plan-stat"><span>{isFree ? 'Free chats / day' : 'Paid chats / day'}</span><b>{isFree ? totalChats : paidChats}</b></div>
         <div className="plan-stat"><span>Total chats / day (Free included once)</span><b>{totalChats}</b></div>
         <div className="plan-stat"><span>Diamonds contributed / day</span><b>{isFree ? totalDiamonds : item.dailyDiamondBudget ?? totalDiamonds} ◆</b></div>
         {!isFree && <div className="plan-stat"><span>Total diamonds / day with Free</span><b>{totalDiamonds} ◆</b></div>}
+        <div className="plan-stat"><span>Referral limit</span><b>{item.referralLimit === null ? 'Unlimited' : item.referralLimit}</b></div>
         {current ? <Button className="btn-wide" disabled>Already active</Button>
           : isFree ? <Button className="btn-wide" disabled>Always included</Button>
             : !item.enabled ? <Button className="btn-wide" disabled>Unavailable</Button>
@@ -515,7 +518,7 @@ function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plans
       {entitlements.activeSubscriptions.length ? <div className="subscription-list">{entitlements.activeSubscriptions.map((subscription) => <div className="subscription-row" key={subscription.id}>
         <div><b>{subscription.planName}</b><span>{subscription.dailyChatLimit} paid chats/day · {subscription.dailyDiamondBudget ?? 0} paid diamonds/day</span></div>
         <div><small>Expires at</small><b>{new Date(subscription.expiresAt).toLocaleString()}</b></div>
-      </div>)}</div> : <div className="notice" style={{ marginTop: 15 }}>Free is always included and provides 10 chats and 10 diamonds per UTC day, subject to its rolling 30-day reward cap.</div>}
+      </div>)}</div> : <div className="notice" style={{ marginTop: 15 }}>Free is always included and provides {plans.find((plan) => plan.id === 'free')?.totalChatsPerUtcDay ?? plans.find((plan) => plan.id === 'free')?.maxChatsPerUtcDay} chats and {plans.find((plan) => plan.id === 'free')?.totalDiamondsPerUtcDay ?? (plans.find((plan) => plan.id === 'free')?.maxChatsPerUtcDay ?? 0) * (plans.find((plan) => plan.id === 'free')?.diamondsPerEligibleChat ?? 0)} diamonds per UTC day, subject to its rolling 30-day reward cap.</div>}
     </div>
     {subscriptions.some((subscription) => subscription.status !== 'active' || Date.parse(subscription.expiresAt) <= Date.now()) && <div className="card" style={{ marginTop: 16 }}>
       <h3 className="section-title">Subscription history</h3><div className="subscription-list">{subscriptions.filter((subscription) => subscription.status !== 'active' || Date.parse(subscription.expiresAt) <= Date.now()).map((subscription) => <div className="subscription-row" key={subscription.id}>
@@ -864,10 +867,10 @@ function AboutFaqSections() {
 }
 
 function PayoutVisibilitySetting({ accessToken, notify }: { accessToken: string | null; notify: (message: string) => void }) {
-  const [enabled, setEnabled] = useState(false); const [busy, setBusy] = useState(false);
+  const [enabled, setEnabled] = useState(true); const [busy, setBusy] = useState(false);
   useEffect(() => { if (!accessToken) return; void fetch('/api/profile/payout-visibility', { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(data => { if (data && typeof data.enabled === 'boolean') setEnabled(data.enabled); }); }, [accessToken]);
   const save = async (next: boolean) => { if (!accessToken) { notify('Sign in to change payout visibility.'); return; } setBusy(true); try { const response = await fetch('/api/profile/payout-visibility', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ enabled: next }) }); if (!response.ok) throw new Error(); setEnabled(next); notify(next ? 'Public payout visibility enabled.' : 'Your payouts are no longer public.'); } catch { notify('Could not save this privacy setting.'); } finally { setBusy(false); } };
-  return <section className="card" style={{ marginTop: 18 }}><h3 className="section-title">Public payout privacy</h3><p className="help" style={{ margin: '10px 0 16px', lineHeight: 1.6 }}>Payouts stay private unless you opt in. A public event shows a masked username, amount, time, and an on-chain transaction link. Masking does not hide your wallet activity on Solana.</p><label className="checkrow"><input type="checkbox" checked={enabled} disabled={busy || !accessToken} onChange={e => void save(e.target.checked)}/> Allow my completed, verified USDC payouts to appear in the public feed</label>{!accessToken && <small className="help">Sign in to manage this setting.</small>}</section>;
+  return <section className="card" style={{ marginTop: 18 }}><h3 className="section-title">Public payout privacy</h3><p className="help" style={{ margin: '10px 0 16px', lineHeight: 1.6 }}>Completed, verified payouts appear in the public feed by default. Uncheck this box to keep your payouts private. A public event shows a masked username, amount, time, and an on-chain transaction link. Masking does not hide your wallet activity on Solana.</p><label className="checkrow"><input type="checkbox" checked={enabled} disabled={busy || !accessToken} onChange={e => void save(e.target.checked)}/> Allow my completed, verified USDC payouts to appear in the public feed</label>{!accessToken && <small className="help">Sign in to manage this setting.</small>}</section>;
 }
 
 function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, setShowPass, linkedReferralCode }: { path: string; goto: (s: string) => void; setUsername: (s: string) => void; setAccountEmail: (s: string) => void; notify: (s: string) => void; showPass: boolean; setShowPass: (s: boolean) => void; linkedReferralCode: string }) {

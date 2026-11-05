@@ -51,7 +51,8 @@ test('email management is in the super-admin tab row, renders the existing panel
   assert.match(managementPage, /path === '\/admin\/email' && role === 'super_admin' && .*<EmailManagementPanel\/>/);
   assert.match(styles, /@media\(max-width:680px\)\{\.admin-nav\{flex-wrap:nowrap;overflow-x:auto/);
   assert.match(adminPanel, /Campaign history and delivery statistics/);
-  assert.match(adminPanel, /Automated email delivery log/);
+  assert.doesNotMatch(adminPanel, /Automated email delivery log|dashboard\?\.logs/);
+  assert.doesNotMatch(adminRoute, /email_delivery_logs/);
   assert.match(adminPanel, /Send test email/);
   assert.match(adminPanel, /Marketing Email Analytics/);
   assert.match(adminPanel, /email_templates|Compose email/);

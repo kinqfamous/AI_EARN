@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getAccessToken } from '@/lib/supabase/auth';
 
 type Analytics = { activeSubscribers: number; unsubscribedUsers: number; newSubscribers30Days: number; eligibleRecipients: number };
-type Dashboard = { verifiedUsers: number; analytics: Analytics; campaigns: Array<Record<string, unknown>>; campaignStats: Array<Record<string, unknown>>; logs: Array<Record<string, unknown>> };
+type Dashboard = { verifiedUsers: number; analytics: Analytics; campaigns: Array<Record<string, unknown>>; campaignStats: Array<Record<string, unknown>> };
 
 export function EmailManagementPanel() {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
@@ -100,6 +100,5 @@ export function EmailManagementPanel() {
     </div>
 
     <section className="card"><h3 className="section-title">Campaign history and delivery statistics</h3><div className="tablewrap"><table className="table"><thead><tr><th>Created</th><th>Subject</th><th>Audience</th><th>Invitation</th><th>Status</th><th>Sent</th><th>Delivered</th><th>Failed / suppressed</th><th>Scheduled</th></tr></thead><tbody>{dashboard?.campaigns.map((item) => { const stats = dashboard.campaignStats.find((row) => String(row.campaignId) === String(item.id)); return <tr key={String(item.id)}><td>{new Date(String(item.created_at)).toLocaleString()}</td><td>{String(item.subject)}</td><td>{String(item.audience)}</td><td>{item.include_marketing_invitation ? 'Included' : '—'}</td><td>{String(item.status)}</td><td>{format(Number(stats?.sent ?? 0))}</td><td>{format(Number(stats?.delivered ?? 0))}</td><td>{format(Number(stats?.failed ?? 0) + Number(stats?.suppressed ?? 0) + Number(stats?.bounced ?? 0) + Number(stats?.complained ?? 0))}</td><td>{item.scheduled_at ? new Date(String(item.scheduled_at)).toLocaleString() : 'Now'}</td></tr>; })}</tbody></table></div></section>
-    <section className="card"><h3 className="section-title">Automated email delivery log</h3><div className="tablewrap"><table className="table"><thead><tr><th>When</th><th>Recipient</th><th>Event</th><th>Provider ID</th><th>Details</th></tr></thead><tbody>{dashboard?.logs.map((item) => <tr key={String(item.id)}><td>{new Date(String(item.created_at)).toLocaleString()}</td><td>{String(item.recipient_email)}</td><td>{String(item.event_type)}</td><td>{String(item.provider_id ?? '—')}</td><td>{JSON.stringify(item.detail)}</td></tr>)}</tbody></table></div></section>
   </div>;
 }

@@ -4,8 +4,8 @@ import { calculateUsdcBaseUnits, formatUsdcBaseUnits, parseDiamondAmount } from 
 import { reserveDiamonds, releaseReservedDiamonds, burnReservedDiamonds, outstandingDiamonds } from '../src/lib/redemption/accounting.ts';
 import { canSubmitWithdrawal, calculateWithdrawalBreakdown, remainingDailyAllowance } from '../src/lib/withdrawals/math.ts';
 import { Keypair, PublicKey } from '@solana/web3.js';
-import { getAssociatedTokenAddressSync } from '@solana/spl-token';
-import { MAINNET_USDC_MINT, validateUsdcDestination, verifyFinalizedUsdcTransaction } from '../src/lib/withdrawals/solana.ts';
+import { ASSOCIATED_TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from '@solana/spl-token';
+import { MAINNET_USDC_MINT, validateUsdcDestination, verifyFinalizedUsdcTransaction, isFinalizedManualPayout } from '../src/lib/withdrawals/solana.ts';
 
 const terms = { minWithdrawalDiamonds: 100n, maxDailyWithdrawalDiamonds: 10_000n, feeBps: 1_000, diamondsPerUsdc: 100n, processingNoticeHours: 24 };
 
@@ -106,4 +106,28 @@ test('finalized payout verification requires the exact mint, ATA owner, amount, 
   assert.equal(verifyFinalizedUsdcTransaction(tx, expected), true);
   assert.equal(verifyFinalizedUsdcTransaction(tx, { ...expected, amountBaseUnits: 8_000_000n }), false);
   assert.equal(verifyFinalizedUsdcTransaction(tx, { ...expected, signature: 'other-signature' }), false);
+});
+
+test('manual payout accepts exact finalized transfer into an ATA created in the payout transaction', async () => {
+  const recipient = Keypair.generate().publicKey;
+  const sender = Keypair.generate().publicKey;
+  const destination = getAssociatedTokenAddressSync(MAINNET_USDC_MINT, recipient).toBase58();
+  const source = getAssociatedTokenAddressSync(MAINNET_USDC_MINT, sender).toBase58();
+  const signature = Keypair.generate().publicKey.toBase58();
+  const tx = {
+    transaction: {
+      signatures: [signature],
+      message: { accountKeys: [{ pubkey: new PublicKey(destination) }], instructions: [
+        { programId: ASSOCIATED_TOKEN_PROGRAM_ID, parsed: { type: 'createIdempotent', info: { account: destination, wallet: recipient.toBase58(), mint: MAINNET_USDC_MINT.toBase58() } } },
+        { programId: new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'), parsed: { type: 'transferChecked', info: { source, destination, mint: MAINNET_USDC_MINT.toBase58(), tokenAmount: { amount: '1234567', decimals: 6 } } } },
+      ] },
+    },
+    meta: { err: null, preTokenBalances: [], postTokenBalances: [{ accountIndex: 0, mint: MAINNET_USDC_MINT.toBase58(), owner: recipient.toBase58(), uiTokenAmount: { amount: '1234567', decimals: 6 } }] },
+  };
+  const connection = {
+    getSignatureStatuses: async () => ({ value: [{ confirmationStatus: 'finalized', err: null }] }),
+    getParsedTransaction: async () => tx,
+  };
+  assert.equal(await isFinalizedManualPayout(connection, signature, recipient.toBase58(), destination, 1_234_567n), true);
+  assert.equal(await isFinalizedManualPayout(connection, signature, recipient.toBase58(), destination, 1_234_568n), false);
 });

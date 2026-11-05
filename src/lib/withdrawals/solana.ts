@@ -124,14 +124,24 @@ export async function isFinalizedManualPayout(
     if (destinationIndex < 0) return false;
     const before = transaction.meta.preTokenBalances?.find((item) => item.accountIndex === destinationIndex && item.mint === MAINNET_USDC_MINT.toBase58());
     const after = transaction.meta.postTokenBalances?.find((item) => item.accountIndex === destinationIndex && item.mint === MAINNET_USDC_MINT.toBase58());
-    if (!before || !after || before.owner !== destinationWallet || after.owner !== destinationWallet ||
-        before.uiTokenAmount.decimals !== 6 || after.uiTokenAmount.decimals !== 6 ||
-        BigInt(after.uiTokenAmount.amount) - BigInt(before.uiTokenAmount.amount) !== amountBaseUnits) return false;
+    if (!after || (before && before.owner !== destinationWallet) || after.owner !== destinationWallet ||
+        (before && before.uiTokenAmount.decimals !== 6) || after.uiTokenAmount.decimals !== 6 ||
+        BigInt(after.uiTokenAmount.amount) - BigInt(before?.uiTokenAmount.amount ?? '0') !== amountBaseUnits) return false;
     const instructions = [
       ...transaction.transaction.message.instructions,
       ...(transaction.meta.innerInstructions ?? []).flatMap((group) => group.instructions),
     ];
+    // A newly created ATA has no preTokenBalances entry; require the transaction
+    // to create this exact native USDC ATA before accepting its post-state.
+    if (!before && !instructions.some((instruction) => {
+      if (!('programId' in instruction) || instruction.programId.toBase58() !== ASSOCIATED_TOKEN_PROGRAM_ID.toBase58()) return false;
+      const parsed = (instruction as ParsedInstruction).parsed as { type?: string; info?: Record<string, unknown> } | undefined;
+      return ['create', 'createIdempotent'].includes(parsed?.type ?? '') &&
+        parsed?.info?.account === destinationTokenAccount && parsed?.info?.wallet === destinationWallet &&
+        parsed?.info?.mint === MAINNET_USDC_MINT.toBase58();
+    })) return false;
     return instructions.some((instruction) => {
+      if (!('programId' in instruction) || instruction.programId.toBase58() !== TOKEN_PROGRAM_ID.toBase58()) return false;
       const parsed = (instruction as ParsedInstruction).parsed as { type?: string; info?: Record<string, unknown> } | undefined;
       const info = parsed?.info;
       const quantity = info?.tokenAmount as { amount?: string; decimals?: number } | undefined;

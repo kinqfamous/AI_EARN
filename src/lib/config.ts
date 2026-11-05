@@ -8,6 +8,7 @@ export type MembershipPlan = {
   maxChatsPerUtcDay: number;
   monthlyDiamondCap: number;
   enabled: boolean;
+  referralLimit: number | null;
   paidChatsPerUtcDay?: number;
   dailyDiamondBudget?: number;
   totalChatsPerUtcDay?: number;

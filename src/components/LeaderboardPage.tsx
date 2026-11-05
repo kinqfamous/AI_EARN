@@ -10,6 +10,7 @@ type PayoutTotals = { totalPaidUsdcBaseUnits: string; payoutCount: string };
 type DiamondTotals = { totalDiamondsMinted: string; totalDiamondsBurned: string };
 type Period = 'all_time' | 'daily' | 'weekly' | 'monthly';
 type Mine = { rank: number | null; username: string; lifetimeDiamonds: number };
+const LEADERBOARD_PAGE_SIZE = 20;
 
 function formatDiamonds(value: string | number) {
   const text = String(value ?? '0');
@@ -28,6 +29,7 @@ export function LeaderboardPage() {
   const [tab, setTab] = useState<'earners' | 'payouts'>('earners');
   const [period, setPeriod] = useState<Period>('all_time');
   const [offset, setOffset] = useState(0);
+  const [hasNextPage, setHasNextPage] = useState(false);
   const [leaders, setLeaders] = useState<Leader[]>([]);
   const [payouts, setPayouts] = useState<Payout[]>([]);
   const [payoutTotals, setPayoutTotals] = useState<PayoutTotals | null>(null);
@@ -48,10 +50,11 @@ export function LeaderboardPage() {
       setDiamondTotals(payoutData.diamondTotals ?? null);
       setTotalsError(payoutData.totals && payoutData.diamondTotals ? '' : 'Global lifetime totals are temporarily unavailable.');
       if (tab === 'earners') {
-        const response = await fetch(`/api/leaderboard?period=${period}&limit=25&offset=${offset}`, { cache: 'no-store' });
+        const response = await fetch(`/api/leaderboard?period=${period}&limit=${LEADERBOARD_PAGE_SIZE}&offset=${offset}`, { cache: 'no-store' });
         const data = await response.json();
         if (!response.ok || !Array.isArray(data.items)) throw new Error('Diamond earnings are temporarily unavailable.');
         setLeaders(data.items);
+        setHasNextPage(data.hasMore === true);
       }
       setUpdated(new Date()); setError('');
       const token = getAccessToken();
@@ -75,8 +78,8 @@ export function LeaderboardPage() {
     <section className="card" style={{ marginTop: 14 }}>
       <div className="section-row"><h3 className="section-title">{tab === 'earners' ? 'Diamond earnings' : 'Verified payouts'}</h3><div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>{tab === 'earners' && <select aria-label="Leaderboard period" className="input" style={{ width: 140 }} value={period} onChange={e => { setLoading(true); setOffset(0); setPeriod(e.target.value as Period); }}><option value="all_time">All time</option><option value="daily">Today (UTC)</option><option value="weekly">This week (UTC)</option><option value="monthly">This month (UTC)</option></select>}<button className="iconbtn" onClick={() => { setLoading(true); void refresh(); }} aria-label="Refresh"><RefreshCw size={16}/></button></div></div>
       {error && <div className="notice" role="status">{error}</div>}
-      {loading ? <p className="help">Loading {tab === 'earners' ? 'diamond earnings' : 'verified payouts'}…</p> : tab === 'earners' ? leaders.length ? <div className="tablewrap leaderboard-tablewrap"><table className="table leaderboard-table"><thead><tr><th scope="col">Rank</th><th scope="col">Username</th><th scope="col">Lifetime diamonds</th></tr></thead><tbody>{leaders.map(row => <tr key={row.rank}><td><span className="leaderboard-rank">{row.rank <= 3 && <Medal size={17} color="#dca900"/>}<b>#{row.rank}</b></span></td><td>{row.username || 'Anonymous'}</td><td className="leaderboard-diamonds">{formatDiamonds(row.diamonds)} ◆</td></tr>)}</tbody></table></div> : <div className="notice">No eligible earnings yet.</div> : payouts.length ? <div className="leaderboard-payouts">{payouts.map(row => <article className="leaderboard-payout" key={row.signature}><div><span className="status success">Verified payout</span><b>{row.username} received {row.amountUsdc} USDC</b><small>{new Date(row.completedAt).toLocaleString()}</small></div><a className="subtle-link" href={`https://explorer.solana.com/tx/${encodeURIComponent(row.signature)}`} target="_blank" rel="noreferrer">View transaction <ExternalLink size={13}/></a></article>)}</div> : <div className="notice">No public verified payouts yet.</div>}
-      {tab === 'earners' && <div className="actions" style={{ justifyContent: 'space-between' }}><button className="btn" disabled={loading || offset === 0} onClick={() => { setLoading(true); setOffset(Math.max(0, offset - 25)); }}>Previous</button><button className="btn" disabled={loading || leaders.length < 25} onClick={() => { setLoading(true); setOffset(offset + 25); }}>Next</button></div>}
+      {loading ? <p className="help">Loading {tab === 'earners' ? 'diamond earnings' : 'verified payouts'}…</p> : tab === 'earners' ? leaders.length ? <div className="tablewrap leaderboard-tablewrap"><table className="table leaderboard-table"><thead><tr><th scope="col">Rank</th><th scope="col">Username</th><th scope="col">{period === 'all_time' ? 'Lifetime diamonds' : 'Diamonds earned'}</th></tr></thead><tbody>{leaders.map(row => <tr key={row.rank}><td><span className="leaderboard-rank">{row.rank <= 3 && <Medal size={17} color="#dca900"/>}<b>#{row.rank}</b></span></td><td>{row.username || 'Anonymous'}</td><td className="leaderboard-diamonds">{formatDiamonds(row.diamonds)} ◆</td></tr>)}</tbody></table></div> : <div className="notice">No eligible earnings yet.</div> : payouts.length ? <div className="leaderboard-payouts">{payouts.map(row => <article className="leaderboard-payout" key={row.signature}><div><span className="status success">Verified payout</span><b>{row.username} received {row.amountUsdc} USDC</b><small>{new Date(row.completedAt).toLocaleString()}</small></div><a className="subtle-link" href={`https://explorer.solana.com/tx/${encodeURIComponent(row.signature)}`} target="_blank" rel="noreferrer">View transaction <ExternalLink size={13}/></a></article>)}</div> : <div className="notice">No public verified payouts yet.</div>}
+      {tab === 'earners' && <div className="actions" style={{ justifyContent: 'space-between' }}><button className="btn" disabled={loading || offset === 0} onClick={() => { setLoading(true); setOffset(Math.max(0, offset - LEADERBOARD_PAGE_SIZE)); }}>Previous</button><button className="btn" disabled={loading || !hasNextPage} onClick={() => { setLoading(true); setOffset(offset + LEADERBOARD_PAGE_SIZE); }}>Next</button></div>}
       <p className="footer-note">{updated ? `Last updated ${updated.toLocaleTimeString()}` : 'Updates every 30 seconds.'} · Public usernames are masked. Payouts appear only with account holder consent.</p>
     </section>
   </>;

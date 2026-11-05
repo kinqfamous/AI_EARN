@@ -47,14 +47,13 @@ export async function GET(request: Request) {
   if (!isSuperAdmin(context)) return Response.json({ code: 'SUPER_ADMIN_REQUIRED' }, { status: 403, headers: noStoreHeaders() });
   if (!context.aal2) return Response.json({ code: 'MFA_REQUIRED' }, { status: 403, headers: noStoreHeaders() });
   try {
-    const [users, analytics, campaigns, campaignStats, logs] = await Promise.all([
+    const [users, analytics, campaigns, campaignStats] = await Promise.all([
       adminRpc<number>('count_verified_email_users', {}),
       adminRpc<{ activeSubscribers: number; unsubscribedUsers: number; newSubscribers30Days: number; eligibleRecipients: number }>('admin_email_marketing_analytics', {}),
       adminDb<Array<Record<string, unknown>>>('email_campaigns?select=id,audience,subject,status,scheduled_at,created_at,completed_at,include_marketing_invitation&order=created_at.desc&limit=50'),
       adminRpc<Array<Record<string, number | string>>>('admin_email_campaign_delivery_stats', {}),
-      adminDb<Array<Record<string, unknown>>>('email_delivery_logs?select=id,recipient_email,event_type,provider_id,detail,created_at&order=created_at.desc&limit=100'),
     ]);
-    return Response.json({ verifiedUsers: Number(users), analytics, campaigns, campaignStats, logs }, { headers: noStoreHeaders() });
+    return Response.json({ verifiedUsers: Number(users), analytics, campaigns, campaignStats }, { headers: noStoreHeaders() });
   } catch { return Response.json({ code: 'EMAIL_ADMIN_UNAVAILABLE' }, { status: 503, headers: noStoreHeaders() }); }
 }
 

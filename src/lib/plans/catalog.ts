@@ -8,6 +8,7 @@ export type MembershipPlanRow = {
   diamonds_per_chat: unknown;
   monthly_diamond_cap: unknown;
   enabled: unknown;
+  referral_limit: unknown;
 };
 
 const PLAN_IDS: readonly PlanId[] = ['free', 'starter', 'basic', 'pro', 'business', 'elite'];
@@ -21,6 +22,9 @@ export function mapMembershipPlanRows(rows: readonly MembershipPlanRow[]): Membe
     if (numeric.some((value) => typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)) {
       throw new TypeError('Invalid membership plan values');
     }
+    if (row.referral_limit !== null && (typeof row.referral_limit !== 'number' || !Number.isSafeInteger(row.referral_limit) || row.referral_limit < 0)) {
+      throw new TypeError('Invalid referral limit');
+    }
     const plan: MembershipPlan = {
       id: row.id as PlanId,
       name: row.name,
@@ -29,6 +33,7 @@ export function mapMembershipPlanRows(rows: readonly MembershipPlanRow[]): Membe
       diamondsPerEligibleChat: row.diamonds_per_chat as number,
       monthlyDiamondCap: row.monthly_diamond_cap as number,
       enabled: row.enabled,
+      referralLimit: row.referral_limit as number | null,
     };
     if (byId.has(plan.id)) throw new TypeError('Duplicate membership plan');
     byId.set(plan.id, plan);
