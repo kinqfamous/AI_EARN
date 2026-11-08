@@ -17,6 +17,7 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   const context = await getManagementContext(request);
   if (!isSuperAdmin(context)) return Response.json({ code: 'SUPER_ADMIN_REQUIRED' }, { status: 403, headers });
+  if (!context.aal2) return Response.json({ code: 'MFA_REQUIRED' }, { status: 403, headers });
   const body = await request.json().catch(() => null) as { values?: unknown; reason?: unknown } | null;
   if (!body || !body.values || typeof body.values !== 'object' || Array.isArray(body.values) || typeof body.reason !== 'string' || body.reason.trim().length < 8) return Response.json({ code: 'INVALID_CONFIG' }, { status: 400, headers });
   const values = body.values as Record<string, unknown>;

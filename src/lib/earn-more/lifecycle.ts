@@ -30,16 +30,22 @@ export function predictionLifecycle(round: RoundLifecycleInput, now: number): Pr
     return { title: 'Finalizing result', statusLabel: 'Finalizing', countdownLabel: 'Result status', countdownTarget: null, canEnter: false };
   }
   if (round.status === 'scheduled') {
+    if (now >= closesAt) {
+      return { title: 'Finalizing result', statusLabel: 'Result pending', countdownLabel: 'Result status', countdownTarget: null, canEnter: false };
+    }
     if (now >= opensAt) {
       return { title: 'Opening delayed', statusLabel: 'Waiting for round activation', countdownLabel: 'Round activation', countdownTarget: null, canEnter: false };
     }
     return { title: 'Next round scheduled', statusLabel: 'Scheduled', countdownLabel: 'Opens in', countdownTarget: round.opens_at, canEnter: false };
   }
   if (round.status === 'entries_closed') {
+    if (now >= closesAt) {
+      return { title: 'Finalizing result', statusLabel: 'Result pending', countdownLabel: 'Result status', countdownTarget: null, canEnter: false };
+    }
     return { title: 'Pool full · entries closed', statusLabel: 'Entries closed', countdownLabel: 'Results in', countdownTarget: round.closes_at, canEnter: false };
   }
   if (round.status === 'open' && now >= closesAt) {
-    return { title: 'Entries closed · result pending', statusLabel: 'Result pending', countdownLabel: 'Result status', countdownTarget: null, canEnter: false };
+    return { title: 'Finalizing result', statusLabel: 'Result pending', countdownLabel: 'Result status', countdownTarget: null, canEnter: false };
   }
   if (round.status === 'open' && now < opensAt) {
     return { title: 'Next round scheduled', statusLabel: 'Scheduled', countdownLabel: 'Opens in', countdownTarget: round.opens_at, canEnter: false };

@@ -8,3 +8,6 @@ coverage/
 
 # Local Netlify folder
 .netlify
+
+# Supabase CLI local stack data can include generated credentials.
+supabase/.temp/

@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { verifyRound } from '../src/lib/earn-more/verify.ts';
 import { predictionOptions } from '../src/lib/earn-more/options.ts';
 import { predictionLifecycle } from '../src/lib/earn-more/lifecycle.ts';
+import { groupPredictionWinners } from '../src/lib/earn-more/results.ts';
 import { PredictionNumberGrid } from '../src/components/PredictionNumberGrid.ts';
 
 const seed = Buffer.from('0123456789abcdef'.repeat(4), 'hex');
@@ -35,11 +36,24 @@ test('round lifecycle labels delayed activation, entry closure, settlement, and 
   assert.equal(delayed.title, 'Opening delayed');
   assert.equal(delayed.countdownTarget, null);
   assert.equal(predictionLifecycle({ status: 'open', opens_at: opensAt, closes_at: closesAt }, Date.parse('2026-11-08T12:30:00Z')).canEnter, true);
-  assert.equal(predictionLifecycle({ status: 'open', opens_at: opensAt, closes_at: closesAt }, Date.parse('2026-11-08T13:01:00Z')).title, 'Entries closed · result pending');
+  assert.equal(predictionLifecycle({ status: 'open', opens_at: opensAt, closes_at: closesAt }, Date.parse('2026-11-08T13:01:00Z')).title, 'Finalizing result');
   assert.equal(predictionLifecycle({ status: 'entries_closed', opens_at: opensAt, closes_at: closesAt }, Date.parse('2026-11-08T12:30:00Z')).countdownLabel, 'Results in');
+  assert.equal(predictionLifecycle({ status: 'entries_closed', opens_at: opensAt, closes_at: closesAt }, Date.parse('2026-11-08T13:01:00Z')).statusLabel, 'Result pending');
   assert.equal(predictionLifecycle({ status: 'settling', opens_at: opensAt, closes_at: closesAt }, 0).title, 'Finalizing result');
   assert.equal(predictionLifecycle({ status: 'settlement_failed', opens_at: opensAt, closes_at: closesAt }, 0).statusLabel, 'Admin review required');
   assert.equal(predictionLifecycle({ status: 'completed', opens_at: opensAt, closes_at: closesAt, winning_number: 7 }, 0).title, 'Winning number: 7');
+});
+test('recent winner grouping combines repeat winning entries and masks usernames', () => {
+  const rows = [
+    { user_id: 'u1', amount: '9', claimed_at: '2026-11-08T13:01:00Z' },
+    { user_id: 'u1', amount: '10', claimed_at: null },
+    { user_id: 'u2', amount: '7', claimed_at: '2026-11-08T13:02:00Z' },
+  ];
+  assert.deepEqual(groupPredictionWinners(rows, new Map([['u1', 'PredictAlice'], ['u2', 'Bob']])), [
+    { username: 'Pr***ce', amount: '19', status: 'Won' },
+    { username: 'B***', amount: '7', status: 'Claimed' },
+  ]);
+  assert.deepEqual(groupPredictionWinners([], new Map()), []);
 });
 test('responsive number grid renders one selectable button per stored option', () => {
   for (const count of [3, 5, 8, 10, 15]) {

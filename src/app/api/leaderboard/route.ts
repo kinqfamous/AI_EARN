@@ -1,6 +1,9 @@
 import { databaseRpc, supabasePublicApiConfig } from '@/lib/public-api';
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'no-store' };
+// Public and user-independent data: let the edge collapse bursts for the same
+// URL. The published ranking may be at most 90 seconds stale; this never
+// affects wallets, settlement, or any financial write.
+const headers = { 'Cache-Control': 'public, s-maxage=20, stale-while-revalidate=70' };
 export async function GET(request: Request) {
   if (!supabasePublicApiConfig().configured) return Response.json({ code: 'DATABASE_NOT_CONFIGURED', items: [] }, { status: 503, headers });
   const url = new URL(request.url); const period = url.searchParams.get('period') ?? 'all_time';

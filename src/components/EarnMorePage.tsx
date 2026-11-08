@@ -1,41 +1,82 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Gamepad2, RefreshCw, Trophy } from 'lucide-react';
+import { ArrowLeft, Gamepad2, RefreshCw, Trophy } from 'lucide-react';
 import { getAccessToken } from '@/lib/supabase/auth';
-import { verifyRound } from '@/lib/earn-more/verify';
-import { predictionOptions } from '@/lib/earn-more/options';
 import { predictionLifecycle } from '@/lib/earn-more/lifecycle';
+import { predictionOptions } from '@/lib/earn-more/options';
+import { announceEarnMoreNotificationChange, useEarnMoreNotifications } from '@/lib/earn-more/useNotifications';
 import { PredictionNumberGrid } from '@/components/PredictionNumberGrid';
 
-type Round = { id: string; status: string; entry_cost: string; max_user_diamonds: string; max_pool: string; fee_bps: number; audience: string; number_min: number; number_max: number; number_options: number; terms_version: string; opens_at: string; closes_at: string; seed_commitment: string; seed_reveal: string | null; draw_counter: number | null; winning_number: number | null; pool: string; entry_count: number; completed_at: string | null };
-type Data = { enabled: boolean; serverTime: string; activities: Array<{ id: string; activity_type: string; display_name: string; description: string; enabled: boolean; route: string }>; round: Round | null; recentRound: Round | null; settlement: { gross_pool: string; fee: string; distributable: string; winning_entries: number } | null; terms: { version: string; reference: string; body: string } | null; termsAccepted: boolean; availableDiamonds: string; hasPaidMembership: boolean; unclaimedDiamonds: string };
-type Entry = { id: string; round_id: string; number: number; stake: string; created_at: string; prediction_rounds: Round; prediction_allocations: Array<{ id: string; amount: string; claimed_at: string | null }> | { id: string; amount: string; claimed_at: string | null } | null; prediction_refunds: Array<{ amount: string; reason: string }> | { amount: string; reason: string } | null };
-const fmt = (n: string | number | undefined) => BigInt(n ?? 0).toLocaleString();
+type Round = {
+  id: string; status: string; entry_cost: string; max_user_diamonds: string; max_pool: string;
+  fee_bps: number; audience: string; number_min: number; number_max: number; number_options: number;
+  terms_version: string; opens_at: string; closes_at: string; seed_commitment: string;
+  seed_reveal: string | null; draw_counter: number | null; winning_number: number | null;
+  pool: string; entry_count: number; completed_at: string | null;
+};
+type Allocation = { id: string; amount: string; claimed_at: string | null };
+type Refund = { amount: string; reason: string };
+type CurrentEntry = {
+  id: string; round_id: string; number: number; stake: string; created_at: string;
+  prediction_allocations: Allocation | Allocation[] | null; prediction_refunds: Refund | Refund[] | null;
+};
+type Entry = CurrentEntry & { prediction_rounds: Round };
+type RecentRound = Pick<Round, 'id' | 'number_min' | 'number_max' | 'winning_number' | 'completed_at' | 'seed_commitment' | 'seed_reveal' | 'draw_counter'>;
+type Data = {
+  enabled: boolean; serverTime: string; platformFeeBps: number | null;
+  activities: Array<{ id: string; display_name: string; description: string; route: string; enabled: boolean }>;
+  round: Round | null; recentRound: RecentRound | null; currentEntries: CurrentEntry[]; currentEntryCount: string;
+  terms: { version: string; reference: string; body: string } | null; termsAccepted: boolean;
+  availableDiamonds: string; hasPaidMembership: boolean; unclaimedDiamonds: string; unclaimedCount: number;
+};
+type Result = {
+  id: string; opens_at: string; completed_at: string; winning_number: number;
+  number_min: number; number_max: number; seed_commitment: string; seed_reveal: string;
+  draw_counter: number; winningEntries: number | null;
+};
+type Winner = { username: string; amount: string; status: 'Won' | 'Claimed' };
+type WinnerPage = { winners: Winner[]; hasMore: boolean; nextCursor: string | null };
+const fallbackOptions = Array.from({ length: 9 }, (_, index) => index + 1);
+const fmt = (value: string | number | undefined) => BigInt(value ?? 0).toLocaleString();
+const feeText = (basisPoints: number | null) => basisPoints === null ? '—' : `${(basisPoints / 100).toFixed(2).replace(/\.00$/, '')}%`;
 const single = <T,>(value: T | T[] | null | undefined): T | null => Array.isArray(value) ? value[0] ?? null : value ?? null;
+function remaining(target: string, now: number) {
+  const seconds = Math.max(0, Math.ceil((Date.parse(target) - now) / 1000));
+  return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m ${seconds % 60}s`;
+}
+function roundLabel(opensAt: string) {
+  return `Round · ${new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+    timeZone: 'UTC', timeZoneName: 'short',
+  }).format(new Date(opensAt))}`;
+}
 async function api(path: string, init: RequestInit = {}) {
   const token = getAccessToken();
-  const response = await fetch(path, { ...init, cache: 'no-store', headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers } });
+  const response = await fetch(path, {
+    ...init, cache: 'no-store',
+    headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers },
+  });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.message || data.code || 'Request failed');
   return data;
 }
-function remaining(closesAt: string, serverNow: number) {
-  const secs = Math.max(0, Math.ceil((new Date(closesAt).getTime() - serverNow) / 1000));
-  return `${Math.floor(secs / 3600)}h ${Math.floor(secs % 3600 / 60)}m ${secs % 60}s`;
-}
+
 export function EarnMorePage({ view }: { view: 'landing' | 'game' | 'history' }) {
   const [data, setData] = useState<Data | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [historyPage, setHistoryPage] = useState(0);
   const [historyMore, setHistoryMore] = useState(false);
-  const [winners, setWinners] = useState<Array<{ username: string; roundId: string; amount: string; status: string; completedAt: string }>>([]);
-  const [winnerPage, setWinnerPage] = useState(0);
-  const [winnerMore, setWinnerMore] = useState(false);
+  const historyCursors = useRef<string[]>([]);
+  const [results, setResults] = useState<Result[]>([]);
+  const [resultsPage, setResultsPage] = useState(0);
+  const [resultsHasNext, setResultsHasNext] = useState(false);
+  const [resultWinners, setResultWinners] = useState<Record<string, WinnerPage>>({});
+  const [expandedResult, setExpandedResult] = useState<string | null>(null);
+  const [winnerPages, setWinnerPages] = useState<Record<string, number>>({});
+  const winnerCursors = useRef<Record<string, string[]>>({});
   const [numbers, setNumbers] = useState<number[]>([]);
   const [selectedNumber, setSelectedNumber] = useState<number | null>(null);
-  const submission = useRef<{ roundId: string; entries: Array<{ number: number; key: string }> } | null>(null);
-  const clearSubmission = () => { submission.current = null; window.sessionStorage.removeItem('prediction-pending-entry'); };
   const [accepted, setAccepted] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -43,67 +84,220 @@ export function EarnMorePage({ view }: { view: 'landing' | 'game' | 'history' })
   const [notice, setNotice] = useState('');
   const [serverOffset, setServerOffset] = useState(0);
   const [clock, setClock] = useState(Date.now());
-  const [verification, setVerification] = useState<string | null>(null);
+  const submission = useRef<{ roundId: string; entries: Array<{ number: number; key: string }> } | null>(null);
+  const predictionActivityViewed = useRef<string | null>(null);
+  const activityNotifications = useEarnMoreNotifications(view === 'landing');
+  const clearSubmission = () => { submission.current = null; window.sessionStorage.removeItem('prediction-pending-entry'); };
+
   const load = useCallback(async () => {
     const result = await api('/api/earn-more') as Data;
-    setData(result); setServerOffset(new Date(result.serverTime).getTime() - Date.now());
+    setData(result);
+    setServerOffset(Date.parse(result.serverTime) - Date.now());
   }, []);
   const loadHistory = useCallback(async (page = 0) => {
-    const result = await api(`/api/earn-more/history?page=${page}`) as { entries: Entry[]; hasMore: boolean };
-    setEntries((prior) => page ? [...prior, ...result.entries] : result.entries); setHistoryPage(page); setHistoryMore(result.hasMore);
+    const cursor = page > 0 ? historyCursors.current[page - 1] : null;
+    if (page > 0 && !cursor) throw new Error('History page is no longer available. Refresh and try again.');
+    const result = await api(`/api/earn-more/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`) as { entries: Entry[]; hasMore: boolean; nextCursor: string | null };
+    if (page === 0) historyCursors.current = [];
+    if (result.nextCursor) historyCursors.current[page] = result.nextCursor;
+    else historyCursors.current.length = page;
+    setEntries((prior) => page ? [...prior, ...result.entries] : result.entries);
+    setHistoryPage(page);
+    setHistoryMore(result.hasMore);
   }, []);
-  const loadWinners = useCallback(async (page = 0) => {
-    const result = await api(`/api/earn-more/winners?page=${page}`) as { winners: typeof winners; hasMore: boolean };
-    setWinners((prior) => page ? [...prior, ...result.winners] : result.winners); setWinnerPage(page); setWinnerMore(result.hasMore);
+  const loadResults = useCallback(async (page = 0) => {
+    const result = await api(`/api/earn-more/results?page=${page}`) as { results: Result[]; hasNext: boolean };
+    setResults(result.results);
+    setResultsPage(page);
+    setResultsHasNext(result.hasNext);
+    setExpandedResult(null);
   }, []);
+  const loadResultWinners = useCallback(async (roundId: string, page = 0) => {
+    const cursor = page > 0 ? winnerCursors.current[roundId]?.[page - 1] : null;
+    if (page > 0 && !cursor) throw new Error('Winner page is no longer available. Refresh the result and try again.');
+    const query = new URLSearchParams({ page: String(page) });
+    if (cursor) query.set('cursor', cursor);
+    const result = await api(`/api/earn-more/results/${roundId}/winners?${query.toString()}`) as WinnerPage;
+    if (page === 0) winnerCursors.current[roundId] = [];
+    if (result.nextCursor) winnerCursors.current[roundId][page] = result.nextCursor;
+    else winnerCursors.current[roundId].length = page;
+    setResultWinners((prior) => ({ ...prior, [`${roundId}:${page}`]: result }));
+  }, []);
+
   const visibleRoundId = data?.round?.id;
   const visibleRoundStatus = data?.round?.status;
+  const latestResultId = data?.recentRound?.id;
   useEffect(() => {
-    void load().catch((e) => setError(e.message));
-    void loadHistory().catch(() => {});
-    if (view === 'game') void loadWinners().catch(() => {});
+    void load().catch((cause) => setError(cause.message));
+    if (view === 'history') void loadHistory().catch(() => {});
+    if (view === 'game') void loadResults().catch((cause) => setError(cause.message));
     if (view === 'history') return;
     const timer = window.setInterval(() => { void load().catch(() => {}); }, 10_000);
     return () => window.clearInterval(timer);
-  }, [load, loadHistory, loadWinners, view]);
+  }, [load, loadHistory, loadResults, view]);
   useEffect(() => {
-    if (view === 'game' && visibleRoundId) {
-      void loadHistory().catch(() => {});
-      void loadWinners().catch(() => {});
+    if (view !== 'game') {
+      predictionActivityViewed.current = null;
+      return;
     }
-  }, [visibleRoundId, visibleRoundStatus, loadHistory, loadWinners, view]);
-  useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
-  const run = async (action: () => Promise<void>) => { setBusy(true); setError(''); setNotice(''); try { await action(); await Promise.all([load(), loadHistory()]); } catch (e) { setError(e instanceof Error ? e.message : 'Request failed'); } finally { setBusy(false); } };
-  if (!data) return <section className="card"><h2>Earn More</h2><p role="status">{error || 'Loading activities…'}</p><button className="btn" onClick={() => void load().catch((e) => setError(e.message))}>Retry</button></section>;
-  const r = data.round;
+    const roundId = data?.round?.id;
+    if (!data || !roundId || data.round?.status !== 'open' || predictionActivityViewed.current === roundId) return;
+    // A retry is restricted to the round currently rendered, so a failed old
+    // acknowledgement cannot clear a later round's unread opportunity.
+    void api('/api/earn-more/notifications', {
+      method: 'PATCH', body: JSON.stringify({ activityId: 'predict_number', roundIds: [roundId] }),
+    }).then(() => {
+      predictionActivityViewed.current = roundId;
+      announceEarnMoreNotificationChange();
+    }).catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to update activity status'));
+  }, [data, data?.round?.id, data?.round?.status, view]);
+  useEffect(() => {
+    if (view === 'game' && latestResultId) void loadResults(0).catch(() => {});
+  }, [latestResultId, loadResults, view]);
+  useEffect(() => {
+    setNumbers([]);
+    setSelectedNumber(null);
+    setConfirming(false);
+    submission.current = null;
+    window.sessionStorage.removeItem('prediction-pending-entry');
+  }, [visibleRoundId]);
+  useEffect(() => {
+    if (view === 'history' && visibleRoundStatus === 'completed') void loadHistory().catch(() => {});
+  }, [visibleRoundStatus, loadHistory, view]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await action();
+      await Promise.all([load(), ...(view === 'history' ? [loadHistory()] : [])]);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Request failed'); }
+    finally { setBusy(false); }
+  };
+
+  if (!data) return <section className="card"><h2>{view === 'landing' ? 'Earn More' : view === 'history' ? 'My Predictions' : 'Predict Number'}</h2><p role="status">{error || 'Loading…'}</p><button className="btn" onClick={() => void load().catch((cause) => setError(cause.message))}>Retry</button></section>;
+  const r = data.enabled ? data.round : null;
   const now = clock + serverOffset;
   const lifecycle = r ? predictionLifecycle(r, now) : null;
-  const accepting = Boolean(data.enabled && r && lifecycle?.canEnter && BigInt(r.pool) + BigInt(r.entry_cost) <= BigInt(r.max_pool));
-  const own = entries.filter((e) => e.round_id === r?.id);
-  const options = r ? predictionOptions(r) : [];
-  const chosenNumber = selectedNumber !== null && options.includes(selectedNumber) ? selectedNumber : options[0];
-  const remainingEntries = r ? Math.max(0, Number(BigInt(r.max_user_diamonds) / BigInt(r.entry_cost)) - own.length) : 0;
+  const own = r ? data.currentEntries : [];
+  const balance = BigInt(data.availableDiamonds);
+  const entryCost = BigInt(r?.entry_cost ?? 0);
+  const remainingUserEntries = r && entryCost > 0n ? Math.max(0, Number(BigInt(r.max_user_diamonds) / entryCost - BigInt(data.currentEntryCount))) : 0;
+  const remainingPoolEntries = r && entryCost > 0n ? Math.max(0, Number((BigInt(r.max_pool) - BigInt(r.pool)) / entryCost)) : 0;
+  const remainingEntries = Math.min(remainingUserEntries, remainingPoolEntries);
   const eligible = r?.audience !== 'subscribers' || data.hasPaidMembership;
-  const total = r ? BigInt(r.entry_cost) * BigInt(numbers.length) : 0n;
-  const feePercent = r ? `${(r.fee_bps / 100).toFixed(2).replace(/\.00$/, '')}%` : '';
-  return <div className="earn-page">
-    <div className="pagehead"><p className="eyebrow">EARN MORE</p><h2>{view === 'history' ? 'My Predictions' : view === 'game' ? 'Predict Number' : 'Activities'}</h2><p>Use diamonds in activities with published rules and results.</p></div>
-    <div className="earn-links"><Link className="btn" href="/earn-more">Activities</Link><Link className="btn" href="/earn-more/predict-number">Predict Number</Link><Link className="btn" href="/earn-more/my-predictions">My Predictions{BigInt(data.unclaimedDiamonds) > 0n ? ` · ${fmt(data.unclaimedDiamonds)} ◆ unclaimed` : ''}</Link></div>
-    {error && <div className="notice" role="alert">{error}</div>}{notice && <div className="notice" role="status">{notice}</div>}
-    {view === 'landing' && !data.activities.length && <section className="card"><h3>Activities are coming soon</h3><p>Predict Number is not available for entries yet.</p></section>}
-    {view === 'landing' && <div className="earn-cards">{data.activities.map((activity) => <article className="card" key={activity.id}><Gamepad2 size={26}/><h3>{activity.display_name}</h3><p>{activity.description}</p><p><b>{!data.enabled ? 'Coming soon' : lifecycle?.title ?? 'No round available'}</b></p><p>{r ? `Pool: ${fmt(r.pool)} / ${fmt(r.max_pool)} ◆` : 'No round has been scheduled yet.'}</p>{r && <p>{lifecycle?.countdownTarget ? `${lifecycle.countdownLabel}: ${remaining(lifecycle.countdownTarget, now)}` : lifecycle?.countdownLabel}</p>}<p>{r?.audience === 'subscribers' && !eligible ? 'Active paid membership required' : 'Eligibility: ' + (eligible ? 'Eligible' : 'Unavailable')}</p><Link className="btn btn-primary" href={activity.route}>View activity</Link></article>)}</div>}
-    {view === 'game' && <>
-      {!data.enabled && <section className="card"><h3>Predict Number is unavailable</h3><p>The game is not open for entries.</p></section>}
-      {r && <section className="card"><div className="earn-round-head"><div><p className="eyebrow">ROUND {r.id.slice(0, 8).toUpperCase()}</p><h3>{lifecycle?.title}</h3></div><span className="status">{lifecycle?.statusLabel}</span></div><p><b>{lifecycle?.countdownLabel}:</b> {lifecycle?.countdownTarget ? remaining(lifecycle.countdownTarget, now) : r.status === 'completed' ? new Date(r.completed_at || r.closes_at).toLocaleString() : '—'}</p><div className="earn-stats"><span><b>{fmt(r.pool)} ◆</b> current pool</span><span><b>{fmt(r.max_pool)} ◆</b> capacity</span><span><b>{fmt(r.entry_cost)} ◆</b> per entry</span><span><b>{feePercent}</b> platform fee</span></div><p>Numbers {r.number_min}–{r.number_max} ({r.number_options} options) · Up to {fmt(r.max_user_diamonds)} ◆ per user · {r.audience === 'subscribers' ? 'Subscribers only' : 'Everyone'} · {r.entry_count} entries</p><p className="help">Round ID: <code>{r.id}</code></p><p className="help">Commitment published before entries: <code>{r.seed_commitment}</code></p>{r.status === 'completed' && <><p>Gross pool {fmt(data.settlement?.gross_pool ?? r.pool)} ◆ · Fee {fmt(data.settlement?.fee ?? '0')} ◆ · Distributable {fmt(data.settlement?.distributable ?? '0')} ◆ · Winning entries {data.settlement?.winning_entries ?? '—'}</p><details><summary>How results are determined / Verify result</summary><p>The committed seed is revealed after closing. SHA-256(seed bytes + round UUID bytes) must match the commitment. SHA-256(seed bytes + UUID bytes + a big-endian counter) produces a 256-bit value. Values outside the largest multiple of the number of choices are rejected; the remainder selects the winning number.</p><p>Seed: <code>{r.seed_reveal}</code> · Counter: {r.draw_counter}</p><button className="btn" onClick={() => void verifyRound(r).then((valid) => setVerification(valid ? 'Result verified' : 'Verification failed'))}>Verify result</button>{verification && <p role="status">{verification}</p>}</details></>}</section>}
-      {r && own.length > 0 && <section className="card"><h3>Your entries in this round</h3><p>{own.map((e) => e.number).join(', ')} · {own.length} entries · {fmt((BigInt(r.entry_cost) * BigInt(own.length)).toString())} ◆ entered</p>{r.status === 'completed' && <p>{own.filter((e) => e.number === r.winning_number).length} winning entries · {fmt(own.reduce((sum, e) => sum + BigInt(single(e.prediction_allocations)?.amount ?? 0), 0n).toString())} ◆ allocated</p>}{own.map((e) => { const a = single(e.prediction_allocations), refund = single(e.prediction_refunds); return <p key={e.id}>Number {e.number}: {a ? <>{fmt(a.amount)} ◆ {a.claimed_at ? 'claimed' : <button className="btn btn-primary" disabled={busy} onClick={() => void run(async () => { await api('/api/earn-more/claim', { method: 'POST', body: JSON.stringify({ allocationId: a.id }) }); setNotice('Winnings claimed.'); })}>Claim</button>}</> : refund ? `${fmt(refund.amount)} ◆ refunded` : r.status === 'completed' ? e.number === r.winning_number ? 'Winning entry, 0 whole diamonds allocated' : 'No winnings' : 'Pending'}</p>; })}</section>}
-      {data.terms && <details className="card"><summary>Read Predict Number terms · version {data.terms.version}</summary><div className="earn-terms">{data.terms.body.split('\n').map((line) => <p key={line}>{line}</p>)}</div></details>}
-      {r?.status === 'completed' && <p className="help">Completed round results are final. Claims for older rounds remain available in My Predictions.</p>}
-      {r && !eligible && <section className="card"><h3>Subscribers only</h3><p>You need a currently active paid membership to enter. Results and past claims remain available.</p><Link href="/premium" className="btn btn-primary">View Membership Plans</Link></section>}
-      {r && accepting && eligible && !data.termsAccepted && data.terms && <section className="card"><h3>Predict Number terms</h3><p className="help">Accept version {data.terms.version} before your first entry under these terms.</p><div className="earn-terms" tabIndex={0}>{data.terms.body.split('\n').map((line) => <p key={line}>{line}</p>)}</div><label className="earn-checkbox"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)}/> I have read and accept the Predict Number terms.</label><button className="btn btn-primary" disabled={!accepted || busy} onClick={() => void run(async () => { await api('/api/earn-more/terms', { method: 'POST', body: JSON.stringify({ version: data.terms?.version, accepted: true }) }); setNotice('Terms accepted.'); })}>Accept & Continue</button></section>}
-      {r && accepting && eligible && data.termsAccepted && <section className="card"><h3>Choose your predictions</h3><p>Available balance: {fmt(data.availableDiamonds)} ◆ · {remainingEntries} entries left this round</p>{remainingEntries ? <><PredictionNumberGrid options={options} selected={chosenNumber} onSelect={setSelectedNumber}/><button className="btn" disabled={numbers.length >= remainingEntries || chosenNumber === undefined} onClick={() => { clearSubmission(); setNumbers([...numbers, chosenNumber]); }}>Add {chosenNumber} to predictions</button></> : <p>Personal entry limit reached.</p>}{numbers.length > 0 && <div className="earn-review"><p>Review: {numbers.map((n, i) => <span className="status" key={i}>#{i+1}: {n} <button aria-label={`Remove prediction ${i+1}`} onClick={() => { clearSubmission(); setNumbers(numbers.filter((_, j) => j !== i)); }}>×</button></span>)}</p><p>Total: <b>{fmt(total.toString())} ◆</b> · Fee on completed rounds: {feePercent}. Correct entries share the remaining pool; no-winner rounds refund after the fee.</p>{total > BigInt(data.availableDiamonds) && <p role="alert">Insufficient balance.</p>}{!confirming ? <button className="btn btn-primary" disabled={total > BigInt(data.availableDiamonds) || busy} onClick={() => setConfirming(true)}>Review & Confirm</button> : <div><p>Confirm {numbers.length} irreversible {numbers.length === 1 ? 'entry' : 'entries'} for {fmt(total.toString())} ◆?</p><button className="btn btn-primary" disabled={busy} onClick={() => void run(async () => { const saved = window.sessionStorage.getItem('prediction-pending-entry'); const previous = saved ? JSON.parse(saved) as { roundId: string; entries: Array<{ number: number; key: string }> } : null; const payload = submission.current ?? (previous?.roundId === r.id && previous.entries?.map((e) => e.number).join(',') === numbers.join(',') ? previous : null) ?? { roundId: r.id, entries: numbers.map((number) => ({ number, key: crypto.randomUUID() })) }; submission.current = payload; window.sessionStorage.setItem('prediction-pending-entry', JSON.stringify(payload)); await api('/api/earn-more/entries', { method: 'POST', body: JSON.stringify(payload) }); clearSubmission(); setNumbers([]); setConfirming(false); setNotice('Predictions entered.'); })}>Confirm entries</button> <button className="btn" onClick={() => setConfirming(false)}>Back</button></div>}</div>}</section>}
-      <section className="card"><h3>Recent winners <Trophy size={18}/></h3>{winners.length ? <div className="tablewrap"><table className="table"><thead><tr><th>Member</th><th>Round</th><th>Diamonds</th><th>Status</th></tr></thead><tbody>{winners.map((w, i) => <tr key={`${w.roundId}-${i}`}><td>{w.username}</td><td>{w.roundId.slice(0,8)}</td><td>{fmt(w.amount)} ◆</td><td>{w.status}</td></tr>)}</tbody></table></div> : <p>No finalized winners yet.</p>}{winnerMore && <button className="btn" onClick={() => void loadWinners(winnerPage+1)}>Older winners</button>}</section>
-    </>}
-    {view === 'history' && <section className="card"><h3>Entries and claims</h3>{entries.length ? <div className="tablewrap"><table className="table"><thead><tr><th>Round</th><th>Number</th><th>Entered</th><th>Result</th><th>Diamonds</th><th>Action</th></tr></thead><tbody>{entries.map((e) => { const a = single(e.prediction_allocations), refund = single(e.prediction_refunds), round = e.prediction_rounds; return <tr key={e.id}><td>{e.round_id.slice(0,8)}<small style={{display:'block'}}>{new Date(e.created_at).toLocaleDateString()}</small><small style={{display:'block'}}>Numbers {round?.number_min}–{round?.number_max}</small></td><td>{e.number}</td><td>{fmt(e.stake)} ◆</td><td>{round?.status === 'completed' ? `Won: ${round.winning_number}` : round?.status === 'cancelled' ? 'Cancelled' : round?.status?.replaceAll('_',' ')}</td><td>{a ? `${fmt(a.amount)} ◆ won` : refund ? `${fmt(refund.amount)} ◆ refunded` : round?.status === 'completed' ? e.number === round.winning_number ? 'Winning entry · 0 ◆' : 'No win' : 'Pending'}</td><td>{a && !a.claimed_at ? <button className="btn btn-primary" disabled={busy} onClick={() => void run(async () => { await api('/api/earn-more/claim', { method: 'POST', body: JSON.stringify({ allocationId: a.id }) }); setNotice('Winnings claimed.'); })}>Claim</button> : a?.claimed_at ? 'Claimed' : '—'}{round?.status === 'completed' && <button className="btn" onClick={() => void verifyRound(round).then((valid) => setNotice(`${e.round_id.slice(0,8)}: ${valid ? 'result verified' : 'verification failed'}`))}>Verify result</button>}</td></tr>; })}</tbody></table></div> : <p>No predictions yet.</p>}{historyMore && <button className="btn" onClick={() => void loadHistory(historyPage+1)}>Older predictions</button>}</section>}
-    <button className="btn" onClick={() => void Promise.all([load(), loadHistory(), ...(view === 'game' ? [loadWinners()] : [])]).catch((e) => setError(e.message))}><RefreshCw size={15}/> Refresh</button>
+  const total = entryCost * BigInt(numbers.length);
+  const options = r ? predictionOptions(r) : fallbackOptions;
+  const chosenNumber = selectedNumber !== null && options.includes(selectedNumber) ? selectedNumber : options[0];
+  const accepting = Boolean(data.enabled && r && lifecycle?.canEnter && remainingPoolEntries > 0);
+  const canAdd = Boolean(accepting && eligible && data.termsAccepted && options.length > 0 && remainingEntries > numbers.length && balance >= entryCost * BigInt(numbers.length + 1));
+  const counts = numbers.reduce<Record<number, number>>((result, number) => { result[number] = (result[number] ?? 0) + 1; return result; }, {});
+  const gameStatus = !data.enabled || !r ? 'Not Available' : r.status === 'entries_closed' && now < Date.parse(r.closes_at) ? 'Pool Full' : lifecycle?.statusLabel === 'Result pending' ? 'Results Pending' : lifecycle?.statusLabel === 'Waiting for round activation' ? 'Scheduled' : lifecycle?.statusLabel ?? 'Not Available';
+  const gameClock = !r ? 'No active prediction round' : lifecycle?.countdownTarget ? remaining(lifecycle.countdownTarget, now) : lifecycle?.statusLabel === 'Result pending' || r.status === 'settling' ? 'Finalizing result' : r.status === 'scheduled' ? 'Waiting for round activation' : r.status === 'settlement_failed' ? 'Result under review' : 'Finalizing result';
+  const gameClockLabel = !r ? 'Game status' : lifecycle?.countdownTarget ? r.status === 'scheduled' ? 'Game opens in' : 'Result in' : 'Result status';
+  const latestWinningNumber = data.recentRound?.winning_number;
+
+  if (view === 'landing') {
+    const activities = data.activities.filter((activity) => activity.enabled);
+    return <div className="earn-page earn-hub">
+      <header className="pagehead"><h2>Earn More</h2><p>Explore available games and tasks.</p></header>
+      {error && <p className="notice" role="alert">{error}</p>}
+      {activities.length ? <div className="earn-cards">{activities.map((activity) => {
+        const unreadCount = activityNotifications.activities.find((item) => item.activityId === activity.id)?.unreadCount ?? 0;
+        const unreadLabel = `${unreadCount} new available ${activity.display_name} ${unreadCount === 1 ? 'opportunity' : 'opportunities'}`;
+        return <article className="card earn-activity" key={activity.id}>
+          <span className="earn-activity-icon"><Gamepad2 size={22} aria-hidden="true"/></span>
+          <div><h3>{activity.display_name}{unreadCount > 0 && <span className="earn-activity-badge" role="img" aria-label={unreadLabel}>{unreadCount > 99 ? '99+' : unreadCount}</span>}</h3><p>{activity.description}</p></div>
+          <Link className="btn btn-primary" href={activity.route} aria-label={`Play ${activity.display_name}${unreadCount > 0 ? ' — new available content' : ''}`}>Play {activity.display_name}</Link>
+        </article>;
+      })}</div> : <section className="card"><p>No activities are available right now.</p></section>}
+    </div>;
+  }
+
+  if (view === 'game' && data.enabled && data.terms && !data.termsAccepted) {
+    return <div className="earn-page predict-terms-page">
+      <Link className="predict-back" href="/earn-more"><ArrowLeft size={16}/> Earn More</Link>
+      <section className="card"><p className="eyebrow">BEFORE YOU PLAY</p><h2>Predict Number Terms & Conditions</h2>
+        <p className="help">Version {data.terms.version}. Please read and accept these terms to enter the game.</p>
+        <div className="earn-terms" tabIndex={0}>{data.terms.body.split('\n').map((line, index) => <p key={index}>{line}</p>)}</div>
+        <label className="earn-checkbox"><input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)}/> I have read and accept the Predict Number Terms & Conditions.</label>
+        {error && <p className="notice" role="alert">{error}</p>}
+        <button className="btn btn-primary" disabled={!accepted || busy} onClick={() => void run(async () => {
+          await api('/api/earn-more/terms', { method: 'POST', body: JSON.stringify({ version: data.terms?.version, accepted: true }) });
+          setAccepted(false);
+        })}>Accept & Continue</button>
+      </section>
+    </div>;
+  }
+
+  if (view === 'history') return <div className="earn-page">
+    <div className="predict-page-top"><div><Link className="predict-back" href="/earn-more/predict-number"><ArrowLeft size={16}/> Predict Number</Link><h2>My Predictions</h2></div><button className="btn" onClick={() => void loadHistory().catch((cause) => setError(cause.message))}><RefreshCw size={15}/> Refresh</button></div>
+    {error && <p className="notice" role="alert">{error}</p>}{notice && <p className="notice" role="status">{notice}</p>}
+    <section className="card"><h3>Entries and claims</h3>{data.unclaimedCount > 1 && <button className="btn btn-primary" disabled={busy} onClick={() => void run(async () => { const result = await api('/api/earn-more/claim', { method: 'POST', body: JSON.stringify({ claimAll: true }) }) as { claimed_count: number }; setNotice(`${result.claimed_count} winning allocations claimed.`); })}>Claim All Winnings{data.unclaimedDiamonds !== '0' ? ` · ${fmt(data.unclaimedDiamonds)} ◆` : ''}</button>}{entries.length ? <div className="tablewrap"><table className="table"><thead><tr><th>Round</th><th>Number</th><th>Entered</th><th>Result</th><th>Diamonds</th><th>Action</th></tr></thead><tbody>{entries.map((entry) => {
+      const allocation = single(entry.prediction_allocations), refund = single(entry.prediction_refunds), round = entry.prediction_rounds;
+      return <tr key={entry.id}><td>{round ? roundLabel(round.opens_at || round.closes_at) : new Date(entry.created_at).toLocaleDateString()}<small style={{display:'block'}}>Numbers {round?.number_min}–{round?.number_max}</small></td><td>{entry.number}</td><td>{fmt(entry.stake)} ◆</td><td>{round?.status === 'completed' ? `Winning number: ${round.winning_number}` : round?.status === 'cancelled' ? 'Cancelled' : round?.status?.replaceAll('_', ' ')}</td><td>{allocation ? `${fmt(allocation.amount)} ◆ won` : refund ? `${fmt(refund.amount)} ◆ refunded` : round?.status === 'completed' ? entry.number === round.winning_number ? 'Winning entry · 0 ◆' : 'No win' : 'Pending'}</td><td>{allocation && !allocation.claimed_at ? <button className="btn btn-primary" disabled={busy} onClick={() => void run(async () => { await api('/api/earn-more/claim', { method: 'POST', body: JSON.stringify({ allocationId: allocation.id }) }); setNotice('Winnings claimed.'); })}>Claim</button> : allocation?.claimed_at ? 'Claimed' : '—'}</td></tr>;
+    })}</tbody></table></div> : <p>No predictions yet.</p>}{historyMore && <button className="btn" onClick={() => void loadHistory(historyPage + 1)}>Older predictions</button>}</section>
+  </div>;
+
+  return <div className="earn-page predict-page">
+    <div className="predict-page-top"><Link className="predict-back" href="/earn-more"><ArrowLeft size={16}/> Earn More</Link><div className="predict-actions"><Link className="btn btn-primary predict-my-predictions" href="/earn-more/my-predictions">Claim/View My Predictions{BigInt(data.unclaimedDiamonds) > 0n ? ` · ${fmt(data.unclaimedDiamonds)} ◆` : ''}</Link><button className="btn predict-refresh" aria-label="Refresh game" onClick={() => void Promise.all([load(), loadResults(resultsPage)]).catch((cause) => setError(cause.message))}><RefreshCw size={15}/></button></div></div>
+    {error && <p className="notice" role="alert">{error}</p>}{notice && <p className="notice" role="status">{notice}</p>}
+
+    <section className="card predict-section" aria-labelledby="predict-status-heading">
+      <div className="predict-section-head"><div><p className="eyebrow">GAME STATUS & STATISTICS</p><h2 id="predict-status-heading">Predict Number</h2></div><span className="predict-state">{gameStatus}</span></div>
+      <div className="predict-countdown"><span>{gameClockLabel}</span><strong role="timer">{gameClock}</strong></div>
+      {!r && <p className="predict-note">No prediction game is available right now.</p>}
+      <div className="predict-stats"><div><span>Current Pool</span><strong>{fmt(r?.pool)} ◆</strong></div><div><span>Maximum Pool</span><strong>{fmt(r?.max_pool)} ◆</strong></div><div><span>Entry Cost</span><strong>{fmt(r?.entry_cost)} ◆</strong></div><div><span>Platform Fee</span><strong>{feeText(r?.fee_bps ?? data.platformFeeBps)}</strong></div></div>
+      {r && <><p className="predict-meta">Numbers {r.number_min}–{r.number_max} · {r.audience === 'subscribers' ? 'Subscribers only' : 'Everyone'} · {r.entry_count} entries</p><details className="predict-fairness"><summary>How the winning number is chosen</summary><p>When the countdown ends, the server makes a cryptographic draw that selects one number uniformly from this round’s displayed range. The draw uses a private seed that stays hidden while entries are open; the winning number is shown after the round closes.</p></details></>}
+    </section>
+
+    <section className="card predict-section" aria-labelledby="predict-choose-heading">
+      <div className="predict-section-head"><div><p className="eyebrow">PLAY</p><h2 id="predict-choose-heading">Choose Your Predictions</h2></div>{r && <span className="predict-small-count">{remainingUserEntries} entries left</span>}</div>
+      <p className="predict-balance">Available balance <strong>{fmt(data.availableDiamonds)} ◆</strong></p>
+      <PredictionNumberGrid options={options} selected={canAdd ? chosenNumber : undefined} onSelect={setSelectedNumber} disabled={!canAdd} counts={counts}/>
+      {!r ? <p className="predict-note">Predictions are unavailable until a new game starts.</p>
+        : options.length === 0 ? <p className="predict-note">Prediction numbers are temporarily unavailable.</p>
+        : !eligible ? <div className="predict-note">An active paid membership is required for this round. <Link href="/premium">View Membership Plans</Link></div>
+        : !accepting ? <p className="predict-note">{r.status === 'scheduled' ? 'Predictions open when this round starts.' : r.status === 'entries_closed' ? 'The pool is full. Results will be published at the scheduled time.' : 'Entries are closed for this round.'}</p>
+        : remainingUserEntries === 0 ? <p className="predict-note">You have reached your entry limit for this round.</p>
+        : remainingPoolEntries === 0 ? <p className="predict-note">The pool is full. No more entries can be submitted.</p>
+        : balance < entryCost * BigInt(numbers.length + 1) ? <p className="predict-note">You need more diamonds to add another prediction.</p>
+        : <p className="predict-note">Tap a number, then add it to your predictions. You can choose a number more than once.</p>}
+      {r && <><button className="btn predict-add" disabled={!canAdd || chosenNumber === undefined} onClick={() => { clearSubmission(); setNumbers((prior) => [...prior, chosenNumber]); }}>Add {chosenNumber ?? 'number'}</button>
+        {numbers.length > 0 && <div className="predict-selection"><div className="predict-selection-head"><strong>Your selections ({numbers.length})</strong><span>Total {fmt(total.toString())} ◆</span></div><div className="predict-chips">{numbers.map((number, index) => <span className="predict-chip" key={`${number}-${index}`}>{number}<button type="button" aria-label={`Remove prediction ${index + 1}`} onClick={() => { clearSubmission(); setNumbers((prior) => prior.filter((_, selectedIndex) => selectedIndex !== index)); }}>×</button></span>)}</div><p className="predict-note">Platform fee on completed rounds: {feeText(r.fee_bps)}. Correct entries share the pool after the fee; if nobody wins, entries are refunded after the fee.</p>
+          {!confirming ? <button className="btn btn-primary" disabled={!accepting || !eligible || total > balance || busy || numbers.length > remainingEntries} onClick={() => setConfirming(true)}>Review & Confirm</button>
+            : <div className="predict-confirm"><p>Confirm {numbers.length} {numbers.length === 1 ? 'entry' : 'entries'} for {fmt(total.toString())} ◆? Selected: {numbers.join(', ')}.</p><button className="btn btn-primary" disabled={busy || !accepting || numbers.length > remainingEntries} onClick={() => void run(async () => {
+              const saved = window.sessionStorage.getItem('prediction-pending-entry');
+              const previous = saved ? JSON.parse(saved) as { roundId: string; entries: Array<{ number: number; key: string }> } : null;
+              const payload = submission.current ?? (previous?.roundId === r.id && previous.entries?.map((entry) => entry.number).join(',') === numbers.join(',') ? previous : null) ?? { roundId: r.id, entries: numbers.map((number) => ({ number, key: crypto.randomUUID() })) };
+              submission.current = payload;
+              window.sessionStorage.setItem('prediction-pending-entry', JSON.stringify(payload));
+              await api('/api/earn-more/entries', { method: 'POST', body: JSON.stringify(payload) });
+              clearSubmission(); setNumbers([]); setConfirming(false); setNotice('Predictions entered.');
+            })}>Confirm entries</button><button className="btn" onClick={() => setConfirming(false)}>Back</button></div>}
+        </div>}
+        {BigInt(data.currentEntryCount) > 0n && <div className="predict-confirmed"><strong>Your confirmed predictions</strong><p>{own.map((entry) => entry.number).join(', ')}{BigInt(data.currentEntryCount) > BigInt(own.length) ? ' …' : ''} · {fmt(data.currentEntryCount)} {BigInt(data.currentEntryCount) === 1n ? 'entry' : 'entries'}</p></div>}
+      </>}
+    </section>
+
+    <section className="card predict-section" aria-labelledby="predict-results-heading">
+      <div className="predict-section-head"><div><p className="eyebrow">PAST ROUNDS</p><h2 id="predict-results-heading">Game Results</h2></div><Trophy size={19} aria-hidden="true"/></div>
+      <div className="predict-latest"><div><span>LATEST WINNING NUMBER</span><p>{latestWinningNumber === null || latestWinningNumber === undefined ? 'No results yet.' : 'Most recently completed round'}</p></div><strong>{latestWinningNumber ?? '—'}</strong></div>
+      {results.length ? <div className="predict-results-list">{results.map((result) => {
+        const winnersPageData = resultWinners[`${result.id}:${winnerPages[result.id] ?? 0}`];
+        const winnersPage = winnerPages[result.id] ?? 0;
+        const shownWinners = winnersPageData?.winners ?? [];
+        const expanded = expandedResult === result.id;
+        return <article className="predict-result" key={result.id}>
+          <div className="predict-result-head"><div><strong>{roundLabel(result.opens_at)}</strong><span>{new Date(result.completed_at).toLocaleString()}</span></div><span className="predict-result-number">{result.winning_number}</span></div>
+          {result.winningEntries === null ? <p className="predict-note">Result details are temporarily unavailable.</p> : result.winningEntries === 0 ? <p className="predict-no-winners"><strong>No Winners</strong><span>Refunded After Fee</span></p> : <><p className="predict-note">{result.winningEntries} winning {result.winningEntries === 1 ? 'entry' : 'entries'}</p><button className="predict-text-button" onClick={() => { if (expanded) { setExpandedResult(null); return; } setExpandedResult(result.id); if (!winnersPageData) void loadResultWinners(result.id, winnersPage).catch((cause) => { setError(cause.message); setExpandedResult(null); }); }}>{expanded ? 'Hide winners' : 'View winners'}</button>
+            {expanded && (winnersPageData ? <div className="predict-winners">{shownWinners.length ? shownWinners.map((winner, index) => <div key={`${winner.username}-${winnersPage}-${index}`}><span>{winner.username}</span><strong>{fmt(winner.amount)} ◆</strong><small>{winner.status}</small></div>) : <p>There are no diamond allocations for this result.</p>}{(winnersPage > 0 || winnersPageData.hasMore) && <div className="predict-pagination"><button className="btn" disabled={winnersPage === 0} onClick={() => { const next = winnersPage - 1; setWinnerPages((prior) => ({ ...prior, [result.id]: next })); if (!resultWinners[`${result.id}:${next}`]) void loadResultWinners(result.id, next).catch((cause) => setError(cause.message)); }}>Previous</button><span>Page {winnersPage + 1}</span><button className="btn" disabled={!winnersPageData.hasMore} onClick={() => { const next = winnersPage + 1; setWinnerPages((prior) => ({ ...prior, [result.id]: next })); if (!resultWinners[`${result.id}:${next}`]) void loadResultWinners(result.id, next).catch((cause) => setError(cause.message)); }}>Next</button></div>}</div> : <p className="predict-note">Loading winners…</p>)}
+          </>}
+        </article>;
+      })}</div> : <p className="predict-note">No results yet.</p>}
+      <div className="predict-pagination"><button className="btn" disabled={resultsPage === 0} onClick={() => void loadResults(resultsPage - 1).catch((cause) => setError(cause.message))}>Previous</button><span>Page {resultsPage + 1}</span><button className="btn" disabled={!resultsHasNext} onClick={() => void loadResults(resultsPage + 1).catch((cause) => setError(cause.message))}>Next</button></div>
+    </section>
   </div>;
 }

@@ -37,9 +37,16 @@ export async function PATCH(request: Request) {
       return Response.json({ markedRead: true }, { headers: noStoreHeaders() });
     }
     if (!uuid.test(body.id)) return Response.json({ code: 'INVALID_NOTIFICATION' }, { status: 400, headers: noStoreHeaders() });
-    await adminDb(`user_notifications?id=eq.${body.id}&recipient_user_id=eq.${userId}&read_at=is.null`, {
-      method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ read_at: new Date().toISOString() }),
-    });
+    const updated = await adminDb<Array<{ id: string; read_at: string | null }>>(
+      `user_notifications?id=eq.${body.id}&recipient_user_id=eq.${userId}&read_at=is.null&select=id,read_at`, {
+        method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ read_at: new Date().toISOString() }),
+      });
+    if (!updated.length) {
+      // Make marking read idempotent across devices while still confirming ownership.
+      const existing = await adminDb<Array<{ id: string; read_at: string | null }>>(
+        `user_notifications?id=eq.${body.id}&recipient_user_id=eq.${userId}&select=id,read_at&limit=1`);
+      if (!existing[0]?.read_at) return Response.json({ code: 'NOTIFICATION_NOT_FOUND' }, { status: 404, headers: noStoreHeaders() });
+    }
     return Response.json({ markedRead: true }, { headers: noStoreHeaders() });
   } catch { return Response.json({ code: 'NOTIFICATION_UPDATE_FAILED' }, { status: 503, headers: noStoreHeaders() }); }
 }

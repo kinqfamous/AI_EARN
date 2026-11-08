@@ -1,22 +1,39 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const host = process.env.PGHOST || '127.0.0.1';
-const port = process.env.PGPORT || '54322';
-if (!['127.0.0.1', 'localhost', '::1'].includes(host) || port !== '54322') {
-  throw new Error('Prediction migration validation is restricted to the local Supabase database on port 54322');
+// This opt-in command only targets the explicitly selected local Supabase
+// instance. Never honor DATABASE_URL, service files, or caller-selected hosts.
+if (process.env.PREDICTION_TEST_TARGET !== 'disposable-local-supabase') {
+  throw new Error('Set PREDICTION_TEST_TARGET=disposable-local-supabase only for an isolated local Supabase instance');
 }
-const migration = readFileSync('supabase/migrations/202611080001_predict_number.sql', 'utf8');
-let tests = readFileSync('tests/sql/prediction_game.sql', 'utf8');
-tests = tests.replace(/\\set ON_ERROR_STOP on\s*\nbegin;\s*\n/, '').replace(/\s*rollback;\s*$/, '');
+if (process.env.DATABASE_URL || process.env.PGSERVICE || process.env.PGSERVICEFILE) {
+  throw new Error('Unset DATABASE_URL and PostgreSQL service-file settings before migration validation');
+}
+const host = '127.0.0.1';
+const port = '54322';
+const database = 'postgres';
+const user = 'postgres';
+const migrations = readdirSync('supabase/migrations')
+  .filter((file) => /^20261108000[1-5]_.*\.sql$/.test(file))
+  .sort();
+if (migrations.length !== 5 || migrations.some((file, index) => !file.startsWith(`20261108000${index + 1}_`))) {
+  throw new Error('Required prediction migrations 202611080001 through 202611080005 are missing or out of order');
+}
+
+const tests = readFileSync('tests/sql/prediction_game.sql', 'utf8')
+  .replace(/^\\set ON_ERROR_STOP on\s*$/mi, '')
+  .replace(/^begin;\s*$/mi, '')
+  .replace(/\s*rollback;\s*$/i, '');
 const directory = mkdtempSync(join(tmpdir(), 'prediction-validation-'));
 const file = join(directory, 'validate.sql');
+const migrationSql = migrations.map((migration) => readFileSync(join('supabase/migrations', migration), 'utf8')).join('\n');
 try {
-  writeFileSync(file, `\\set ON_ERROR_STOP on\nbegin;\n${migration}\n${tests}\nrollback;\n`);
-  const run = spawnSync('psql', ['-X', '-v', 'ON_ERROR_STOP=1', '-f', file], {
-    env: { ...process.env, PGHOST: host, PGPORT: port }, encoding: 'utf8', timeout: 120000,
+  writeFileSync(file, `\\set ON_ERROR_STOP on\nbegin;\n${migrationSql}\n${tests}\nrollback;\n`);
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, PGHOST: host, PGPORT: port, PGDATABASE: database, PGUSER: user, PGCONNECT_TIMEOUT: '3' };
+  const run = spawnSync('psql', ['-X', '-h', host, '-p', port, '-U', user, '-d', database, '-v', 'ON_ERROR_STOP=1', '-f', file], {
+    env, encoding: 'utf8', timeout: 120000,
   });
   if (run.stdout) process.stdout.write(run.stdout);
   if (run.stderr) process.stderr.write(run.stderr);

@@ -8,6 +8,7 @@ declare
  u1 uuid:=gen_random_uuid(); u2 uuid:=gen_random_uuid(); r uuid; r2 uuid; future_round uuid;
  seed bytea; future_seed bytea; winner integer; loser integer; result jsonb; allocation uuid; historic_allocation uuid;
  total bigint; before_claim bigint; after_claim bigint; entry_key uuid:=gen_random_uuid(); admin_actor uuid; initial_game_burns bigint;
+ claim_all_result jsonb; unclaimed_before integer; bulk_expected bigint;
  option_count integer; option_round uuid; option_seed bytea; option_winner integer; invalid_count jsonb;
 begin
  select (public.get_public_diamond_totals()->>'predictionDiamondsBurned')::bigint into initial_game_burns;
@@ -51,6 +52,16 @@ begin
  if (select status from public.prediction_rounds where id=future_round)<>'completed' then raise exception 'Expired future round did not complete'; end if;
  perform public.prediction_tick();
  if (select count(*) from public.prediction_settlements where round_id=future_round)<>1 or (select count(*) from public.prediction_fee_burns where round_id=future_round)>1 then raise exception 'Repeated scheduler tick duplicated settlement'; end if;
+ update public.prediction_config set auto_create=true where id=1;
+ perform public.prediction_tick(false);
+ if exists(select 1 from public.prediction_rounds where status in ('scheduled','open','entries_closed','settling','settlement_failed')) then raise exception 'Disabled participation created a new round'; end if;
+ future_round:=public.prediction_create_round(admin_actor,clock_timestamp()+interval '1 second');
+ perform pg_sleep(1.1);
+ perform public.prediction_tick(false);
+ if (select status from public.prediction_rounds where id=future_round)<>'scheduled' then raise exception 'Disabled participation opened a scheduled round'; end if;
+ perform public.prediction_tick(true);
+ if (select status from public.prediction_rounds where id=future_round)<>'open' then raise exception 'Enabled participation did not activate scheduled round'; end if;
+ perform public.prediction_cancel(admin_actor,future_round,'Disabled scheduler lifecycle test');
  r:=public.prediction_create_round(admin_actor,now());
  if (select status from public.prediction_rounds where id=r)<>'open' then raise exception 'Start Now did not create an open round'; end if;
  update public.prediction_config set auto_create=true where id=1;
@@ -74,15 +85,17 @@ begin
   raise exception 'Personal entry cap was not enforced';
  exception when others then if sqlerrm<>'Personal entry limit' then raise; end if; end;
  if (select count(*) from public.prediction_entries where round_id=r and user_id=u1)<>2 then raise exception 'Duplicate number entries lost'; end if;
+ if public.prediction_current_entry_count(u1,r)<>'2' or public.prediction_current_entry_count(u2,r)<>'1' then raise exception 'Authoritative current entry counts are incorrect'; end if;
  if (select reserved_diamonds from public.diamond_wallets where user_id=u1)<>20 then raise exception 'Entry reserve mismatch'; end if;
  update public.prediction_rounds set opens_at=now()-interval '2 minutes',closes_at=now()-interval '1 minute' where id=r;
  begin
   perform public.prediction_enter(u1,r,array[loser],array[gen_random_uuid()]);
   raise exception 'Expired entry was accepted';
  exception when others then if sqlerrm<>'Round closed' then raise; end if; end;
- result:=public.prediction_finalize(r);
- if result->>'status'<>'completed' or (result->>'winning_entries')::integer<>2 then raise exception 'Winner settlement failed'; end if;
+ perform public.prediction_tick(false);
+ if (select status from public.prediction_rounds where id=r)<>'completed' or (select winning_entries from public.prediction_settlements where round_id=r)<>2 then raise exception 'Disabled participation blocked winner settlement'; end if;
  if (select sum(amount) from public.prediction_allocations where round_id=r)<>27 then raise exception 'Winner allocations do not reconcile'; end if;
+ if (select count(*) from public.prediction_round_winners_page(r,20,null,null))<>1 or (select amount from public.prediction_round_winners_page(r,20,null,null))::bigint<>27 then raise exception 'Winner pagination did not group repeat winners'; end if;
  if (select amount from public.prediction_fee_burns where round_id=r)<>3 then raise exception 'Fee burn mismatch'; end if;
  if (select sum(burned_diamonds) from public.diamond_wallets where user_id in (u1,u2))<>3 then raise exception 'Wallet burn mismatch'; end if;
  perform public.prediction_finalize(r);
@@ -95,6 +108,15 @@ begin
  perform public.prediction_claim(u1,allocation);
  historic_allocation:=allocation;
  if (select available_diamonds from public.diamond_wallets where user_id=u1)<>after_claim then raise exception 'Double claim'; end if;
+ select count(*) into unclaimed_before from public.prediction_allocations where user_id=u1 and claimed_at is null;
+ if unclaimed_before<1 then raise exception 'Multiple winning allocations were not available for bulk claim test'; end if;
+ select sum(amount) into bulk_expected from public.prediction_allocations where user_id=u1 and claimed_at is null;
+ claim_all_result:=public.prediction_claim_all(u1);
+ if (claim_all_result->>'claimed_count')::integer<>unclaimed_before then raise exception 'Bulk claim missed unclaimed winning allocations'; end if;
+ if (claim_all_result->>'amount')::bigint<>bulk_expected then raise exception 'Bulk claim amount mismatch'; end if;
+ before_claim:=(claim_all_result->>'available_diamonds')::bigint;
+ claim_all_result:=public.prediction_claim_all(u1);
+ if (claim_all_result->>'claimed_count')::integer<>0 or (claim_all_result->>'available_diamonds')::bigint<>before_claim then raise exception 'Repeated bulk claim credited twice'; end if;
  r2:=public.prediction_create_round(null,now());
  if (select claimed_at from public.prediction_allocations where id=allocation) is null then raise exception 'Historic claim was lost'; end if;
  select s.seed into seed from game_private.prediction_seeds s where s.round_id=r2;
@@ -115,6 +137,8 @@ begin
  r2:=public.prediction_create_round(null,now());
  perform public.prediction_enter(u1,r2,array[0],array[gen_random_uuid()]);
  if (select status from public.prediction_rounds where id=r2)<>'entries_closed' or (select closes_at from public.prediction_rounds where id=r2)<=now() then raise exception 'Pool-full countdown was not preserved'; end if;
+ perform public.prediction_tick(false);
+ if (select status from public.prediction_rounds where id=r2)<>'entries_closed' then raise exception 'Disabled participation changed pool-full round state'; end if;
  begin
   perform public.prediction_enter(u2,r2,array[0],array[gen_random_uuid()]);
   raise exception 'Pool cap was not enforced';
@@ -205,5 +229,38 @@ begin
  if total<>200 then raise exception 'Global diamond conservation failed: %',total; end if;
  if (public.get_public_diamond_totals()->>'predictionDiamondsBurned')::bigint-initial_game_burns<>6 then raise exception 'Public game burn total mismatch'; end if;
  if (public.get_public_diamond_totals()->>'totalDiamondsBurned')::bigint<>(public.get_public_diamond_totals()->>'withdrawalDiamondsBurned')::bigint+(public.get_public_diamond_totals()->>'predictionDiamondsBurned')::bigint then raise exception 'Public global burns do not reconcile'; end if;
+
+ -- Characterize indivisible-diamond remainders without changing the payout policy.
+ update public.prediction_config set entry_cost=1,max_user_diamonds=2,max_pool=2,fee_bps=5000,audience='everyone',number_min=0,number_max=9 where id=1;
+ perform public.prediction_accept_terms(u1,(select version from public.prediction_terms where active));
+ perform public.prediction_accept_terms(u2,(select version from public.prediction_terms where active));
+ r2:=public.prediction_create_round(null,now());
+ select s.seed into seed from game_private.prediction_seeds s where s.round_id=r2;
+ winner:=(game_private.prediction_draw(seed,r2,0,9)->>'number')::integer;
+ perform public.prediction_enter(u1,r2,array[winner],array[gen_random_uuid()]);
+ perform public.prediction_enter(u2,r2,array[winner],array[gen_random_uuid()]);
+ update public.prediction_rounds set opens_at=now()-interval '2 minutes',closes_at=now()-interval '1 minute' where id=r2;
+ perform public.prediction_finalize(r2);
+ if (select gross_pool from public.prediction_settlements where round_id=r2)<>(select fee+distributable from public.prediction_settlements where round_id=r2)
+   or (select fee from public.prediction_settlements where round_id=r2)<>1
+   or (select sum(amount) from public.prediction_allocations where round_id=r2)<>1
+   or (select count(*) from public.prediction_allocations where round_id=r2)<>1 then raise exception 'Small winning-pool remainder did not reconcile'; end if;
+
+ r2:=public.prediction_create_round(null,now());
+ select s.seed into seed from game_private.prediction_seeds s where s.round_id=r2;
+ winner:=(game_private.prediction_draw(seed,r2,0,9)->>'number')::integer;
+ loser:=(winner+1)%10;
+ perform public.prediction_enter(u1,r2,array[loser],array[gen_random_uuid()]);
+ perform public.prediction_enter(u2,r2,array[loser],array[gen_random_uuid()]);
+ update public.prediction_rounds set opens_at=now()-interval '2 minutes',closes_at=now()-interval '1 minute' where id=r2;
+ perform public.prediction_finalize(r2);
+ if (select sum(amount) from public.prediction_refunds where round_id=r2)<>1
+   or (select count(*) from public.prediction_refunds where round_id=r2 and amount=0)<>1
+   or (select fee from public.prediction_settlements where round_id=r2)<>1 then raise exception 'Small no-winner refund remainder did not reconcile'; end if;
+ select coalesce(sum(available_diamonds+reserved_diamonds+burned_diamonds),0)+
+   (select coalesce(sum(amount),0) from public.prediction_allocations where user_id in (u1,u2) and claimed_at is null)
+ into total from public.diamond_wallets where user_id in (u1,u2);
+ if total<>200 then raise exception 'Small-pool remainder broke global diamond conservation: %',total; end if;
+ if (public.get_public_diamond_totals()->>'predictionDiamondsBurned')::bigint-initial_game_burns<>8 then raise exception 'Small-pool fees were not included in global burned total'; end if;
 end $$;
 rollback;

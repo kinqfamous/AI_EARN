@@ -347,7 +347,13 @@ export async function verifyMfaFactor(factorId: string, challengeId: string, cod
   await initializeAuthSession();
   const result = unwrap(await getSupabaseBrowserClient().auth.mfa.verify({ factorId, challengeId, code }), 'mfa_verify');
   if (!result.data) throw new Error('Supabase did not return an elevated session. Sign in again and retry.');
-  if (result.data.access_token) currentSession = await refreshAuthSession();
+  // Supabase already persists and publishes the MFA_CHALLENGE_VERIFIED session.
+  // Keep that exact AAL2 token; an immediate session refresh can replace it
+  // before the protected request is retried.
+  if (result.data.access_token) {
+    currentSession = { ...currentSession, ...result.data } as Session;
+    initialized = true;
+  }
   return result.data;
 }
 

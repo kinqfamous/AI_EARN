@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { getAccessToken } from '@/lib/supabase/auth';
 
@@ -10,24 +10,33 @@ export function NotificationBell() {
   const [items, setItems] = useState<Notification[]>([]);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
+  const loadVersion = useRef(0);
   const load = useCallback(async () => {
     const token = getAccessToken(); if (!token) return;
+    const version = ++loadVersion.current;
     try {
       const response = await fetch('/api/notifications', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
       const data = await response.json();
       if (!response.ok) throw new Error(data.code || 'Could not load notifications');
+      if (version !== loadVersion.current) return;
       setItems(data.notifications || []); setError('');
-    } catch { setError('Notifications are temporarily unavailable.'); }
+    } catch { if (version === loadVersion.current) setError('Notifications are temporarily unavailable.'); }
   }, []);
   useEffect(() => { void load(); const timer = window.setInterval(() => void load(), 30000); return () => window.clearInterval(timer); }, [load]);
   const unread = items.reduce((count, item) => count + (item.read_at ? 0 : 1), 0);
   const markRead = async (item: Notification) => {
     if (item.read_at) return;
     const token = getAccessToken(); if (!token) return;
+    ++loadVersion.current;
+    const readAt = new Date().toISOString();
+    setItems((current) => current.map((notification) => notification.id === item.id ? { ...notification, read_at: readAt } : notification));
     try {
       const response = await fetch('/api/notifications', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ id: item.id }) });
-      if (response.ok) setItems((current) => current.map((notification) => notification.id === item.id ? { ...notification, read_at: new Date().toISOString() } : notification));
-    } catch { /* The next refresh will restore the server state. */ }
+      if (!response.ok) throw new Error('Could not mark notification as read.');
+    } catch {
+      await load();
+      setError('Could not mark notification as read. Please try again.');
+    }
   };
   return <div style={{ position: 'relative' }}>
     <button className="iconbtn" onClick={() => { setOpen((value) => !value); void load(); }} aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} aria-expanded={open}>
