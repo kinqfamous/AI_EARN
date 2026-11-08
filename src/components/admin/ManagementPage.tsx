@@ -9,6 +9,7 @@ import { AdminNotificationPanel } from '@/components/admin/AdminNotificationPane
 import { EmailManagementPanel } from '@/components/admin/EmailManagementPanel';
 import { PromotionManagementPanel } from '@/components/admin/PromotionManagementPanel';
 import { PlanEconomicsPanel } from '@/components/admin/PlanEconomicsPanel';
+import { PredictionManagementPanel } from '@/components/admin/PredictionManagementPanel';
 
 type Props = { path: string; role: 'super_admin' | 'moderator' | null; onBootstrap: () => Promise<void>; bootstrapAvailable: boolean };
 type UserRow = { id: string; email: string | null; username: string | null; created_at: string; last_sign_in_at: string | null; available_diamonds: string; reserved_diamonds: string; burned_diamonds: string; legitimate_chat_diamonds: string; subscriptions: Array<{ planId: string; status: string; expiresAt: string }>; enforcement_action: string | null; enforcement_expires_at: string | null };
@@ -24,7 +25,7 @@ async function api(path: string, init: RequestInit = {}) {
 }
 const fmt = (value: unknown) => typeof value === 'string' && /^\d+$/.test(value) ? BigInt(value).toLocaleString() : typeof value === 'number' ? value.toLocaleString() : '—';
 const fmtUsdcBase = (value: unknown) => { if (typeof value !== 'string' || !/^\d+$/.test(value)) return '—'; const amount = BigInt(value); return `$${(amount / 1_000_000n).toLocaleString()}.${String(amount % 1_000_000n).padStart(6, '0')}`; };
-const titles: Record<string, string> = { '/admin': 'Admin overview', '/moderator': 'Moderator operations', '/admin/users': 'User directory', '/moderator/users': 'User directory', '/admin/team': 'Team management', '/admin/subscriptions': 'Subscription management', '/admin/rewards': 'Manual diamond rewards', '/admin/payments': 'Payment review', '/moderator/payments': 'Payment review', '/admin/notifications': 'User notifications', '/admin/email': 'Email management', '/admin/withdrawals': 'Withdrawal operations', '/moderator/withdrawals': 'Withdrawal operations', '/admin/maintenance': 'Maintenance mode' };
+const titles: Record<string, string> = { '/admin': 'Admin overview', '/moderator': 'Moderator operations', '/admin/users': 'User directory', '/moderator/users': 'User directory', '/admin/team': 'Team management', '/admin/subscriptions': 'Subscription management', '/admin/rewards': 'Manual diamond rewards', '/admin/payments': 'Payment review', '/moderator/payments': 'Payment review', '/admin/notifications': 'User notifications', '/admin/email': 'Email management', '/admin/withdrawals': 'Withdrawal operations', '/moderator/withdrawals': 'Withdrawal operations', '/admin/maintenance': 'Maintenance mode', '/admin/prediction': 'Prediction game management' };
 
 export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable }: Props) {
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -210,7 +211,7 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable }: 
   if (!role) return <section className="card" style={{ maxWidth: 640 }}><h2>Management access required</h2><p className="help">This account is not authorized for management tools. Staff permissions are checked by the server on every request.</p><Link className="subtle-link" href="/dashboard">Return to AI EARN</Link></section>;
 
   const nav = role === 'super_admin'
-    ? [['Overview', '/admin'], ['Users', '/admin/users'], ['Team', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance']]
+    ? [['Overview', '/admin'], ['Users', '/admin/users'], ['Team', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance'], ['Prediction game', '/admin/prediction']]
     : [['Overview', '/moderator'], ['Users', '/moderator/users'], ['Withdrawals', '/moderator/withdrawals'], ['Payments', '/moderator/payments']];
   const requested = path.startsWith('/moderator') && role === 'super_admin' ? path.replace('/moderator', '/admin') : path;
   const subscriptionRevenue = overview?.subscriptionRevenue as Record<string, unknown> | undefined;
@@ -274,6 +275,7 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable }: 
     {path === '/admin/email' && role === 'super_admin' && <><h2>Email Management</h2><p className="help">Transactional delivery, consent-based campaigns, schedules, and provider status.</p><EmailManagementPanel/></>}
     {path.endsWith('/withdrawals') && <WithdrawalAdminPanel accessToken={withdrawalAccessToken}/>}
     {path === '/admin/maintenance' && <MaintenanceCard/>}
+    {path === '/admin/prediction' && role === 'super_admin' && <PredictionManagementPanel/>}
   </div>;
 }
 
