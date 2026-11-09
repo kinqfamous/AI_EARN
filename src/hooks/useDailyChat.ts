@@ -42,6 +42,7 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
   const generatingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const daySyncSequence = useRef(0);
+  const daySyncInFlight = useRef<Promise<string> | null>(null);
   const historyLoadSequence = useRef(0);
   const quotaResetAtRef = useRef<string | null>(null);
 
@@ -106,6 +107,8 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
   };
 
   const syncServerDay = async (): Promise<string> => {
+    if (daySyncInFlight.current) return daySyncInFlight.current;
+    const request = (async () => {
     const sequence = ++daySyncSequence.current;
     let day = localUtcDay();
     let latestResetAt: string | null = quotaResetAtRef.current;
@@ -119,6 +122,10 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
     setQuotaResetAt(latestResetAt);
     applyDay(day);
     return dateRef.current;
+    })();
+    daySyncInFlight.current = request;
+    try { return await request; }
+    finally { if (daySyncInFlight.current === request) daySyncInFlight.current = null; }
   };
 
   useEffect(() => {
@@ -134,8 +141,8 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
       void loadPersistentHistory(nextUserId);
       void syncServerDay();
     };
-    const identityTimer = window.setInterval(syncLocalUser, 2_000);
-    const interval = window.setInterval(() => { void syncServerDay(); }, 30_000);
+    const identityTimer = window.setInterval(() => { if (document.visibilityState === 'visible') syncLocalUser(); }, 2_000);
+    const interval = window.setInterval(() => { if (document.visibilityState === 'visible') void syncServerDay(); }, 30_000);
     const onVisibility = () => { if (document.visibilityState === 'visible') { syncLocalUser(); void syncServerDay(); } };
     document.addEventListener('visibilitychange', onVisibility);
     return () => { window.clearInterval(interval); window.clearInterval(identityTimer); document.removeEventListener('visibilitychange', onVisibility); abortRef.current?.abort(); };

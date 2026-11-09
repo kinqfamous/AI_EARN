@@ -11,9 +11,12 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
   const loadVersion = useRef(0);
+  const loading = useRef(false);
   const load = useCallback(async () => {
+    if (loading.current || document.visibilityState !== 'visible') return;
     const token = getAccessToken(); if (!token) return;
     const version = ++loadVersion.current;
+    loading.current = true;
     try {
       const response = await fetch('/api/notifications', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
       const data = await response.json();
@@ -21,8 +24,16 @@ export function NotificationBell() {
       if (version !== loadVersion.current) return;
       setItems(data.notifications || []); setError('');
     } catch { if (version === loadVersion.current) setError('Notifications are temporarily unavailable.'); }
+    finally { loading.current = false; }
   }, []);
-  useEffect(() => { void load(); const timer = window.setInterval(() => void load(), 30000); return () => window.clearInterval(timer); }, [load]);
+  useEffect(() => {
+    void load();
+    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') void load(); };
+    const timer = window.setInterval(refreshWhenVisible, 30000);
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refreshWhenVisible); document.removeEventListener('visibilitychange', refreshWhenVisible); };
+  }, [load]);
   const unread = items.reduce((count, item) => count + (item.read_at ? 0 : 1), 0);
   const markRead = async (item: Notification) => {
     if (item.read_at) return;

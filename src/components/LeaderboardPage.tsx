@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Trophy, RefreshCw, ExternalLink, Medal } from 'lucide-react';
 import { getAccessToken } from '@/lib/supabase/auth';
 
@@ -40,30 +40,55 @@ export function LeaderboardPage() {
   const [mine, setMine] = useState<Mine | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const activeRequest = useRef<AbortController | null>(null);
   const refresh = useCallback(async () => {
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    let retryingPreviousPage = false;
     try {
-      const payoutResponse = await fetch('/api/leaderboard/payouts?limit=20', { cache: 'no-store' });
+      const payoutResponse = await fetch('/api/leaderboard/payouts?limit=20', { cache: 'no-store', signal: controller.signal });
       const payoutData = await payoutResponse.json();
+      if (controller.signal.aborted) return;
       if (!payoutResponse.ok || !Array.isArray(payoutData.items)) throw new Error('Verified payouts are temporarily unavailable.');
       setPayouts(payoutData.items);
       setPayoutTotals(payoutData.totals ?? null);
       setDiamondTotals(payoutData.diamondTotals ?? null);
       setTotalsError(payoutData.totals && payoutData.diamondTotals ? '' : 'Global lifetime totals are temporarily unavailable.');
       if (tab === 'earners') {
-        const response = await fetch(`/api/leaderboard?period=${period}&limit=${LEADERBOARD_PAGE_SIZE}&offset=${offset}`, { cache: 'no-store' });
+        const response = await fetch(`/api/leaderboard?period=${period}&limit=${LEADERBOARD_PAGE_SIZE}&offset=${offset}`, { cache: 'no-store', signal: controller.signal });
         const data = await response.json();
+        if (controller.signal.aborted) return;
         if (!response.ok || !Array.isArray(data.items)) throw new Error('Diamond earnings are temporarily unavailable.');
+        if (data.items.length === 0 && offset > 0) {
+          retryingPreviousPage = true;
+          setLoading(true);
+          setOffset(current => Math.max(0, current - LEADERBOARD_PAGE_SIZE));
+          return;
+        }
         setLeaders(data.items);
         setHasNextPage(data.hasMore === true);
       }
       setUpdated(new Date()); setError('');
       const token = getAccessToken();
-      if (token) { const response = await fetch('/api/leaderboard/me', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }); if (response.ok) setMine(await response.json()); }
+      if (token) { const response = await fetch('/api/leaderboard/me', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: controller.signal }); if (response.ok) { const data = await response.json(); if (!controller.signal.aborted) setMine(data); } }
       else setMine(null);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to load leaderboard.'); }
-    finally { setLoading(false); setTotalsLoading(false); }
+    } catch (e) { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Unable to load leaderboard.'); }
+    finally { if (activeRequest.current === controller && !controller.signal.aborted && !retryingPreviousPage) { setLoading(false); setTotalsLoading(false); } }
   }, [period, offset, tab]);
-  useEffect(() => { void refresh(); const timer = window.setInterval(() => void refresh(), 30000); return () => window.clearInterval(timer); }, [refresh]);
+  useEffect(() => {
+    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
+    refreshWhenVisible();
+    const timer = window.setInterval(refreshWhenVisible, 30000);
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+      activeRequest.current?.abort();
+    };
+  }, [refresh]);
   return <>
     <div className="pagehead"><h2><Trophy size={23} style={{ verticalAlign: 'middle', color: '#e9ad00' }}/> Leaderboard</h2><p>Top diamond earners and verified USDC payouts.</p></div>
     <section className="card" style={{ marginBottom: 20 }}><div className="section-row" style={{ margin: 0 }}><div><h3 className="section-title">Your ranking</h3><p className="help">{mine ? `@${mine.username} · ${mine.rank ? `Rank #${mine.rank}` : 'Not ranked yet'} · ${mine.lifetimeDiamonds.toLocaleString()} lifetime diamonds` : 'Sign in to view your private lifetime total and rank.'}</p></div>{!mine && <a className="subtle-link" href="/login">Log in <ExternalLink size={14}/></a>}</div></section>
@@ -79,7 +104,7 @@ export function LeaderboardPage() {
       <div className="section-row"><h3 className="section-title">{tab === 'earners' ? 'Diamond earnings' : 'Verified payouts'}</h3><div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>{tab === 'earners' && <select aria-label="Leaderboard period" className="input" style={{ width: 140 }} value={period} onChange={e => { setLoading(true); setOffset(0); setPeriod(e.target.value as Period); }}><option value="all_time">All time</option><option value="daily">Today (UTC)</option><option value="weekly">This week (UTC)</option><option value="monthly">This month (UTC)</option></select>}<button className="iconbtn" onClick={() => { setLoading(true); void refresh(); }} aria-label="Refresh"><RefreshCw size={16}/></button></div></div>
       {error && <div className="notice" role="status">{error}</div>}
       {loading ? <p className="help">Loading {tab === 'earners' ? 'diamond earnings' : 'verified payouts'}…</p> : tab === 'earners' ? leaders.length ? <div className="tablewrap leaderboard-tablewrap"><table className="table leaderboard-table"><thead><tr><th scope="col">Rank</th><th scope="col">Username</th><th scope="col">{period === 'all_time' ? 'Lifetime diamonds' : 'Diamonds earned'}</th></tr></thead><tbody>{leaders.map(row => <tr key={row.rank}><td><span className="leaderboard-rank">{row.rank <= 3 && <Medal size={17} color="#dca900"/>}<b>#{row.rank}</b></span></td><td>{row.username || 'Anonymous'}</td><td className="leaderboard-diamonds">{formatDiamonds(row.diamonds)} ◆</td></tr>)}</tbody></table></div> : <div className="notice">No eligible earnings yet.</div> : payouts.length ? <div className="leaderboard-payouts">{payouts.map(row => <article className="leaderboard-payout" key={row.signature}><div><span className="status success">Verified payout</span><b>{row.username} received {row.amountUsdc} USDC</b><small>{new Date(row.completedAt).toLocaleString()}</small></div><a className="subtle-link" href={`https://explorer.solana.com/tx/${encodeURIComponent(row.signature)}`} target="_blank" rel="noreferrer">View transaction <ExternalLink size={13}/></a></article>)}</div> : <div className="notice">No public verified payouts yet.</div>}
-      {tab === 'earners' && <div className="actions" style={{ justifyContent: 'space-between' }}><button className="btn" disabled={loading || offset === 0} onClick={() => { setLoading(true); setOffset(Math.max(0, offset - LEADERBOARD_PAGE_SIZE)); }}>Previous</button><button className="btn" disabled={loading || !hasNextPage} onClick={() => { setLoading(true); setOffset(offset + LEADERBOARD_PAGE_SIZE); }}>Next</button></div>}
+      {tab === 'earners' && <div className="actions" style={{ justifyContent: 'space-between' }}><button type="button" className="btn" disabled={loading || offset === 0} onClick={() => { setLoading(true); setOffset(current => Math.max(0, current - LEADERBOARD_PAGE_SIZE)); }}>Previous</button><button type="button" className="btn" disabled={loading || !hasNextPage} onClick={() => { setLoading(true); setOffset(current => current + LEADERBOARD_PAGE_SIZE); }}>Next</button></div>}
       <p className="footer-note">{updated ? `Last updated ${updated.toLocaleTimeString()}` : 'Updates every 30 seconds.'} · Public usernames are masked. Payouts appear only with account holder consent.</p>
     </section>
   </>;

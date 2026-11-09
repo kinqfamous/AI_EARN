@@ -83,7 +83,7 @@ test('prediction remediation contracts bound public data and use authoritative c
   assert.match(scheduler, /settlement_failure/);
   assert.match(validator, /202611080005/);
   assert.match(validator, /PREDICTION_TEST_TARGET/);
-  assert.match(leaderboard, /s-maxage=20, stale-while-revalidate=70/);
+  assert.match(leaderboard, /'Cache-Control': 'no-store'/);
   for (const route of [admin, adminRetry, adminCancel, adminRounds, adminEntries]) assert.match(route, /context\.aal2/);
   assert.match(adminPanel, /cause\.message === 'MFA_REQUIRED'/);
   assert.match(adminPanel, /setPendingAction\(action\)/);

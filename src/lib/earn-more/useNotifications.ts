@@ -13,7 +13,9 @@ export function announceEarnMoreNotificationChange() {
 export function useEarnMoreNotifications(enabled = true) {
   const [summary, setSummary] = useState<NotificationSummary>({ hasUnreadEarnMore: false, activities: [] });
   const requestVersion = useRef(0);
+  const inFlight = useRef(false);
   const refresh = useCallback(async () => {
+    if (inFlight.current || document.visibilityState !== 'visible') return;
     const token = getAccessToken();
     if (!token) {
       ++requestVersion.current;
@@ -21,6 +23,7 @@ export function useEarnMoreNotifications(enabled = true) {
       return;
     }
     const version = ++requestVersion.current;
+    inFlight.current = true;
     try {
       const response = await fetch('/api/earn-more/notifications', {
         headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
@@ -33,6 +36,7 @@ export function useEarnMoreNotifications(enabled = true) {
       const result = await response.json() as NotificationSummary;
       if (version === requestVersion.current) setSummary(result);
     } catch { /* Keep the last known count and retry on focus or the next poll. */ }
+    finally { inFlight.current = false; }
   }, []);
 
   useEffect(() => {
@@ -43,7 +47,7 @@ export function useEarnMoreNotifications(enabled = true) {
     window.addEventListener('focus', onFocus);
     window.addEventListener(notificationChangedEvent, onFocus);
     document.addEventListener('visibilitychange', onVisibility);
-    const timer = window.setInterval(() => void refresh(), 30_000);
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void refresh(); }, 30_000);
     return () => {
       window.removeEventListener('focus', onFocus);
       window.removeEventListener(notificationChangedEvent, onFocus);

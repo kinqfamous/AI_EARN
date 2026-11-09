@@ -9,6 +9,7 @@ import { routes, type MembershipPlan, type PlanId, type PublicSubscriptionPromot
 import { WithdrawalPage } from '@/components/WithdrawalPage';
 import { ManagementPage } from '@/components/admin/ManagementPage';
 import { EarnMorePage } from '@/components/EarnMorePage';
+import { SocialTaskPage } from '@/components/SocialTaskPage';
 import { useDailyChat } from '@/hooks/useDailyChat';
 import type { EntitlementSummary } from '@/lib/subscriptions/entitlements';
 import { LeaderboardPage } from '@/components/LeaderboardPage';
@@ -20,7 +21,7 @@ import { TurnstileWidget, type TurnstileWidgetStatus } from '@/components/Turnst
 type Activity = { id: string; when: string; type: string; diamonds: number; status: string; date: string };
 const iconMap: Record<string, ReactNode> = { home: <Home/>, chat: <MessageCircle/>, download: <Download/>, upload: <Upload/>, gift: <Gift/>, users: <Users/>, crown: <Crown/>, settings: <Settings/>, trophy: <Trophy/> };
 const utcDay = (date = new Date()) => date.toISOString().slice(0, 10);
-const navTitle = (path: string) => ({ '/admin': 'Admin overview', '/moderator': 'Moderator operations', '/admin/users': 'User directory', '/moderator/users': 'User directory', '/admin/team': 'Team management', '/admin/withdrawals': 'Withdrawal administration', '/moderator/withdrawals': 'Withdrawal administration', '/admin/payments': 'Payment review', '/moderator/payments': 'Payment review', '/admin/notifications': 'User notifications', '/admin/email': 'Email management', '/admin/maintenance': 'Maintenance mode', '/admin/prediction': 'Prediction game', '/earn-more': 'Earn More', '/earn-more/predict-number': 'Predict Number', '/earn-more/my-predictions': 'My Predictions' } as Record<string, string>)[path] ?? routes.find((item) => path === item.href || (item.href !== '/dashboard' && path.startsWith(item.href)))?.label ?? 'Dashboard';
+const navTitle = (path: string) => ({ '/admin': 'Admin overview', '/moderator': 'Moderator operations', '/admin/users': 'User directory', '/moderator/users': 'User directory', '/admin/team': 'Team management', '/admin/withdrawals': 'Withdrawal administration', '/moderator/withdrawals': 'Withdrawal administration', '/admin/payments': 'Payment review', '/moderator/payments': 'Payment review', '/admin/notifications': 'User notifications', '/admin/email': 'Email management', '/admin/maintenance': 'Maintenance mode', '/admin/prediction': 'Prediction game', '/admin/social-tasks': 'Social Tasks', '/earn-more': 'Earn More', '/earn-more/predict-number': 'Predict Number', '/earn-more/my-predictions': 'My Predictions', '/earn-more/social/x_follow_promote': 'Follow & Promote AI EARN' } as Record<string, string>)[path] ?? routes.find((item) => path === item.href || (item.href !== '/dashboard' && path.startsWith(item.href)))?.label ?? 'Dashboard';
 async function loadAccountUsername(token: string, setName: (name: string) => void) { try { const response = await fetch('/api/leaderboard/me', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }); if (response.ok) { const data = await response.json() as { username?: string }; if (data.username) setName(data.username); } } catch { /* Keep the current display name; account data can be retried later. */ } }
 
 function Brand() { return <div className="brand"><div className="brandmark brand-logo"><Image src="/branding/ai-earn-logo.png" width={40} height={40} alt="AI EARN logo" onLoad={(e) => { const fallback = e.currentTarget.nextElementSibling as HTMLElement | null; if (fallback) fallback.style.display = 'none'; }} onError={(e) => { e.currentTarget.style.display = 'none'; }}/><Sparkles className="brand-fallback"/></div><span>AI EARN</span></div>; }
@@ -293,7 +294,10 @@ export function App() {
   useEffect(() => {
     if (auth || pathname.startsWith('/admin') || pathname.startsWith('/moderator')) return;
     let active = true;
+    let checking = false;
     const check = async () => {
+      if (!active || checking || document.visibilityState !== 'visible') return;
+      checking = true;
       try {
         const response = await fetch('/api/maintenance', { cache: 'no-store' });
         const data = await response.json() as { enabled?: boolean; message?: string };
@@ -303,10 +307,14 @@ export function App() {
           if (pathname !== '/maintenance') router.replace('/maintenance');
         } else if (pathname === '/maintenance') router.replace('/dashboard');
       } catch { /* The protected operation APIs independently fail closed on maintenance state. */ }
+      finally { checking = false; }
     };
     void check();
     const timer = window.setInterval(() => { void check(); }, 30_000);
-    return () => { active = false; window.clearInterval(timer); };
+    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') void check(); };
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', refreshWhenVisible); document.removeEventListener('visibilitychange', refreshWhenVisible); };
   }, [auth, pathname, router]);
 
   const goto = (href: string) => router.push(href);
@@ -394,7 +402,7 @@ export function App() {
     setManagementRole('super_admin'); setBootstrapAvailable(false);
   };
   const managementLinks = managementRole === 'super_admin'
-    ? [['Overview', '/admin'], ['Users', '/admin/users'], ['Team Management', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance'], ['Prediction game', '/admin/prediction']]
+    ? [['Overview', '/admin'], ['Users', '/admin/users'], ['Team Management', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance'], ['Prediction game', '/admin/prediction'], ['Social Tasks', '/admin/social-tasks']]
     : managementRole === 'moderator'
       ? [['Operations Overview', '/moderator'], ['Users', '/moderator/users'], ['Withdrawals', '/moderator/withdrawals'], ['Payments', '/moderator/payments']]
       : [];
@@ -403,7 +411,8 @@ export function App() {
       <div className={`content ${pathname === '/chat' ? 'content-chat' : ''}`}>
         {managementPath && <ManagementPage path={pathname} role={managementRole} bootstrapAvailable={bootstrapAvailable && pathname === '/admin'} onBootstrap={bootstrap}/>}
         {(pathname === '/dashboard' || pathname === '/') && <Dashboard username={username} entitlements={entitlements} diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} dailyChats={dailyChats} remainingChats={remainingChats} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={activity} chat={chat}/>}
-        {pathname.startsWith('/earn-more') && <EarnMorePage view={pathname === '/earn-more/my-predictions' ? 'history' : pathname === '/earn-more/predict-number' ? 'game' : 'landing'}/>}
+        {pathname.startsWith('/earn-more/social/') && <SocialTaskPage taskId={pathname.split('/')[3] ?? ''}/>}
+        {pathname.startsWith('/earn-more') && !pathname.startsWith('/earn-more/social/') && <EarnMorePage view={pathname === '/earn-more/my-predictions' ? 'history' : pathname === '/earn-more/predict-number' ? 'game' : 'landing'}/>}
         {pathname === '/chat' && <Chat chat={chat} diamonds={diamonds} dailyChats={dailyChats} input={chatInput} setInput={setChatInput} send={recordChat} entitlements={entitlements} remainingChats={remainingChats} limitReached={limitReached} history={mobileHistory} setHistory={setMobileHistory} notify={notify} goto={goto}/>}
         {pathname === '/deposit' && <Deposit plans={plans} plansAvailable={plansAvailable} plansLoading={plansLoading} plansError={plansError} retryPlans={loadPlans} selectedPlan={selectedPlan} setSelectedPlan={setSelectedPlan} status={depositStatus} setStatus={setDepositStatus} notify={notify} copy={copy} goto={goto}/>}
         {pathname === '/withdraw' && <WithdrawalPage/>}

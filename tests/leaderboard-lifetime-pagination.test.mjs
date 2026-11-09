@@ -25,6 +25,6 @@ test('leaderboard uses server hasMore and retains a continuous server rank acros
   assert.match(page, /const LEADERBOARD_PAGE_SIZE = 20/);
   assert.match(page, /setHasNextPage\(data\.hasMore === true\)/);
   assert.match(page, /disabled=\{loading \|\| !hasNextPage\}/);
-  assert.match(page, /setOffset\(Math\.max\(0, offset - LEADERBOARD_PAGE_SIZE\)\)/);
+  assert.match(page, /setOffset\(current => Math\.max\(0, current - LEADERBOARD_PAGE_SIZE\)\)/);
   assert.match(leaderboardSql, /'rank', rank/);
 });
