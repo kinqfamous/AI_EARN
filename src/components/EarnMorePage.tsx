@@ -7,6 +7,7 @@ import { predictionLifecycle } from '@/lib/earn-more/lifecycle';
 import { predictionOptions } from '@/lib/earn-more/options';
 import { announceEarnMoreNotificationChange, useEarnMoreNotifications } from '@/lib/earn-more/useNotifications';
 import { GoldCoin } from '@/components/diamond-flip/GoldCoin';
+import { DiamondLoader } from '@/components/DiamondLoader';
 import { GameAccessButton } from '@/components/GameAccessButton';
 import { PredictionNumberGrid } from '@/components/PredictionNumberGrid';
 import { socialApi, type SocialTask } from '@/components/SocialTaskPage';
@@ -71,6 +72,7 @@ export function EarnMorePage({ view }: { view: 'landing' | 'game' | 'history' })
   const [socialTasks, setSocialTasks] = useState<SocialTask[]>([]);
   const [socialLoading, setSocialLoading] = useState(true);
   const [socialError, setSocialError] = useState('');
+  const [activityLoadError, setActivityLoadError] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [historyPage, setHistoryPage] = useState(0);
   const [historyMore, setHistoryMore] = useState(false);
@@ -96,16 +98,53 @@ export function EarnMorePage({ view }: { view: 'landing' | 'game' | 'history' })
   const requestedResultId = useRef<string | null>(null);
   const deepLinkedResultOpened = useRef<string | null>(null);
   const loadInFlight = useRef<Promise<void> | null>(null);
+  const socialLoadInFlight = useRef<Promise<void> | null>(null);
+  const socialTasksLoaded = useRef(false);
+  const activitiesLoaded = useRef(false);
   const activityNotifications = useEarnMoreNotifications(view === 'landing');
   const clearSubmission = () => { submission.current = null; window.sessionStorage.removeItem('prediction-pending-entry'); };
 
-  useEffect(() => { if (view === 'landing') void socialApi('/api/social-tasks').then((result: { tasks: SocialTask[] }) => { setSocialTasks(result.tasks); setSocialError(''); }).catch(() => setSocialError('Social tasks are temporarily unavailable.')).finally(() => setSocialLoading(false)); }, [view]);
+  const loadSocialTasks = useCallback(async (force = false) => {
+    if (socialTasksLoaded.current && !force) return;
+    if (socialLoadInFlight.current) return socialLoadInFlight.current;
+    setSocialLoading(true);
+    setSocialError('');
+    const request = (async () => {
+      try {
+        const result = await socialApi('/api/social-tasks') as { tasks?: SocialTask[] };
+        if (!Array.isArray(result.tasks)) throw new Error('The task list response was invalid.');
+        setSocialTasks(result.tasks);
+        socialTasksLoaded.current = true;
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : 'Social tasks are temporarily unavailable.';
+        setSocialError(message);
+        throw cause;
+      }
+    })();
+    socialLoadInFlight.current = request;
+    try { await request; }
+    finally {
+      if (socialLoadInFlight.current === request) socialLoadInFlight.current = null;
+      setSocialLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { if (view === 'landing') void loadSocialTasks().catch(() => {}); }, [loadSocialTasks, view]);
   const load = useCallback(async () => {
     if (loadInFlight.current) return loadInFlight.current;
     const request = (async () => {
-      const result = await api('/api/earn-more') as Data;
-      setData(result);
-      setServerOffset(Date.parse(result.serverTime) - Date.now());
+      try {
+        const result = await api('/api/earn-more') as Data;
+        if (!result || !Array.isArray(result.activities)) throw new Error('The activity list response was invalid.');
+        setData(result);
+        if (!activitiesLoaded.current) setError('');
+        activitiesLoaded.current = true;
+        setActivityLoadError('');
+        setServerOffset(Date.parse(result.serverTime) - Date.now());
+      } catch (cause) {
+        if (!activitiesLoaded.current) setActivityLoadError(cause instanceof Error ? cause.message : 'Activities are temporarily unavailable.');
+        throw cause;
+      }
     })();
     loadInFlight.current = request;
     try { await request; }
@@ -237,7 +276,7 @@ export function EarnMorePage({ view }: { view: 'landing' | 'game' | 'history' })
     };
     return <div className="earn-page earn-hub">
     <header className="pagehead"><h2>Earn More</h2><p>Explore available games and tasks.</p></header>
-    {error && <div className="notice" role="alert"><p>{error}</p><button className="btn" onClick={() => void load().then(() => setError('')).catch((cause) => setError(cause.message))}>Retry Predict Number</button></div>}
+    {error && <div className="notice" role="alert"><p>{error}</p><button className="btn" onClick={() => void load().then(() => setError('')).catch((cause) => setError(cause.message))}>Retry activities</button></div>}
     {data?.diamondFlipUnavailable && <p className="notice" role="status">Diamond Flip status is temporarily unavailable. Please refresh activities.</p>}
     {socialError && <p className="notice" role="alert">{socialError}</p>}
     {games.length > 0 && <section className="earn-hub-section" aria-labelledby="earn-games-heading"><h3 id="earn-games-heading">Games</h3><div className="earn-activity-grid">{games.map(renderActivity)}</div></section>}
@@ -246,12 +285,20 @@ export function EarnMorePage({ view }: { view: 'landing' | 'game' | 'history' })
       <div className="earn-activity-copy"><h4>{task.title}</h4><p>{task.description}</p><p className="help">+{task.reward_diamonds} Diamonds · {task.submission ? task.submission.status === 'pending' ? 'Under Review' : task.submission.status === 'approved' ? 'Completed' : 'Rejected' : task.is_open ? 'Open' : 'Task Currently Closed'}</p></div>
       <Link className={`btn btn-primary${task.submission?.status === 'approved' ? ' social-task-completed' : ''}`} href={`/earn-more/social/${task.id}`} aria-label={`Open ${task.title} task details`}>{task.submission?.status === 'approved' ? 'Task Completed' : task.submission?.status === 'pending' ? 'Pending Review' : 'View Task'}</Link>
     </article>)}</div></section>}
-    {!games.length && !registeredTasks.length && !tasks.length && <p className="earn-hub-empty" role="status">{socialLoading || (!data && !error) ? 'Loading activities…' : 'No activities are available right now.'}</p>}
+    {!games.length && !registeredTasks.length && !tasks.length && <p className="earn-hub-empty" role="status">No activities are available right now.</p>}
   </div>;
   };
 
-  if (!data && view === 'landing') return renderLanding([]);
-  if (!data) return <section className="card"><h2>{view === 'landing' ? 'Earn More' : view === 'history' ? 'My Predictions' : 'Predict Number'}</h2><p role="status">{error || 'Loading…'}</p><button className="btn" onClick={() => void load().catch((cause) => setError(cause.message))}>Retry</button></section>;
+  if (view === 'landing') {
+    const initialLoadError = activityLoadError || socialError;
+    if (initialLoadError) return <div className="earn-page earn-hub">
+      <header className="pagehead"><h2>Earn More</h2><p>Explore available games and tasks.</p></header>
+      <div className="notice" role="alert"><p>Activities could not be loaded. {initialLoadError}</p><button className="btn" type="button" disabled={socialLoading} onClick={() => { void Promise.all([...(activityLoadError ? [load()] : []), ...(socialError ? [loadSocialTasks(true)] : [])]).catch(() => {}); }}>Retry activities</button></div>
+    </div>;
+    if (!data || socialLoading) return <DiamondLoader mode="content" message="Loading activities" accessibleLabel="Loading activities"/>;
+    return renderLanding(data.activities);
+  }
+  if (!data) return <section className="card"><h2>{view === 'history' ? 'My Predictions' : 'Predict Number'}</h2><p role="status">{error || 'Loading…'}</p><button className="btn" onClick={() => void load().catch((cause) => setError(cause.message))}>Retry</button></section>;
   const r = data.enabled ? data.round : null;
   const now = clock + serverOffset;
   const lifecycle = r ? predictionLifecycle(r, now) : null;
@@ -272,8 +319,6 @@ export function EarnMorePage({ view }: { view: 'landing' | 'game' | 'history' })
   const gameClock = !r ? 'No active prediction round' : lifecycle?.countdownTarget ? remaining(lifecycle.countdownTarget, now) : lifecycle?.statusLabel === 'Result pending' || r.status === 'settling' ? 'Finalizing result' : r.status === 'scheduled' ? 'Waiting for round activation' : r.status === 'settlement_failed' ? 'Result under review' : 'Finalizing result';
   const gameClockLabel = !r ? 'Game status' : lifecycle?.countdownTarget ? r.status === 'scheduled' ? 'Game opens in' : 'Result in' : 'Result status';
   const latestWinningNumber = data.recentRound?.winning_number;
-
-  if (view === 'landing') return renderLanding(data.activities);
 
   if (view === 'game' && data.enabled && data.terms && !data.termsAccepted) {
     return <div className="earn-page predict-terms-page">

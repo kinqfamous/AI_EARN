@@ -259,3 +259,23 @@ html:has(.dark-mode),body:has(.dark-mode){background:#090909;color:#f4f4f4}
 .dark-mode .notification-meta.is-unread{color:#f3d15c}
 .dark-mode .notification-item:hover{border-color:#c99b00}
 @media(max-width:680px){.notification-panel{max-height:min(430px,calc(100dvh - 190px - env(safe-area-inset-bottom)))}}
+
+/* Reusable AI EARN loading presentation. Animations are CSS-only and stop on unmount. */
+.diamond-loader{--loader-muted:#777;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-width:0;text-align:center;color:var(--text-primary,#181818)}
+.diamond-loader-fullscreen{position:fixed;inset:0;z-index:9999;min-height:100vh;min-height:100svh;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));background:var(--page-bg,#fff)}
+.diamond-loader-content{width:100%;min-height:210px;padding:26px 16px;background:var(--page-bg,#fff);border-radius:16px}
+.diamond-loader-gem{display:block;width:88px;height:88px;overflow:visible;filter:drop-shadow(0 0 9px rgb(255 196 0 / 30%));animation:diamond-loader-pulse 1.5s ease-in-out infinite}
+.diamond-loader-small .diamond-loader-gem{width:64px;height:64px}
+.diamond-loader-large .diamond-loader-gem{width:96px;height:96px}
+.diamond-loader-brand{font:800 18px/1.2 Manrope,Arial,sans-serif;letter-spacing:.04em;color:var(--text-primary,#181818)}
+.diamond-loader-message{font:500 14px/1.4 'DM Sans',Arial,sans-serif;color:var(--loader-muted)}
+.diamond-loader-dots::after{display:inline-block;width:1.3em;text-align:left;content:".";animation:diamond-loader-dots 1.2s steps(1,end) infinite}
+.diamond-loader-progress{position:relative;display:block;width:116px;height:3px;margin-top:3px;overflow:hidden;border-radius:999px;background:rgba(255,196,0,.18)}
+.diamond-loader-progress>span{position:absolute;inset:0 auto 0 0;width:42%;border-radius:inherit;background:var(--yellow);animation:diamond-loader-progress 1.15s ease-in-out infinite}
+.dark-mode .diamond-loader{--loader-muted:var(--text-muted,#aaa)}
+.dark-mode .diamond-loader-gem{filter:drop-shadow(0 0 10px rgb(255 196 0 / 38%))}
+@keyframes diamond-loader-pulse{0%,100%{transform:scale(.92);opacity:.84;filter:drop-shadow(0 0 6px rgb(255 196 0 / 22%))}50%{transform:scale(1.06);opacity:1;filter:drop-shadow(0 0 13px rgb(255 196 0 / 42%))}}
+@keyframes diamond-loader-dots{0%{content:"."}33%{content:".."}66%,100%{content:"..."}}
+@keyframes diamond-loader-progress{0%{transform:translateX(-110%)}100%{transform:translateX(250%)}}
+@media(prefers-reduced-motion:reduce){.diamond-loader-gem,.diamond-loader-dots::after,.diamond-loader-progress>span{animation:none!important}.diamond-loader-gem{transform:none;opacity:1}.diamond-loader-dots::after{content:"..."}.diamond-loader-progress>span{transform:none;width:42%}}
+@media(max-width:480px){.diamond-loader-fullscreen{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}.diamond-loader-fullscreen .diamond-loader-gem{width:78px;height:78px}}

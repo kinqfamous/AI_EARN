@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { DiamondLoader } from '@/components/DiamondLoader';
 import { ArrowRight, LockKeyhole, X } from 'lucide-react';
 import { formatUsdcBaseUnits, parseDiamondAmount } from '@/lib/redemption/pricing';
 import { getAccessToken } from '@/lib/supabase/auth';
@@ -107,7 +108,7 @@ export function WithdrawalPage() {
 
   if (!authResolved || withdrawalLoading) return <>
     <div className="pagehead"><h2>Withdraw diamonds</h2><p>Redeem eligible, settled diamonds for native USDC on Solana.</p></div>
-    <div className="notice" role="status">Loading your withdrawal account…</div>
+    <DiamondLoader mode="content" size="small" message="Loading wallet"/>
   </>;
 
   const review = () => {

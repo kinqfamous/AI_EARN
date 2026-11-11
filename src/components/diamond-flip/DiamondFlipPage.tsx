@@ -7,6 +7,7 @@ import { countdownSeconds, quoteWager, feePercent, type CoinFace } from '@/lib/d
 import { verifyAcceptedFlip, type AcceptedFlipReceipt } from '@/lib/diamond-flip/verify';
 import type { ClaimQuote, Flip, FlipSnapshot } from '@/lib/diamond-flip/types';
 import { AccessibleDialog } from '@/components/AccessibleDialog';
+import { DiamondLoader } from '@/components/DiamondLoader';
 import { WithdrawalTiming } from './WithdrawalTiming';
 import { getAuthSession } from '@/lib/supabase/auth';
 import { announceEarnMoreNotificationChange } from '@/lib/earn-more/useNotifications';
@@ -162,7 +163,9 @@ export function DiamondFlipPage({ view = 'game' }: { view?: 'game'|'liquidity' }
  const validWager=Boolean(quote&&data&&quote.wager>=BigInt(data.minWager)&&quote.wager<=BigInt(data.maxWager)&&quote.wager%BigInt(data.wagerIncrement)===0n);
  const launchSeconds=data?.launchAt?Math.max(0,Math.ceil((Date.parse(data.launchAt)-now)/1000)):null;
  useEffect(()=>{if(data?.state!=='coming_soon'||!data.launchAt||Date.parse(data.launchAt)>now)return;void load().catch(()=>{});},[launchSeconds===0]); // eslint-disable-line react-hooks/exhaustive-deps
- if(!data)return <section className="card"><h2>Diamond Flip</h2><p role="status">{error||'Loading your game and liquidity…'}</p><button className="btn" onClick={()=>void load().catch(e=>setError(e.message))}>Refresh</button></section>;
+ if(!data)return error
+  ? <section className="card"><h2>Diamond Flip</h2><p role="alert">{error}</p><button className="btn" onClick={()=>void load().catch(e=>setError(e.message))}>Refresh</button></section>
+  : <DiamondLoader mode="content" message="Loading game and liquidity" accessibleLabel="Loading Diamond Flip game and liquidity"/>;
  const verify=async(f:Flip)=>{
   if(!f.outcome||!f.seed_reveal)return;
   let original:AcceptedFlipReceipt|null=null;
