@@ -1,6 +1,6 @@
 import { adminDb, adminDbConfig, adminRpc } from '@/lib/admin/auth';
 import { mapMembershipPlanRows, type MembershipPlanRow } from '@/lib/plans/catalog';
-import { selectRewardPolicies } from '@/lib/plans/reward-policy';
+import { selectRewardPolicies, type RewardPolicyVersion } from '@/lib/plans/reward-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,17 +18,11 @@ export async function GET() {
     const mapped = mapMembershipPlanRows(rows);
     const economics = await adminDb<Array<{ diamonds_per_usdc: number }>>('withdrawal_settings?select=diamonds_per_usdc&id=eq.1&limit=1').catch(() => []);
     const diamondsPerUsdc = Number.isSafeInteger(economics[0]?.diamonds_per_usdc) && economics[0].diamonds_per_usdc > 0 ? economics[0].diamonds_per_usdc : null;
-    const policies = await adminDb<Array<{ id: number; plan_id: string; daily_chat_slots: number; daily_diamond_budget: number; thirty_day_diamond_cap: number; effective_at: string }>>(
-      'membership_reward_policy_versions?select=id,plan_id,daily_chat_slots,daily_diamond_budget,thirty_day_diamond_cap,effective_at&order=effective_at.asc,id.asc',
-    ).catch(() => []);
-    const activationRows = await adminDb<Array<{ effective_at: string }>>(
-      'subscription_reward_policy_activation?select=effective_at&singleton=eq.true&limit=1',
-    ).catch(() => []);
-    const sentinel = await adminRpc<string>('subscription_reward_activation_sentinel', {}).catch(() => null);
-    const activationAt = activationRows[0]?.effective_at;
-    const activationConfigured = Boolean(activationAt) && Boolean(sentinel) && Date.parse(activationAt!) !== Date.parse(sentinel!);
-    const now = Date.now();
-    const { current: activePolicies, upcomingAt } = selectRewardPolicies(activationConfigured ? policies : [], now, sentinel);
+    const policyState = await adminRpc<{ serverTime: string; activationAt: string; sentinel: string; policies: RewardPolicyVersion[] }>('reward_policy_public_state', {});
+    const now = Date.parse(policyState.serverTime);
+    if (!Number.isFinite(now)) throw new Error('Invalid reward policy clock');
+    const activationConfigured = Date.parse(policyState.activationAt) !== Date.parse(policyState.sentinel);
+    const { current: activePolicies, upcomingAt } = selectRewardPolicies(activationConfigured ? policyState.policies : [], now, policyState.sentinel);
     const freePolicy = activePolicies.get('free');
     const freePlan = mapped.find((plan) => plan.id === 'free')!;
     const freeChats = freePolicy?.daily_chat_slots ?? freePlan.maxChatsPerUtcDay;
@@ -64,7 +58,7 @@ export async function GET() {
       endAt: promotion.end_at, bannerText: promotion.banner_text,
     })));
     return Response.json({ plans, promotions: publicOffers, diamondsPerUsdc,
-      rewardPolicy: { active: activePolicies.size > 0, effectiveAt: upcomingAt } }, { headers });
+      rewardPolicy: { active: activePolicies.size > 0, effectiveAt: upcomingAt, serverTime: policyState.serverTime } }, { headers });
   } catch (error) {
     console.error('[api/plans] Failed to load or validate the plan catalog.', error);
     return Response.json({ code: 'PLAN_CATALOG_REQUEST_FAILED' }, { status: 503, headers });

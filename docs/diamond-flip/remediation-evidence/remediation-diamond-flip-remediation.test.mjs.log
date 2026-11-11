@@ -1,0 +1,90 @@
+(node:3) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/diamond-flip/dates.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+TAP version 13
+# Subtest: DF-01 original receipt binds commitment, identity, request, protocol and exact payout
+ok 1 - DF-01 original receipt binds commitment, identity, request, protocol and exact payout
+  ---
+  duration_ms: 14.181239
+  type: 'test'
+  ...
+# Subtest: DF-02 trader floor pricing and approved 10-diamond increments remain unchanged
+ok 2 - DF-02 trader floor pricing and approved 10-diamond increments remain unchanged
+  ---
+  duration_ms: 0.21879
+  type: 'test'
+  ...
+# Subtest: DF-03 intended-field patches do not include saved state or unrelated fees
+ok 3 - DF-03 intended-field patches do not include saved state or unrelated fees
+  ---
+  duration_ms: 0.6553
+  type: 'test'
+  ...
+# Subtest: DF-04 PostgreSQL timezone offsets, microseconds and exact eligibility boundary
+ok 4 - DF-04 PostgreSQL timezone offsets, microseconds and exact eligibility boundary
+  ---
+  duration_ms: 0.705869
+  type: 'test'
+  ...
+# Subtest: DF-04 actual pending-withdrawal markup survives invalid and PostgreSQL dates
+ok 5 - DF-04 actual pending-withdrawal markup survives invalid and PostgreSQL dates
+  ---
+  duration_ms: 15.884133
+  type: 'test'
+  ...
+# Subtest: DF-10 shared coin renders an inverted diamond group, upright text and correct landing
+ok 6 - DF-10 shared coin renders an inverted diamond group, upright text and correct landing
+  ---
+  duration_ms: 1.222171
+  type: 'test'
+  ...
+# Subtest: DF-11 financial dialog renders named modal and busy semantics
+ok 7 - DF-11 financial dialog renders named modal and busy semantics
+  ---
+  duration_ms: 0.516155
+  type: 'test'
+  ...
+# Subtest: DF-11 actual focus handlers contain Tab, block busy Escape, restore initiating focus
+ok 8 - DF-11 actual focus handlers contain Tab, block busy Escape, restore initiating focus
+  ---
+  duration_ms: 0.385044
+  type: 'test'
+  ...
+# Subtest: DF-09 deadline abort and caller cancellation are bounded and do not start a second request
+ok 9 - DF-09 deadline abort and caller cancellation are bounded and do not start a second request
+  ---
+  duration_ms: 16.144412
+  type: 'test'
+  ...
+[supabase-auth-diagnostic] {
+  event: 'user_token_validation_failed',
+  correlationId: 'synthetic-correlation',
+  operation: 'deadline-test',
+  configuredProjectRef: null,
+  tokenAlgorithm: null,
+  tokenKeyId: null,
+  tokenRole: null,
+  tokenProjectRef: null,
+  tokenIssuerHost: null,
+  sessionFingerprint: null,
+  tokenExpired: null,
+  status: null,
+  authCode: 'AUTH_NETWORK_ERROR',
+  apiKeyKind: 'anon'
+}
+# Subtest: DF-09 actual Auth and RPC adapters apply their operation deadlines
+ok 10 - DF-09 actual Auth and RPC adapters apply their operation deadlines
+  ---
+  duration_ms: 56.430547
+  type: 'test'
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 10
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 224.328175

@@ -31,6 +31,12 @@ export type EntitlementSummary = {
   policyEffectiveAt?: string;
   freeDailyChatLimit?: number;
   freeDailyDiamondBudget?: number;
+  remainingRewardSlots?: number;
+  freeRollingCapReached?: boolean;
+  freeNextEligibleAt?: string | null;
+  rewardReservationExpiresAt?: string | null;
+  rewardPolicyNextAt?: string | null;
+  serverTime?: string;
 };
 
 const timestamp = (value: string): number => {

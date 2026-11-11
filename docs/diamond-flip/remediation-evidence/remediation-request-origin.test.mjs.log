@@ -1,0 +1,62 @@
+(node:3) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/security/request-origin.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+TAP version 13
+# Subtest: accepts exact production and staging origins against the real request Host
+ok 1 - accepts exact production and staging origins against the real request Host
+  ---
+  duration_ms: 17.787864
+  type: 'test'
+  ...
+# Subtest: accepts an exact deployment-prime origin and the configured first-party alias
+ok 2 - accepts an exact deployment-prime origin and the configured first-party alias
+  ---
+  duration_ms: 0.441984
+  type: 'test'
+  ...
+# Subtest: allows the two exact first-party hosts while requiring the actual Host to match
+ok 3 - allows the two exact first-party hosts while requiring the actual Host to match
+  ---
+  duration_ms: 1.778107
+  type: 'test'
+  ...
+# Subtest: default middleware configuration reads an alias origin from its explicit deployment environment keys
+ok 4 - default middleware configuration reads an alias origin from its explicit deployment environment keys
+  ---
+  duration_ms: 0.384398
+  type: 'test'
+  ...
+# Subtest: rejects unauthorized origins, wrong ports, opaque, malformed, and insecure production origins
+ok 5 - rejects unauthorized origins, wrong ports, opaque, malformed, and insecure production origins
+  ---
+  duration_ms: 0.312345
+  type: 'test'
+  ...
+# Subtest: rejects a Host mismatch and does not trust forwarded-host spoofing
+ok 6 - rejects a Host mismatch and does not trust forwarded-host spoofing
+  ---
+  duration_ms: 0.16918
+  type: 'test'
+  ...
+# Subtest: missing Origin remains permitted for bearer clients, but cross-site fetch metadata is rejected
+ok 7 - missing Origin remains permitted for bearer clients, but cross-site fetch metadata is rejected
+  ---
+  duration_ms: 0.279189
+  type: 'test'
+  ...
+# Subtest: local development allows same-origin HTTP only on loopback
+ok 8 - local development allows same-origin HTTP only on loopback
+  ---
+  duration_ms: 0.23033
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 31.421367

@@ -22,10 +22,8 @@ export function nextRewardSlot(buckets: readonly RewardBucket[]): RewardSlot | n
     }
     if (bucket.dailyChatSlots === 0 || used >= bucket.dailyChatSlots) continue;
     const ordinal = used + 1;
-    const base = Math.floor(bucket.dailyDiamondBudget / bucket.dailyChatSlots);
-    const remainder = bucket.dailyDiamondBudget % bucket.dailyChatSlots;
-    const diamonds = Math.min(base + (ordinal <= remainder ? 1 : 0), bucket.monthlyRemaining,
-      Math.max(0, bucket.dailyDiamondBudget - earned));
+    const dailyRemaining = Math.max(0, bucket.dailyDiamondBudget - earned);
+    const diamonds = Math.min(Math.ceil(dailyRemaining / (bucket.dailyChatSlots - used)), bucket.monthlyRemaining, dailyRemaining);
     if (diamonds <= 0) continue;
     const score = (used + 0.5) / bucket.dailyChatSlots;
     if (!selected || score < selected.score || (score === selected.score && bucket.key < selected.bucket.key)) {

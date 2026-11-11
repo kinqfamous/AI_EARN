@@ -10,9 +10,9 @@ export async function GET(request: Request) {
   try {
     const preferences = await adminDb<Array<{ product_notifications: boolean }>>(
       `account_settings?select=product_notifications&user_id=eq.${userId}&limit=1`);
-    const notificationFilter = preferences[0]?.product_notifications === false ? '&notification_type=eq.payment' : '';
+    const notificationFilter = preferences[0]?.product_notifications === false ? '&notification_type=in.(payment,prediction_winner)' : '';
     const notifications = await adminDb<Array<Record<string, unknown>>>(
-      `user_notifications?select=id,title,message,created_at,read_at,notification_type&recipient_user_id=eq.${userId}${notificationFilter}&order=created_at.desc&limit=50`);
+      `user_notifications?select=id,title,message,created_at,read_at,notification_type,action_url&recipient_user_id=eq.${userId}${notificationFilter}&order=created_at.desc&limit=50`);
     const broadcasts = await adminDb<Array<{ broadcast_id: string; read_at: string | null; broadcast_notifications: { id: string; title: string; message: string; created_at: string } | null }>>(
       `broadcast_notification_recipients?select=broadcast_id,read_at,broadcast_notifications!inner(id,title,message,created_at)&user_id=eq.${userId}&order=broadcast_notifications(created_at).desc&limit=50`);
     const combined: Array<{ created_at: string; [key: string]: unknown }> = [

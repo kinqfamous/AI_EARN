@@ -1,0 +1,50 @@
+(node:3) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/diamond-flip/rules.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+TAP version 13
+# Subtest: 10% fees and 1.8x winning payout remain exact with large integer wagers
+ok 1 - 10% fees and 1.8x winning payout remain exact with large integer wagers
+  ---
+  duration_ms: 1.031528
+  type: 'test'
+  ...
+# Subtest: approved wager examples reconcile wins and losses exactly
+ok 2 - approved wager examples reconcile wins and losses exactly
+  ---
+  duration_ms: 0.174621
+  type: 'test'
+  ...
+# Subtest: configurable fees round down consistently and conserve both outcomes
+ok 3 - configurable fees round down consistently and conserve both outcomes
+  ---
+  duration_ms: 0.728108
+  type: 'test'
+  ...
+# Subtest: cooldown uses elapsed 24 UTC hours across date, year, and DST boundaries
+ok 4 - cooldown uses elapsed 24 UTC hours across date, year, and DST boundaries
+  ---
+  duration_ms: 0.622344
+  type: 'test'
+  ...
+# Subtest: shared launch schedule is server-timed, readiness-gated and respects emergency pause
+ok 5 - shared launch schedule is server-timed, readiness-gated and respects emergency pause
+  ---
+  duration_ms: 0.258698
+  type: 'test'
+  ...
+# Subtest: independent HMAC evidence verifies both outcomes and detects tampering
+ok 6 - independent HMAC evidence verifies both outcomes and detects tampering
+  ---
+  duration_ms: 22.723484
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 31.119766

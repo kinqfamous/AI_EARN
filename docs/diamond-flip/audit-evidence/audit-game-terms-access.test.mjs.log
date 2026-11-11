@@ -1,0 +1,56 @@
+(node:58) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/earn-more/game-terms.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+TAP version 13
+# Subtest: entry checks each game independently and does not submit participation requests
+ok 1 - entry checks each game independently and does not submit participation requests
+  ---
+  duration_ms: 1.070017
+  type: 'test'
+  ...
+# Subtest: predict_number acceptance posts only explicit terms consent and rechecks current server state
+ok 2 - predict_number acceptance posts only explicit terms consent and rechecks current server state
+  ---
+  duration_ms: 0.302332
+  type: 'test'
+  ...
+# Subtest: diamond_flip acceptance posts only explicit terms consent and rechecks current server state
+ok 3 - diamond_flip acceptance posts only explicit terms consent and rechecks current server state
+  ---
+  duration_ms: 0.117319
+  type: 'test'
+  ...
+# Subtest: a newly published version remains unaccepted even after saving the previous version
+ok 4 - a newly published version remains unaccepted even after saving the previous version
+  ---
+  duration_ms: 0.130539
+  type: 'test'
+  ...
+# Subtest: missing terms and authentication or save failures never report acceptance
+ok 5 - missing terms and authentication or save failures never report acceptance
+  ---
+  duration_ms: 0.614999
+  type: 'test'
+  ...
+# Subtest: card modal requires an unchecked checkbox, navigates only on server acceptance and cancels without an API call
+ok 6 - card modal requires an unchecked checkbox, navigates only on server acceptance and cancels without an API call
+  ---
+  duration_ms: 0.810247
+  type: 'test'
+  ...
+# Subtest: decorative rotation has no financial actions and retains the existing card slot
+ok 7 - decorative rotation has no financial actions and retains the existing card slot
+  ---
+  duration_ms: 0.647125
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 11.558702

@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: shared coin renders original Heads diamond and inverted Tails diamond with upright labels
+ok 1 - shared coin renders original Heads diamond and inverted Tails diamond with upright labels
+  ---
+  duration_ms: 0.91767
+  type: 'test'
+  ...
+# Subtest: preview alternates the shared faces and settled coin uses the server-confirmed outcome
+ok 2 - preview alternates the shared faces and settled coin uses the server-confirmed outcome
+  ---
+  duration_ms: 0.227998
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 7.772626

@@ -1,0 +1,86 @@
+[diamond-flip-origin] {
+  diagnosticId: 'd5fc7261-f1e6-4000-bddc-65003d4454f8',
+  hasOrigin: true,
+  hasHost: false
+}
+[diamond-flip-origin] {
+  diagnosticId: '4f59606d-1854-4ca3-9121-91688c70aa45',
+  hasOrigin: true,
+  hasHost: false
+}
+TAP version 13
+# Subtest: financial API derives identity, rejects malformed inputs and preserves accepted settlement failures
+ok 1 - financial API derives identity, rejects malformed inputs and preserves accepted settlement failures
+  ---
+  duration_ms: 23.524316
+  type: 'test'
+  ...
+# Subtest: exact wager recovery is authenticated, owner-filtered, and idempotently completes accepted flips
+ok 2 - exact wager recovery is authenticated, owner-filtered, and idempotently completes accepted flips
+  ---
+  duration_ms: 2.913084
+  type: 'test'
+  ...
+# Subtest: direct participation cannot override a backend terms rejection with frontend acceptance flags
+ok 3 - direct participation cannot override a backend terms rejection with frontend acceptance flags
+  ---
+  duration_ms: 1.984971
+  type: 'test'
+  ...
+# Subtest: claims require a server quote and ignore forged gross, fee, net and owner fields
+ok 4 - claims require a server quote and ignore forged gross, fee, net and owner fields
+  ---
+  duration_ms: 1.140379
+  type: 'test'
+  ...
+# Subtest: terms acceptance rejects untrusted origins, requires auth, and is safe to retry for the same user/version
+ok 5 - terms acceptance rejects untrusted origins, requires auth, and is safe to retry for the same user/version
+  ---
+  duration_ms: 1.711477
+  type: 'test'
+  ...
+# Subtest: terms acceptance reports stale versions and database errors without claiming success
+ok 6 - terms acceptance reports stale versions and database errors without claiming success
+  ---
+  duration_ms: 1.490625
+  type: 'test'
+  ...
+# Subtest: preference saves forward explicit OFF and ON for the authenticated user without defaulting away OFF
+ok 7 - preference saves forward explicit OFF and ON for the authenticated user without defaulting away OFF
+  ---
+  duration_ms: 0.934167
+  type: 'test'
+  ...
+# Subtest: admin launch changes enforce staff role and MFA before calling the database
+ok 8 - admin launch changes enforce staff role and MFA before calling the database
+  ---
+  duration_ms: 1.037257
+  type: 'test'
+  ...
+# Subtest: testing aliases and production use the same database availability state
+ok 9 - testing aliases and production use the same database availability state
+  ---
+  duration_ms: 0.743993
+  type: 'test'
+  ...
+# Subtest: admin schema errors produce useful sanitized messages and safe diagnostics
+ok 10 - admin schema errors produce useful sanitized messages and safe diagnostics
+  ---
+  duration_ms: 1.247129
+  type: 'test'
+  ...
+# Subtest: scheduler processes obligations when disabled and fails visibly without exposing secrets
+ok 11 - scheduler processes obligations when disabled and fails visibly without exposing secrets
+  ---
+  duration_ms: 1.820172
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 52.850066

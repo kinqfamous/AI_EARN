@@ -7,6 +7,7 @@ export type EarnMoreOpportunity = { itemId: string; contentVersion: string };
  */
 export const earnMoreNotificationStrategies: Record<string, EarnMoreNotificationStrategy> = {
   predict_number: 'activity',
+  diamond_flip: 'activity',
   sponsored_tasks: 'item',
 };
 

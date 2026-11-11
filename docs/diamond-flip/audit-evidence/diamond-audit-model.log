@@ -1,0 +1,8 @@
+{"scenario": "100 trader wins", "flips": 100, "equity": 499610, "providerEquityFloor": 499610, "claimable": 0, "withdrawalReserves": 0, "acceptedReserves": 0, "exposure": 0, "wallets": 21500170, "burned": 220, "conservation": true}
+{"scenario": "100 trader losses", "flips": 100, "equity": 500220, "providerEquityFloor": 500220, "claimable": 29, "withdrawalReserves": 0, "acceptedReserves": 0, "exposure": 0, "wallets": 21499503, "burned": 248, "conservation": true}
+{"scenario": "10000 deterministic random outcomes", "flips": 10000, "equity": 490083, "providerEquityFloor": 490083, "claimable": 10, "withdrawalReserves": 0, "acceptedReserves": 0, "exposure": 0, "wallets": 21486220, "burned": 23687, "conservation": true}
+{"scenario": "multiple providers mixed modes", "flips": 200, "equity": 874642, "providerEquityFloor": 874640, "claimable": 6, "withdrawalReserves": 0, "acceptedReserves": 0, "exposure": 0, "wallets": 54124897, "burned": 455, "conservation": true}
+{"scenario": "small pool risk rejection", "flips": 1, "equity": 5, "providerEquityFloor": 5, "claimable": 0, "withdrawalReserves": 0, "acceptedReserves": 0, "exposure": 0, "wallets": 20000035, "burned": 0, "conservation": true}
+{"scenario": "large pool", "flips": 100, "equity": 749999999852, "providerEquityFloor": 749999999851, "claimable": 17, "withdrawalReserves": 0, "acceptedReserves": 0, "exposure": 0, "wallets": 2250029999896, "burned": 235, "conservation": true}
+{"scenario": "late entry after gains/losses", "cases": 3, "passed": true}
+{"scenario": "A10 B5 proportional gain9", "A": 6, "B": 3, "passed": true}

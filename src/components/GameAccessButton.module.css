@@ -1,0 +1,11 @@
+.dialog { width:min(100%,640px); max-height:calc(100dvh - 40px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow:auto; box-sizing:border-box; display:flex; flex-direction:column; text-align:left; }
+.termsDialog { height:min(88dvh,760px); }
+.errorDialog { height:auto; }
+.dialog h3,.dialog > p,.checkbox,.actions,.error { flex:none; }
+.body { flex:1 1 auto; min-height:0; max-height:none; overflow:auto; overscroll-behavior:contain; white-space:pre-line; overflow-wrap:anywhere; font-size:14px; line-height:1.65; }
+.checkbox { display:flex; align-items:flex-start; gap:10px; margin:18px 0; font-size:14px; line-height:1.5; }
+.checkbox input { width:18px; height:18px; flex:none; margin:2px 0 0; }
+.actions { display:flex; flex-wrap:wrap; gap:10px; }
+.actions > button { flex:1; min-width:0; }
+.error { margin:8px 0 0; padding:10px 12px; border-radius:10px; background:#fff3f0; color:#9b2c1f !important; overflow-wrap:anywhere; }
+@media(max-width:520px) { .dialog { padding:20px; } .actions { flex-direction:column; } }

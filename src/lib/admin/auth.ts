@@ -1,3 +1,4 @@
+import { deadlineSignal, REQUEST_DEADLINES } from '@/lib/security/request-deadline';
 import 'server-only';
 import { isMfaSatisfied, primaryAdminEmailMatches } from './permissions';
 import { requestCorrelationId, routeOperation, verifySupabaseAccessToken } from '@/lib/supabase/server-auth';
@@ -21,6 +22,7 @@ export async function adminDb<T>(path: string, init: RequestInit = {}): Promise<
     ...init,
     headers: { apikey: config.key, Authorization: `Bearer ${config.key}`, 'Content-Type': 'application/json', ...init.headers },
     cache: 'no-store',
+    signal: deadlineSignal(init.method && init.method !== 'GET' ? REQUEST_DEADLINES.mutation : REQUEST_DEADLINES.read, init.signal),
   });
   if (!response.ok) {
     const details = await response.json().catch(() => ({})) as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown };
@@ -42,7 +44,17 @@ export async function adminDb<T>(path: string, init: RequestInit = {}): Promise<
 }
 
 export async function adminRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
-  return adminDb<T>(`rpc/${name}`, { method: 'POST', body: JSON.stringify(args) });
+  const readOnly = name === 'diamond_flip_snapshot' || name === 'diamond_flip_diagnostics' || name === 'diamond_flip_reconciliation'
+    || name === 'diamond_flip_admin' && args.p_values == null;
+  return adminDb<T>(`rpc/${name}`, { method: 'POST', body: JSON.stringify(args),
+    signal: deadlineSignal(readOnly ? REQUEST_DEADLINES.read : REQUEST_DEADLINES.mutation) });
+}
+
+/** Preserve the verified user's JWT so database MFA/actor gates see that session. */
+export async function adminSessionRpc<T>(context: ManagementContext, name: string, args: Record<string, unknown>): Promise<T> {
+  return adminDb<T>(`rpc/${name}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${context.bearer}` }, body: JSON.stringify(args),
+  });
 }
 
 function tokenAal(token: string): string | null {

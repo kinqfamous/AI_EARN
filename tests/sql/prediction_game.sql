@@ -5,17 +5,18 @@ begin;
 set local search_path=public,extensions,pg_catalog;
 DO $$
 declare
- u1 uuid:=gen_random_uuid(); u2 uuid:=gen_random_uuid(); r uuid; r2 uuid; future_round uuid;
+ u1 uuid:=gen_random_uuid(); u2 uuid:=gen_random_uuid(); u3 uuid:=gen_random_uuid(); r uuid; r2 uuid; future_round uuid;
  seed bytea; future_seed bytea; winner integer; loser integer; result jsonb; allocation uuid; historic_allocation uuid;
  total bigint; before_claim bigint; after_claim bigint; entry_key uuid:=gen_random_uuid(); admin_actor uuid; initial_game_burns bigint;
- claim_all_result jsonb; unclaimed_before integer; bulk_expected bigint;
+ claim_all_result jsonb; unclaimed_before integer; bulk_expected bigint; notification_count integer;
  option_count integer; option_round uuid; option_seed bytea; option_winner integer; invalid_count jsonb;
 begin
  select (public.get_public_diamond_totals()->>'predictionDiamondsBurned')::bigint into initial_game_burns;
  insert into auth.users(instance_id,id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
  values('00000000-0000-0000-0000-000000000000',u1,'authenticated','authenticated','predict-test-1-'||u1||'@example.invalid','',now(),'{}',jsonb_build_object('username','PredTestOne','terms_version','2026-10-30','terms_accepted',true),now(),now()),
-       ('00000000-0000-0000-0000-000000000000',u2,'authenticated','authenticated','predict-test-2-'||u2||'@example.invalid','',now(),'{}',jsonb_build_object('username','PredTestTwo','terms_version','2026-10-30','terms_accepted',true),now(),now());
- insert into public.diamond_wallets(user_id,available_diamonds) values(u1,100),(u2,100)
+       ('00000000-0000-0000-0000-000000000000',u2,'authenticated','authenticated','predict-test-2-'||u2||'@example.invalid','',now(),'{}',jsonb_build_object('username','PredTestTwo','terms_version','2026-10-30','terms_accepted',true),now(),now()),
+       ('00000000-0000-0000-0000-000000000000',u3,'authenticated','authenticated','predict-test-3-'||u3||'@example.invalid','',now(),'{}',jsonb_build_object('username','PredTestThree','terms_version','2026-10-30','terms_accepted',true),now(),now());
+ insert into public.diamond_wallets(user_id,available_diamonds) values(u1,100),(u2,100),(u3,100)
  on conflict(user_id) do update set available_diamonds=100,reserved_diamonds=0,burned_diamonds=0;
  update public.prediction_config set enabled=true,auto_create=false,entry_cost=10,max_user_diamonds=30,max_pool=100,fee_bps=1000,duration_seconds=60,audience='everyone',number_min=0,number_max=9 where id=1;
  begin
@@ -78,6 +79,7 @@ begin
  result:=public.prediction_enter(u1,r,array[winner,winner],array[gen_random_uuid(),gen_random_uuid()]);
  if (result->>'pool')::bigint<>20 then raise exception 'Batch pool mismatch'; end if;
  perform public.prediction_enter(u2,r,array[loser],array[entry_key]);
+ perform public.prediction_enter(u3,r,array[winner],array[gen_random_uuid()]);
  result:=public.prediction_enter(u2,r,array[loser],array[entry_key]);
  if result->>'replayed'<>'true' or (select count(*) from public.prediction_entries where round_id=r)<>3 then raise exception 'Idempotency replay duplicated entry'; end if;
  begin
@@ -93,18 +95,37 @@ begin
   raise exception 'Expired entry was accepted';
  exception when others then if sqlerrm<>'Round closed' then raise; end if; end;
  perform public.prediction_tick(false);
- if (select status from public.prediction_rounds where id=r)<>'completed' or (select winning_entries from public.prediction_settlements where round_id=r)<>2 then raise exception 'Disabled participation blocked winner settlement'; end if;
- if (select sum(amount) from public.prediction_allocations where round_id=r)<>27 then raise exception 'Winner allocations do not reconcile'; end if;
- if (select count(*) from public.prediction_round_winners_page(r,20,null,null))<>1 or (select amount from public.prediction_round_winners_page(r,20,null,null))::bigint<>27 then raise exception 'Winner pagination did not group repeat winners'; end if;
- if (select amount from public.prediction_fee_burns where round_id=r)<>3 then raise exception 'Fee burn mismatch'; end if;
- if (select sum(burned_diamonds) from public.diamond_wallets where user_id in (u1,u2))<>3 then raise exception 'Wallet burn mismatch'; end if;
+ if (select status from public.prediction_rounds where id=r)<>'completed' or (select winning_entries from public.prediction_settlements where round_id=r)<>3 then raise exception 'Disabled participation blocked winner settlement'; end if;
+ if (select sum(amount) from public.prediction_allocations where round_id=r)<>36 then raise exception 'Winner allocations do not reconcile'; end if;
+ if (select count(*) from public.prediction_round_winners_page(r,20,null,null))<>2 or (select sum(amount::bigint) from public.prediction_round_winners_page(r,20,null,null))<>36 then raise exception 'Winner pagination did not group repeat winners'; end if;
+ if (select amount from public.prediction_fee_burns where round_id=r)<>4 then raise exception 'Fee burn mismatch'; end if;
+ if (select sum(burned_diamonds) from public.diamond_wallets where user_id in (u1,u2,u3))<>4 then raise exception 'Wallet burn mismatch'; end if;
  perform public.prediction_finalize(r);
  if (select count(*) from public.prediction_settlements where round_id=r)<>1 then raise exception 'Double settlement'; end if;
- select id into allocation from public.prediction_allocations where round_id=r order by id limit 1;
+ select id into allocation from public.prediction_allocations where round_id=r and user_id=u1 order by id limit 1;
  select available_diamonds into before_claim from public.diamond_wallets where user_id=u1;
  perform public.prediction_claim(u1,allocation);
  select available_diamonds into after_claim from public.diamond_wallets where user_id=u1;
  if after_claim<=before_claim then raise exception 'Claim did not credit balance'; end if;
+ -- A notification outage is a separate operation: it cannot roll back the wallet credit.
+ create or replace function pg_temp.reject_prediction_winner_notification()
+ returns trigger language plpgsql as $trigger$ begin
+  if new.notification_type='prediction_winner' then raise exception 'Simulated winner notification outage'; end if;
+  return new;
+ end $trigger$;
+ create trigger prediction_notification_outage_test
+ before insert on public.user_notifications for each row execute function pg_temp.reject_prediction_winner_notification();
+ begin
+  perform public.prediction_notify_claimed_winners();
+  raise exception 'Expected simulated notification outage';
+ exception when others then
+  if sqlerrm<>'Simulated winner notification outage' then raise; end if;
+ end;
+ if (select available_diamonds from public.diamond_wallets where user_id=u1)<>after_claim then raise exception 'Notification failure reversed a committed credit'; end if;
+ drop trigger prediction_notification_outage_test on public.user_notifications;
+ perform public.prediction_notify_claimed_winners();
+ if (select count(*) from public.user_notifications where recipient_user_id=u1 and notification_type='prediction_winner' and source_key='predict_number:allocation:'||allocation::text)<>1 then raise exception 'Claimed entry did not get exactly one winner notification'; end if;
+ if (select message from public.user_notifications where source_key='predict_number:allocation:'||allocation::text)<>'You won '||(select amount::text from public.prediction_allocations where id=allocation)||' diamonds in Predict Number! Your winnings have been credited to your diamond balance.' then raise exception 'Winner notification did not use the actual credited amount'; end if;
  perform public.prediction_claim(u1,allocation);
  historic_allocation:=allocation;
  if (select available_diamonds from public.diamond_wallets where user_id=u1)<>after_claim then raise exception 'Double claim'; end if;
@@ -117,6 +138,16 @@ begin
  before_claim:=(claim_all_result->>'available_diamonds')::bigint;
  claim_all_result:=public.prediction_claim_all(u1);
  if (claim_all_result->>'claimed_count')::integer<>0 or (claim_all_result->>'available_diamonds')::bigint<>before_claim then raise exception 'Repeated bulk claim credited twice'; end if;
+ perform public.prediction_notify_claimed_winners();
+ select count(*) into notification_count from public.user_notifications where recipient_user_id=u1 and notification_type='prediction_winner';
+ if notification_count<>(select count(*) from public.prediction_wallet_ledger where user_id=u1 and event_type='claim' and round_id=r) then raise exception 'A repeated claim entry notification is missing or duplicated'; end if;
+ perform public.prediction_claim_all(u3);
+ perform public.prediction_notify_claimed_winners();
+ if (select count(*) from public.user_notifications where recipient_user_id=u3 and notification_type='prediction_winner' and source_key like 'predict_number:allocation:%')<>1 then raise exception 'A second winning user did not receive their own notification'; end if;
+ if exists(select 1 from public.user_notifications where recipient_user_id=u2 and notification_type='prediction_winner') then raise exception 'A losing user received a winner notification'; end if;
+ perform public.prediction_notify_claimed_winners();
+ if (select count(*) from public.user_notifications where notification_type='prediction_winner' and source_key like 'predict_number:allocation:%')<>notification_count+1 then raise exception 'Notification retry duplicated a winner notification'; end if;
+ if exists(select 1 from public.user_notifications notification join public.prediction_allocations allocation on notification.source_key='predict_number:allocation:'||allocation.id::text where notification.notification_type='prediction_winner' and (notification.recipient_user_id<>allocation.user_id or notification.message not like 'You won '||allocation.amount::text||' diamonds in Predict Number! Your winnings have been credited to your diamond balance.' or notification.action_url<>'/earn-more/predict-number?roundId='||allocation.round_id::text)) then raise exception 'Winner notification identity, credited amount, or result link is incorrect'; end if;
  r2:=public.prediction_create_round(null,now());
  if (select claimed_at from public.prediction_allocations where id=allocation) is null then raise exception 'Historic claim was lost'; end if;
  select s.seed into seed from game_private.prediction_seeds s where s.round_id=r2;

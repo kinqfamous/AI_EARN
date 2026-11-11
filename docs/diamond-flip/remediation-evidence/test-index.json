@@ -1,0 +1,155 @@
+{
+  "individualTests": [
+    {
+      "command": "node --experimental-strip-types tests/financial-operation-guard.test.mjs",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/terms-acceptance.test.mjs",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/auth-session.test.mjs",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/subscription-entitlements.test.mjs",
+      "tests": 12,
+      "pass": 12,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/leaderboard-privacy.test.mjs",
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/referrals.test.mjs",
+      "tests": 8,
+      "pass": 8,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/public-diamond-totals.test.mjs",
+      "nonTapPassed": true
+    },
+    {
+      "command": "node --experimental-strip-types tests/diamonds-wallet.test.mjs",
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/admin-endpoint-auth.test.mjs",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/admin-rbac.test.mjs",
+      "tests": 8,
+      "pass": 8,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/request-origin.test.mjs",
+      "tests": 8,
+      "pass": 8,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/prediction-terms-api.test.mjs",
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/game-terms-access.test.mjs",
+      "tests": 7,
+      "pass": 7,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/diamond-flip-remediation.test.mjs",
+      "tests": 10,
+      "pass": 10,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/diamond-flip-deployment.test.mjs",
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/diamond-flip-ui.test.mjs",
+      "tests": 4,
+      "pass": 4,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/diamond-flip-coin.test.mjs",
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/diamond-flip-foundations.test.mjs",
+      "tests": 6,
+      "pass": 6,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    },
+    {
+      "command": "node --experimental-strip-types tests/diamond-flip-api.test.mjs",
+      "tests": 12,
+      "pass": 12,
+      "fail": 0,
+      "skipped": 0,
+      "nonTapPassed": false
+    }
+  ],
+  "databaseExecuted": false,
+  "databaseBlocker": "docker info subprocess EPERM; direct socket permission denied",
+  "advisoryAuditVerified": false
+}

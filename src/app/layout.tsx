@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
+import Script from 'next/script';
 import { App } from '@/components/App';
+import { THEME_STORAGE_KEY } from '@/lib/theme';
 import './globals.css';
 
 const title = 'AI EARN — Chat, Earn & Redeem Rewards';
@@ -35,4 +38,13 @@ export const metadata: Metadata = {
     images: ['/opengraph-image'],
   },
 };
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) { return <html lang="en"><body><App/>{children}</body></html>; }
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const savedTheme = cookies().get(THEME_STORAGE_KEY)?.value;
+  const themeInitScript = `try{var root=document.documentElement;root.classList.add('theme-initializing');var saved=localStorage.getItem('${THEME_STORAGE_KEY}');if(saved==='dark'||saved==='light'){root.classList.toggle('dark-mode',saved==='dark');document.cookie='${THEME_STORAGE_KEY}='+saved+'; Path=/; Max-Age=31536000; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'')}}catch(e){}`;
+  return <html lang="en" className={savedTheme === 'dark' ? 'dark-mode' : undefined} suppressHydrationWarning>
+    <head>
+      <Script id="aiearn-theme-init" strategy="beforeInteractive">{themeInitScript}</Script>
+    </head>
+    <body><App/>{children}</body>
+  </html>;
+}

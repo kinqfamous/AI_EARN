@@ -1,0 +1,89 @@
+.page { position:relative; display:grid; gap:18px; width:100%; max-width:980px; min-width:0; margin:0 auto; box-sizing:border-box; }
+.page > * { min-width:0; max-width:100%; }
+.page input { min-width:0; font-size:16px; }
+.gameBackLink { position:absolute; top:-24px; left:0; display:inline-flex; align-items:center; gap:6px; line-height:20px; z-index:1; }
+.header { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+.header > div:first-child { min-width:0; }
+.header h2 { font-size:clamp(27px,4vw,40px); margin:5px 0; letter-spacing:-.04em; }
+.header p { color:#6b6b65; margin:0; }
+.headerActions { display:flex; align-items:center; justify-content:flex-end; gap:10px; flex-wrap:wrap; }
+.headerActions > * { min-width:0; }
+.gameHeader { position:relative; }
+/* Reserve the original button space so the status badge does not move. */
+.liquiditySlot { display:inline-flex; }
+.liquiditySlot > span { visibility:hidden; }
+.liquidityLink { position:absolute; top:0; right:0; white-space:nowrap; }
+.badge { display:inline-flex; align-items:center; text-transform:capitalize; border:1px solid #e9cf6b; background:#fff7d6; border-radius:99px; padding:8px 14px; font-size:12px; font-weight:700; white-space:nowrap; }
+.globalStats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; min-width:0; }
+.globalStats article { display:flex; flex-direction:column; justify-content:center; gap:6px; min-width:0; padding:12px 14px; border:1px solid #ece8dc; border-radius:14px; background:#fff; }
+.globalStats span { color:#716e64; font-size:clamp(10px,2.5vw,13px); line-height:1.3; overflow-wrap:anywhere; }
+.globalStats strong { color:#26231b; font-size:clamp(13px,3.5vw,20px); line-height:1.25; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.game { width:100%; box-sizing:border-box; text-align:center; display:flex; flex-direction:column; align-items:center; gap:14px; padding:clamp(18px,4vw,30px); background:radial-gradient(ellipse at 50% 10%,#fff8dc,transparent 48%),#fff; }
+.game label,.game > button,.game .choices,.game .quote { width:100%; max-width:440px; }
+.game label { text-align:left; font-size:16px; }
+.game input { min-width:0; font-size:16px; }
+.game h3,.game p { margin-top:0; margin-bottom:0; }
+.choices { display:flex; gap:10px; }
+.side { flex:1; min-width:0; border:1px solid #deded8; border-radius:14px; padding:clamp(11px,3vw,16px); font:700 clamp(15px,4vw,18px) system-ui,sans-serif; background:#fff; color:#3b3528; cursor:pointer; }
+.selected { border:2px solid #d9a414; background:#fff7d6; box-shadow:0 3px 12px #d9a41415; }
+.side:disabled { opacity:.6; cursor:wait; }
+.quote { display:grid; gap:9px; border-radius:12px; background:#f7f7f4; padding:14px 16px; font-size:14px; text-align:left; box-sizing:border-box; }
+.quote span { display:flex; justify-content:space-between; gap:10px; }
+.quote b { text-align:right; font-variant-numeric:tabular-nums; }
+.countdown { font-variant-numeric:tabular-nums; font-size:clamp(22px,6vw,28px); font-weight:800; }
+.result { width:min(100%,440px); display:grid; gap:5px; padding:11px 14px; border-radius:13px; text-align:center; font-size:14px; }
+.result span { font-size:13px; }
+.result button { justify-self:center; }
+.win { color:#197044; background:#f0faf3; }
+.loss { color:#76412c; background:#fff6ef; }
+.liquidityOverview { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start; min-width:0; }
+.liquidityOverview > * { min-width:0; }
+.stats { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:11px 14px; margin:0; font-size:13px; }
+.stats dt { color:#77756c; overflow-wrap:anywhere; }
+.stats dd { min-width:0; margin:0; font-weight:700; text-align:right; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.liquidityActions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:end; margin-top:16px; }
+.liquidityActions > * { min-width:0; }
+.liquidityActions :global(.field) { margin:0; }
+.withdrawals { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); }
+.withdrawal { min-width:0; padding:16px; border:1px solid #e7e4d9; border-radius:14px; background:#fffdf4; font-size:13px; overflow-wrap:anywhere; }
+.withdrawal h4 { margin:0 0 8px; }
+.withdrawal p { margin:5px 0; }
+.withdrawal b { display:block; padding-top:8px; font-variant-numeric:tabular-nums; }
+.hash { display:block; overflow-wrap:anywhere; font-size:11px; padding:12px; }
+.termsDialog { width:min(100%,680px); max-width:680px; max-height:min(90dvh,820px); overflow:auto; box-sizing:border-box; }
+.termsDialog h3 { margin-top:0; }
+.termsBody { max-height:55dvh; overflow:auto; white-space:pre-line; overflow-wrap:anywhere; font-size:14px; line-height:1.65; padding:0 2px; }
+.termsCheck { display:flex; align-items:flex-start; gap:10px; margin:16px 0; font-size:14px; line-height:1.45; }
+.termsCheck input { flex:none; width:18px; height:18px; margin-top:1px; }
+:global(.dark-mode) .page { color:#f4f4f4; }
+:global(.dark-mode) .header p { color:#b8b8b8; }
+:global(.dark-mode) .badge { background:#382f12; border-color:#705d20; color:#f4e7b0; }
+:global(.dark-mode) .globalStats article { background:#141414; border-color:#343434; color:#f4f4f4; }
+:global(.dark-mode) .globalStats span,:global(.dark-mode) .stats dt { color:#aaa; }
+:global(.dark-mode) .globalStats strong { color:#f4f4f4; }
+:global(.dark-mode) .game { background:radial-gradient(ellipse at 50% 10%,#30280f,transparent 48%),#141414; border:1px solid #343434; color:#f4f4f4; }
+:global(.dark-mode) .side { background:#202020; border-color:#484848; color:#f4f4f4; }
+:global(.dark-mode) .selected { background:#403514; border-color:#d9a414; color:#fff4c4; }
+:global(.dark-mode) .side:disabled { background:#292929; color:#b8b8b8; }
+:global(.dark-mode) .quote { background:#202a34; color:#edf2f7; border:1px solid #35414d; }
+:global(.dark-mode) .result.win { background:#123321; color:#b4f0c7; }
+:global(.dark-mode) .result.loss { background:#38231b; color:#ffd0bc; }
+:global(.dark-mode) .withdrawal { background:#1b1b1b; border-color:#414141; color:#f4f4f4; }
+:global(.dark-mode) .termsBody,:global(.dark-mode) .termsCheck { color:#e6e6e6; }
+:global(.dark-mode) .hash { background:#202020; border-radius:10px; color:#ddd; }
+@media(max-width:700px) {
+ .page { gap:14px; }
+ .header { align-items:flex-start; }
+ .headerActions { gap:7px; }
+ .globalStats { gap:7px; }
+ .globalStats article { padding:10px 9px; border-radius:11px; }
+ .liquidityOverview { grid-template-columns:minmax(0,1fr); gap:12px; }
+}
+@media(max-width:520px) {
+ .liquidityLink { font-size:12px; padding:9px 12px; }
+ .game { gap:12px; padding:18px 14px; }
+ .choices { gap:8px; }
+ .liquidityActions { grid-template-columns:minmax(0,1fr); gap:9px; }
+ .termsDialog { max-height:88dvh; padding:20px; }
+ .termsDialog :global(.actions) { display:grid; grid-template-columns:minmax(0,1fr); }
+}

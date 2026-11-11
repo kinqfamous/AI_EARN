@@ -16,10 +16,13 @@ const port = '54322';
 const database = 'postgres';
 const user = 'postgres';
 const migrations = readdirSync('supabase/migrations')
-  .filter((file) => /^20261108000[1-5]_.*\.sql$/.test(file))
+  .filter((file) => /^20261108000[1-5]_.*\.sql$/.test(file) || /^202611110001_.*\.sql$/.test(file))
   .sort();
-if (migrations.length !== 5 || migrations.some((file, index) => !file.startsWith(`20261108000${index + 1}_`))) {
-  throw new Error('Required prediction migrations 202611080001 through 202611080005 are missing or out of order');
+const requiredMigrations = [
+  '202611080001_', '202611080002_', '202611080003_', '202611080004_', '202611080005_', '202611110001_',
+];
+if (migrations.length !== requiredMigrations.length || migrations.some((file, index) => !file.startsWith(requiredMigrations[index]))) {
+  throw new Error('Required prediction migrations 202611080001 through 202611080005 and 202611110001 are missing or out of order');
 }
 
 const tests = readFileSync('tests/sql/prediction_game.sql', 'utf8')

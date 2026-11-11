@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: Predict Number acceptance requires authentication and explicit consent and uses its own authenticated RPC
+ok 1 - Predict Number acceptance requires authentication and explicit consent and uses its own authenticated RPC
+  ---
+  duration_ms: 16.12991
+  type: 'test'
+  ...
+# Subtest: direct Predict Number participation surfaces backend terms rejection and ignores forged acceptance fields
+ok 2 - direct Predict Number participation surfaces backend terms rejection and ignores forged acceptance fields
+  ---
+  duration_ms: 1.096759
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 23.985429

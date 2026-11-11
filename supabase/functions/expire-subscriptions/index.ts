@@ -11,5 +11,9 @@ Deno.serve(async (request) => {
   if (!url || !key) return Response.json({ error: 'CONFIGURATION_MISSING' }, { status: 503, headers });
   const result = await fetch(`${url}/rest/v1/rpc/expire_due_subscriptions`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: '{}' });
   if (!result.ok) return Response.json({ error: 'EXPIRATION_FAILED' }, { status: 503, headers });
+  // Reuse the hourly maintenance invocation. Reward activation itself is selected
+  // by database time; this only records its idempotent central audit event.
+  const audit = await fetch(`${url}/rest/v1/rpc/record_reward_policy_activations`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: '{}' });
+  if (!audit.ok) return Response.json({ error: 'REWARD_POLICY_AUDIT_RETRY_REQUIRED' }, { status: 503, headers });
   return Response.json({ expired: await result.json() }, { headers });
 });

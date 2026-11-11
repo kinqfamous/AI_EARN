@@ -1,3 +1,4 @@
+import { logFlipAvailabilityFailure } from '@/lib/diamond-flip/server';
 import { gameDb, gameEnabled, gameRpc, gameUser, headers } from '@/lib/earn-more/server';
 import { countUnreadOpportunities, earnMoreNotificationStrategies, opportunityKey } from '@/lib/earn-more/notifications';
 
@@ -9,13 +10,16 @@ export async function GET(request: Request) {
   const userId = await gameUser(request);
   if (!userId) return Response.json({ code: 'AUTH_REQUIRED' }, { status: 401, headers });
   try {
-    const [activities, config] = await Promise.all([
+    const [activities, config, diamondFlip] = await Promise.all([
       gameDb<Activity[]>('earn_activities?select=id,enabled,display_name&enabled=eq.true'),
       gameDb<Array<{ enabled: boolean }>>('prediction_config?select=enabled&id=eq.1'),
+      gameRpc<{ visible: boolean; unread: boolean }>('diamond_flip_availability', { p_user: userId, p_testing: false }).catch((error) => { logFlipAvailabilityFailure(error); return null; }),
     ]);
     const predictionActivityEnabled = gameEnabled() && Boolean(config[0]?.enabled) && activities.some((a) => a.id === 'predict_number');
-    const enabledActivities = activities.filter((activity) => activity.id !== 'predict_number' || predictionActivityEnabled);
+    const enabledActivities = activities.filter((activity) => (activity.id !== 'predict_number' || predictionActivityEnabled) && (activity.id !== 'diamond_flip' || diamondFlip?.visible));
     const counts: Record<string, number> = Object.fromEntries(enabledActivities.map((activity) => [activity.id, 0]));
+
+    if (diamondFlip?.visible) counts.diamond_flip = diamondFlip.unread ? 1 : 0;
 
     if (predictionActivityEnabled) {
       const now = new Date().toISOString();

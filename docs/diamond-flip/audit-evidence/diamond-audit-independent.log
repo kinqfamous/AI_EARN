@@ -1,0 +1,10 @@
+PASS independent integer oracle: 7 requested wagers, 7 fee rates, both outcomes
+PASS default claim fee can be avoided by repeated small full claims
+PASS timestamp incompatibility reproduced against actual production helper
+(node:3) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/diamond-flip/rules.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS verifier accepts two different self-consistent commitments for the same round/client seed; original commitment must be anchored separately
+PASS fee splitting also affects configured fractional trader fees
+{"groups":5,"assertionFailures":0,"scope":"actual quote/countdown/verifier helpers; NOT database integration"}

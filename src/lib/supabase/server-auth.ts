@@ -1,3 +1,4 @@
+import { deadlineSignal, REQUEST_DEADLINES } from '@/lib/security/request-deadline';
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -101,7 +102,7 @@ export async function verifySupabaseAccessToken(supabaseUrl: string, token: stri
   let response: Response;
   try {
     response = await fetch(`${supabaseUrl.replace(/\/$/, '')}/auth/v1/user`, {
-      headers: { apikey: apiKey, Authorization: `Bearer ${token}` }, cache: 'no-store',
+      headers: { apikey: apiKey, Authorization: `Bearer ${token}` }, cache: 'no-store', signal: deadlineSignal(REQUEST_DEADLINES.auth),
     });
   } catch {
     diagnostic(correlationId, operation, supabaseUrl, token, { status: null, authCode: 'AUTH_NETWORK_ERROR', apiKeyKind: apiKey.startsWith('sb_publishable_') ? 'publishable' : 'anon' });

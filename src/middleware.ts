@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isAllowedMutationOrigin } from '@/lib/security/request-origin';
+import { checkMutationOrigin } from '@/lib/security/request-origin';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -19,7 +19,9 @@ export function middleware(request: NextRequest) {
   const bearer = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
   if (request.nextUrl.pathname.startsWith('/api/') && freshLoginAfter > 0 && bearer && bearer !== process.env.SUPABASE_SERVICE_ROLE_KEY) {
     try {
-      const claims = JSON.parse(Buffer.from(bearer.split('.')[1] || '', 'base64url').toString('utf8')) as { iat?: unknown };
+      const part = (bearer.split('.')[1] || '').replace(/-/g, '+').replace(/_/g, '/');
+      const normalized = part + '='.repeat((4 - part.length % 4) % 4);
+      const claims = JSON.parse(atob(normalized)) as { iat?: unknown };
       if (typeof claims.iat !== 'number' || claims.iat < freshLoginAfter) {
         return NextResponse.json({ code: 'FRESH_LOGIN_REQUIRED', message: 'Sign in again to continue.' }, { status: 401, headers: { 'Cache-Control': 'no-store', ...correlationHeaders } });
       }
@@ -27,8 +29,13 @@ export function middleware(request: NextRequest) {
       return NextResponse.json({ code: 'FRESH_LOGIN_REQUIRED', message: 'Sign in again to continue.' }, { status: 401, headers: { 'Cache-Control': 'no-store', ...correlationHeaders } });
     }
   }
-  if (request.nextUrl.pathname.startsWith('/api/') && !isHeliusWebhook && MUTATING_METHODS.has(request.method) &&
-      !isAllowedMutationOrigin(request.url, request.headers.get('origin'))) {
+  const mutationOrigin = request.nextUrl.pathname.startsWith('/api/') && !isHeliusWebhook && MUTATING_METHODS.has(request.method)
+    ? checkMutationOrigin(request) : { allowed: true as const };
+  if (!mutationOrigin.allowed) {
+    console.warn('[request-origin-rejected]', { diagnosticId: correlationId, path: request.nextUrl.pathname, reason: mutationOrigin.reason, hasOrigin: Boolean(request.headers.get('origin')), hasReferer: Boolean(request.headers.get('referer')), hasHost: Boolean(request.headers.get('host')) });
+    if (request.nextUrl.pathname.startsWith('/api/diamond-flip') || request.nextUrl.pathname.startsWith('/api/admin/diamond-flip')) {
+      return NextResponse.json({ code: 'INVALID_ORIGIN', message: 'Unable to verify this request. Please refresh the page and try again.', requestProcessed: false, diagnosticId: correlationId }, { status: 403, headers: { 'Cache-Control': 'no-store', ...correlationHeaders } });
+    }
     return NextResponse.json({ code: 'CROSS_ORIGIN_REQUEST_REJECTED' }, { status: 403, headers: { 'Cache-Control': 'no-store', ...correlationHeaders } });
   }
 

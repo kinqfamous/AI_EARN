@@ -22,6 +22,20 @@ export default async function predictionRoundsScheduled() {
     console.error(JSON.stringify({ job: 'prediction-rounds', outcome: 'invalid_rpc_result' }));
     throw new Error('PREDICTION_TICK_INVALID_RESULT');
   }
+  try {
+    const notificationResponse = await fetch(`${url.replace(/\/$/, '')}/rest/v1/rpc/prediction_notify_claimed_winners`, {
+      method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: '{}', signal: AbortSignal.timeout(5_000),
+    });
+    if (notificationResponse.ok) {
+      console.log(JSON.stringify({ job: 'prediction-rounds', outcome: 'winner_notifications_reconciled', inserted: await notificationResponse.json() }));
+    } else {
+      console.error(JSON.stringify({ job: 'prediction-rounds', outcome: 'winner_notification_retry_pending', httpStatus: notificationResponse.status }));
+    }
+  } catch {
+    // Notification retries are independent of already committed wallet claims.
+    console.error(JSON.stringify({ job: 'prediction-rounds', outcome: 'winner_notification_retry_pending' }));
+  }
   if (failed > 0) {
     console.error(JSON.stringify({ job: 'prediction-rounds', outcome: 'settlement_failure', failed }));
     throw new Error('PREDICTION_SETTLEMENT_FAILURE');

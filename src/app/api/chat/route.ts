@@ -220,6 +220,9 @@ export async function POST(request: Request) {
       }
     } catch (error) {
       const dailyLimit = error instanceof Error && /daily chat limit/i.test(error.message);
+      const freeCap = error instanceof Error && error.message === 'Free rolling reward cap reached';
+      const rewardCapacity = error instanceof Error && error.message === 'Reward capacity exhausted';
+      const dayChanged = error instanceof Error && error.message === 'UTC day changed';
       const rpcError = error as (Error & { databaseCode?: string; rpcName?: string }) | null;
       const migrationMissing = rpcError?.databaseCode === 'PGRST202' || rpcError?.databaseCode === '42883' ||
         /reserve_eligible_chat_request.*(does not exist|could not find|schema cache)/i.test(rpcError?.message ?? '');
@@ -232,6 +235,9 @@ export async function POST(request: Request) {
         code: 'CHAT_REWARD_MIGRATION_REQUIRED',
         message: 'The chat reward database update is missing. Apply the pending chat reward migrations, including 202610300011_authoritative_chat_diamond_minting.sql and 202610310003_chat_reservation_single_flight_fix.sql, then retry.',
       });
+      if (dayChanged) return respond(409, { code: 'DAY_CHANGED', utcDate: utcDate(), message: 'A new UTC day has started. Please send your message again.' });
+      if (freeCap) return respond(429, { code: 'FREE_ROLLING_CAP', message: 'Your Free reward limit for the current rolling 30-day period has been reached. Free rewards will become available again as earlier earnings leave the 30-day window.' });
+      if (rewardCapacity) return respond(429, { code: 'REWARD_CAPACITY_EXHAUSTED', message: 'Your eligible reward capacity has been used. Check your reward limits for the next available earning period.' });
       return respond(dailyLimit ? 429 : 503, {
         code: dailyLimit ? 'DAILY_CHAT_LIMIT' : 'QUOTA_UNAVAILABLE',
         message: dailyLimit ? 'Your daily chat allowance has been used.' : 'Chat rewards are temporarily unavailable. Please try again.',
@@ -367,7 +373,9 @@ export async function POST(request: Request) {
         } else if (!request.signal.aborted && phase === 'reward_completion') {
           const databaseError = error as (Error & { status?: number; databaseCode?: string; rpcName?: string }) | null;
           console.error('[chat-reward]', { event: 'chat_reward_completion_failed', requestId, rpc: databaseError?.rpcName ?? 'complete_eligible_chat_reward', databaseCode: databaseError?.databaseCode ?? 'unknown' });
-          emit('error', { code: 'CHAT_COMPLETION_UNCONFIRMED', message: 'The reply was generated, but completion could not be confirmed. Refresh chat history before retrying.' });
+          emit('error', serverDay !== utcDate()
+            ? { code: 'DAY_CHANGED', message: 'The UTC day changed while this reply was generated. This reservation was not credited; send a new message for the current reward period.' }
+            : { code: 'CHAT_COMPLETION_UNCONFIRMED', message: 'The reply was generated, but completion could not be confirmed. Refresh chat history before retrying.' });
         } else if (!request.signal.aborted && phase === 'chat_history') {
           console.error('[chat-history]', { event: 'chat_history_finalization_failed', requestId, code: 'UNKNOWN' });
           emit('error', { code: 'CHAT_HISTORY_UNAVAILABLE', message: 'The reply was completed, but chat history could not be confirmed. Refresh chat history.' });

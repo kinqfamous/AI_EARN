@@ -1,0 +1,56 @@
+
+> ai-earn-frontend@1.0.0 test:diamond-flip
+> node --experimental-strip-types --test tests/diamond-flip-foundations.test.mjs tests/diamond-flip-deployment.test.mjs tests/diamond-flip-api.test.mjs tests/diamond-flip-coin.test.mjs tests/diamond-flip-ui.test.mjs tests/game-terms-access.test.mjs tests/prediction-terms-api.test.mjs
+
+TAP version 13
+# Subtest: tests/diamond-flip-api.test.mjs
+ok 1 - tests/diamond-flip-api.test.mjs
+  ---
+  duration_ms: 783.457754
+  type: 'test'
+  ...
+# Subtest: tests/diamond-flip-coin.test.mjs
+ok 2 - tests/diamond-flip-coin.test.mjs
+  ---
+  duration_ms: 143.365434
+  type: 'test'
+  ...
+# Subtest: tests/diamond-flip-deployment.test.mjs
+ok 3 - tests/diamond-flip-deployment.test.mjs
+  ---
+  duration_ms: 219.933852
+  type: 'test'
+  ...
+# Subtest: tests/diamond-flip-foundations.test.mjs
+ok 4 - tests/diamond-flip-foundations.test.mjs
+  ---
+  duration_ms: 242.542313
+  type: 'test'
+  ...
+# Subtest: tests/diamond-flip-ui.test.mjs
+ok 5 - tests/diamond-flip-ui.test.mjs
+  ---
+  duration_ms: 187.968003
+  type: 'test'
+  ...
+# Subtest: tests/game-terms-access.test.mjs
+ok 6 - tests/game-terms-access.test.mjs
+  ---
+  duration_ms: 222.304661
+  type: 'test'
+  ...
+# Subtest: tests/prediction-terms-api.test.mjs
+ok 7 - tests/prediction-terms-api.test.mjs
+  ---
+  duration_ms: 730.232156
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 796.823275

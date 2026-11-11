@@ -1,0 +1,62 @@
+(node:60) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/referrals/core.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+TAP version 13
+# Subtest: referral codes are random-looking, format-valid, and normalized case-insensitively
+ok 1 - referral codes are random-looking, format-valid, and normalized case-insensitively
+  ---
+  duration_ms: 4.924703
+  type: 'test'
+  ...
+# Subtest: referral links use the provided origin and register path
+ok 2 - referral links use the provided origin and register path
+  ---
+  duration_ms: 0.397746
+  type: 'test'
+  ...
+# Subtest: Free, Starter, and Basic use their exact direct referral limits
+ok 3 - Free, Starter, and Basic use their exact direct referral limits
+  ---
+  duration_ms: 0.199788
+  type: 'test'
+  ...
+# Subtest: active subscription limits use the highest tier and do not add allowances
+ok 4 - active subscription limits use the highest tier and do not add allowances
+  ---
+  duration_ms: 0.113639
+  type: 'test'
+  ...
+# Subtest: expired tiers lower new-referral capacity without deleting existing referrals
+ok 5 - expired tiers lower new-referral capacity without deleting existing referrals
+  ---
+  duration_ms: 0.099031
+  type: 'test'
+  ...
+# Subtest: exact 10 percent commissions use integer tenths without per-chat rounding
+ok 6 - exact 10 percent commissions use integer tenths without per-chat rounding
+  ---
+  duration_ms: 0.546273
+  type: 'test'
+  ...
+# Subtest: free eligible chats and stacked paid chats each contribute to referral settlement
+ok 7 - free eligible chats and stacked paid chats each contribute to referral settlement
+  ---
+  duration_ms: 0.669691
+  type: 'test'
+  ...
+# Subtest: daily settlement boundary is the previous completed UTC date
+ok 8 - daily settlement boundary is the previous completed UTC date
+  ---
+  duration_ms: 0.345803
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 14.956416

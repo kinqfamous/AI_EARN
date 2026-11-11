@@ -1,0 +1,86 @@
+(node:80) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/subscriptions/entitlements.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+TAP version 13
+# Subtest: Basic plus Elite stacks to 150 chats and 7 eligible diamonds per chat
+ok 1 - Basic plus Elite stacks to 150 chats and 7 eligible diamonds per chat
+  ---
+  duration_ms: 0.89135
+  type: 'test'
+  ...
+# Subtest: Starter plus Basic plus Elite stacks to 169 chats and 8 diamonds
+ok 2 - Starter plus Basic plus Elite stacks to 169 chats and 8 diamonds
+  ---
+  duration_ms: 0.169891
+  type: 'test'
+  ...
+# Subtest: Pro plus Business plus Elite stacks to 246 chats and 12 diamonds
+ok 3 - Pro plus Business plus Elite stacks to 246 chats and 12 diamonds
+  ---
+  duration_ms: 0.112075
+  type: 'test'
+  ...
+# Subtest: one chat creates one contribution per eligible subscription and one total
+ok 4 - one chat creates one contribution per eligible subscription and one total
+  ---
+  duration_ms: 0.815736
+  type: 'test'
+  ...
+# Subtest: exhausted Basic stops contributing while Elite continues
+ok 5 - exhausted Basic stops contributing while Elite continues
+  ---
+  duration_ms: 0.129712
+  type: 'test'
+  ...
+# Subtest: expiration removes only the expired subscription allowance and rate
+ok 6 - expiration removes only the expired subscription allowance and rate
+  ---
+  duration_ms: 0.136317
+  type: 'test'
+  ...
+# Subtest: each cap is independent and a final partial contribution is allowed
+ok 7 - each cap is independent and a final partial contribution is allowed
+  ---
+  duration_ms: 0.204256
+  type: 'test'
+  ...
+# Subtest: each subscription stops paying once its own UTC daily diamond allowance is exhausted
+ok 8 - each subscription stops paying once its own UTC daily diamond allowance is exhausted
+  ---
+  duration_ms: 0.134774
+  type: 'test'
+  ...
+# Subtest: the same chat and subscription contribution is idempotent
+ok 9 - the same chat and subscription contribution is idempotent
+  ---
+  duration_ms: 0.308813
+  type: 'test'
+  ...
+# Subtest: duplicate tiers and more than three active plans are rejected
+ok 10 - duplicate tiers and more than three active plans are rejected
+  ---
+  duration_ms: 0.533244
+  type: 'test'
+  ...
+# Subtest: no active paid plan uses the free fallback without reviving expired plans
+ok 11 - no active paid plan uses the free fallback without reviving expired plans
+  ---
+  duration_ms: 0.139926
+  type: 'test'
+  ...
+# Subtest: all six database-shaped plan rows display and enforce the same reward values
+ok 12 - all six database-shaped plan rows display and enforce the same reward values
+  ---
+  duration_ms: 0.918599
+  type: 'test'
+  ...
+1..12
+# tests 12
+# suites 0
+# pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 12.611441

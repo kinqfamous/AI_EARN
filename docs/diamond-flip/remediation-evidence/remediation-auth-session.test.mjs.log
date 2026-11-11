@@ -1,0 +1,27 @@
+(node:90) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/supabase/auth.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+TAP version 13
+[auth-diagnostic] {
+  event: 'supabase_auth_rejected',
+  operation: 'password_login',
+  status: 429,
+  errorCode: null,
+  projectReference: 'session-test'
+}
+# Subtest: SDK login persists one session and concurrent refresh requests share the SDK lock
+ok 1 - SDK login persists one session and concurrent refresh requests share the SDK lock
+  ---
+  duration_ms: 241.499489
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 245.407349
