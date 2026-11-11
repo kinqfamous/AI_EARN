@@ -1,0 +1,192 @@
+PASS /dashboard: available Free chats, daily and rolling exhaustion, upgrade, expiry and reset
+PASS /dashboard: starter excluded with Free bucket exhausted
+PASS /dashboard: basic excluded with Free bucket exhausted
+PASS /dashboard: pro excluded with Free bucket exhausted
+PASS /dashboard: business excluded with Free bucket exhausted
+PASS /dashboard: elite excluded with Free bucket exhausted
+PASS /dashboard: three-paid excluded with Free bucket exhausted
+PASS /dashboard: loading, failed refresh and null entitlements never reuse a cached card
+PASS /dashboard: last eligible chat completes, one card appears, input remains blocked
+PASS /dashboard: quota rejection refreshes authoritative eligibility
+PASS /dashboard: CTA opens existing subscription section with client navigation
+PASS /chat: available Free chats, daily and rolling exhaustion, upgrade, expiry and reset
+PASS /chat: starter excluded with Free bucket exhausted
+PASS /chat: basic excluded with Free bucket exhausted
+PASS /chat: pro excluded with Free bucket exhausted
+PASS /chat: business excluded with Free bucket exhausted
+PASS /chat: elite excluded with Free bucket exhausted
+PASS /chat: three-paid excluded with Free bucket exhausted
+PASS /chat: loading, failed refresh and null entitlements never reuse a cached card
+PASS /chat: last eligible chat completes, one card appears, input remains blocked
+PASS /chat: quota rejection refreshes authoritative eligibility
+PASS /chat: CTA opens existing subscription section with client navigation
+PASS an entitlement change during an in-flight refresh receives a fresh follow-up
+PASS page reload revalidates instead of persisting the upgrade prompt
+PASS logged-out visitor never sees an upgrade prompt
+PASS hidden tab invalidates evidence and refreshes subscription state on return
+PASS scheduled policy deadline refreshes the backend limit from 10 to 7
+PASS subscription expiry deadline revalidates instead of guessing the account is Free
+PASS UTC deadline removes the promotion when the backend confirms renewed eligibility
+PASS Full Chat retains messages and scroll position across eligibility changes
+PASS /dashboard: 1280px light layout
+PASS /dashboard: 1280px dark layout
+PASS /dashboard: 360px light layout
+PASS /dashboard: 360px dark layout
+PASS /chat: 1280px light layout
+PASS /chat: 1280px dark layout
+PASS /chat: 360px light layout
+PASS /chat: 360px dark layout
+[
+  {
+    "name": "/dashboard: available Free chats, daily and rolling exhaustion, upgrade, expiry and reset",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: starter excluded with Free bucket exhausted",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: basic excluded with Free bucket exhausted",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: pro excluded with Free bucket exhausted",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: business excluded with Free bucket exhausted",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: elite excluded with Free bucket exhausted",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: three-paid excluded with Free bucket exhausted",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: loading, failed refresh and null entitlements never reuse a cached card",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: last eligible chat completes, one card appears, input remains blocked",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: quota rejection refreshes authoritative eligibility",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: CTA opens existing subscription section with client navigation",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: available Free chats, daily and rolling exhaustion, upgrade, expiry and reset",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: starter excluded with Free bucket exhausted",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: basic excluded with Free bucket exhausted",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: pro excluded with Free bucket exhausted",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: business excluded with Free bucket exhausted",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: elite excluded with Free bucket exhausted",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: three-paid excluded with Free bucket exhausted",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: loading, failed refresh and null entitlements never reuse a cached card",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: last eligible chat completes, one card appears, input remains blocked",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: quota rejection refreshes authoritative eligibility",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: CTA opens existing subscription section with client navigation",
+    "result": "PASS"
+  },
+  {
+    "name": "an entitlement change during an in-flight refresh receives a fresh follow-up",
+    "result": "PASS"
+  },
+  {
+    "name": "page reload revalidates instead of persisting the upgrade prompt",
+    "result": "PASS"
+  },
+  {
+    "name": "logged-out visitor never sees an upgrade prompt",
+    "result": "PASS"
+  },
+  {
+    "name": "hidden tab invalidates evidence and refreshes subscription state on return",
+    "result": "PASS"
+  },
+  {
+    "name": "scheduled policy deadline refreshes the backend limit from 10 to 7",
+    "result": "PASS"
+  },
+  {
+    "name": "subscription expiry deadline revalidates instead of guessing the account is Free",
+    "result": "PASS"
+  },
+  {
+    "name": "UTC deadline removes the promotion when the backend confirms renewed eligibility",
+    "result": "PASS"
+  },
+  {
+    "name": "Full Chat retains messages and scroll position across eligibility changes",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: 1280px light layout",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: 1280px dark layout",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: 360px light layout",
+    "result": "PASS"
+  },
+  {
+    "name": "/dashboard: 360px dark layout",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: 1280px light layout",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: 1280px dark layout",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: 360px light layout",
+    "result": "PASS"
+  },
+  {
+    "name": "/chat: 360px dark layout",
+    "result": "PASS"
+  }
+]

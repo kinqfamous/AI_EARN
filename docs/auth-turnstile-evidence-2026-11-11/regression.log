@@ -1,0 +1,46 @@
+TAP version 13
+# Subtest: tests/account-settings.test.mjs
+ok 1 - tests/account-settings.test.mjs
+  ---
+  duration_ms: 593.055005
+  type: 'test'
+  ...
+# Subtest: tests/admin-endpoint-auth.test.mjs
+ok 2 - tests/admin-endpoint-auth.test.mjs
+  ---
+  duration_ms: 769.614067
+  type: 'test'
+  ...
+# Subtest: tests/auth-captcha.test.mjs
+ok 3 - tests/auth-captcha.test.mjs
+  ---
+  duration_ms: 297.759089
+  type: 'test'
+  ...
+# Subtest: tests/auth-flow.test.mjs
+ok 4 - tests/auth-flow.test.mjs
+  ---
+  duration_ms: 262.904518
+  type: 'test'
+  ...
+# Subtest: tests/auth-session.test.mjs
+ok 5 - tests/auth-session.test.mjs
+  ---
+  duration_ms: 445.726547
+  type: 'test'
+  ...
+# Subtest: tests/terms-acceptance.test.mjs
+ok 6 - tests/terms-acceptance.test.mjs
+  ---
+  duration_ms: 73.746003
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 782.532709

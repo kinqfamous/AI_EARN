@@ -1,0 +1,76 @@
+TAP version 13
+# Subtest: tests/auth-captcha.test.mjs
+ok 1 - tests/auth-captcha.test.mjs
+  ---
+  duration_ms: 248.475357
+  type: 'test'
+  ...
+# Subtest: tests/auth-flow.test.mjs
+ok 2 - tests/auth-flow.test.mjs
+  ---
+  duration_ms: 244.164525
+  type: 'test'
+  ...
+# Subtest: tests/auth-session.test.mjs
+ok 3 - tests/auth-session.test.mjs
+  ---
+  duration_ms: 475.65186
+  type: 'test'
+  ...
+# Subtest: tests/chat-auth-failure.test.mjs
+ok 4 - tests/chat-auth-failure.test.mjs
+  ---
+  duration_ms: 759.03261
+  type: 'test'
+  ...
+# Subtest: tests/chat-client.test.mjs
+ok 5 - tests/chat-client.test.mjs
+  ---
+  duration_ms: 226.230911
+  type: 'test'
+  ...
+# Subtest: tests/chat-history-authorship.test.mjs
+ok 6 - tests/chat-history-authorship.test.mjs
+  ---
+  duration_ms: 726.141944
+  type: 'test'
+  ...
+# Subtest: tests/chat.test.mjs
+ok 7 - tests/chat.test.mjs
+  ---
+  duration_ms: 228.130327
+  type: 'test'
+  ...
+# Subtest: tests/diamonds-wallet.test.mjs
+ok 8 - tests/diamonds-wallet.test.mjs
+  ---
+  duration_ms: 758.586195
+  type: 'test'
+  ...
+# Subtest: tests/free-reward-policy.test.mjs
+ok 9 - tests/free-reward-policy.test.mjs
+  ---
+  duration_ms: 680.604184
+  type: 'test'
+  ...
+# Subtest: tests/reward-display.test.mjs
+ok 10 - tests/reward-display.test.mjs
+  ---
+  duration_ms: 428.824197
+  type: 'test'
+  ...
+# Subtest: tests/subscription-reward-allocation.test.mjs
+ok 11 - tests/subscription-reward-allocation.test.mjs
+  ---
+  duration_ms: 192.298909
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 790.765221

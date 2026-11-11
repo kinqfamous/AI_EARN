@@ -58,7 +58,7 @@ test('signup and login use separate requests and preserve Supabase error distinc
     assert.equal(requests.some(({ url }) => url.includes('grant_type=password')), false, 'rate-limited signup does not trigger a login retry');
 
     response = authError('email_exists', 'User already registered', 400);
-    await assert.rejects(registerEmail('person@example.test', 'Valid-password-1', 'test_user', 'signup-captcha-3', 'https://testing.example.test/auth/callback'), /may already exist/);
+    await assert.rejects(registerEmail('person@example.test', 'Valid-password-1', 'test_user', 'signup-captcha-3', 'https://testing.example.test/auth/callback'), /Account creation could not be completed/);
     assert.equal(requests.length, 3, 'failed signup is not automatically retried');
 
     response = Response.json({ user: { id: 'test-user', email: 'person@example.test' }, session: null });

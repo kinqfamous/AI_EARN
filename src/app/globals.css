@@ -279,3 +279,14 @@ html:has(.dark-mode),body:has(.dark-mode){background:#090909;color:#f4f4f4}
 @keyframes diamond-loader-progress{0%{transform:translateX(-110%)}100%{transform:translateX(250%)}}
 @media(prefers-reduced-motion:reduce){.diamond-loader-gem,.diamond-loader-dots::after,.diamond-loader-progress>span{animation:none!important}.diamond-loader-gem{transform:none;opacity:1}.diamond-loader-dots::after{content:"..."}.diamond-loader-progress>span{transform:none;width:42%}}
 @media(max-width:480px){.diamond-loader-fullscreen{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}.diamond-loader-fullscreen .diamond-loader-gem{width:78px;height:78px}}
+
+/* Shared, transient Free-only chat prompt. Reward state comes from the wallet RPC. */
+.free-chat-upgrade{width:100%;min-width:0;box-sizing:border-box;margin:14px 0;padding:16px;border:1px solid var(--border);border-left:3px solid var(--yellow);border-radius:14px;background:var(--surface);color:var(--text-primary);overflow-wrap:anywhere}
+.free-chat-upgrade-heading{display:flex;align-items:center;gap:8px}.free-chat-upgrade-heading>svg{flex-shrink:0;color:var(--text-muted)}
+.free-chat-upgrade h3{margin:0;font-size:15px;line-height:1.45}.free-chat-upgrade p{margin:9px 0;color:var(--text-secondary);font-size:13px;line-height:1.6}
+.free-chat-upgrade .free-chat-upgrade-usage{font-size:12px}.free-chat-upgrade strong{color:var(--text-primary)}
+.free-chat-upgrade-action{max-width:100%;min-height:44px;justify-content:center;white-space:normal;text-align:center;gap:7px}.free-chat-upgrade-action>svg{flex-shrink:0}
+.free-chat-upgrade small{display:block;margin-top:10px;color:var(--text-muted);font-size:12px;line-height:1.5}
+.free-chat-upgrade--home{max-width:560px}
+.free-chat-upgrade--full{max-width:680px;padding:14px 16px}.free-chat-upgrade--full h3{font-size:14px}
+@media(max-width:680px){.free-chat-upgrade{padding:14px}.free-chat-upgrade-action{width:100%;font-size:13px}}

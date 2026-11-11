@@ -26,7 +26,7 @@ function recoverInterrupted(snapshot: DailyChatSnapshot): DailyChatSnapshot {
   return { ...snapshot, messages };
 }
 
-export function useDailyChat(onCompleted: (userMessageId: string, utcDate: string, diamondsCredited: number) => void) {
+export function useDailyChat(onCompleted: (userMessageId: string, utcDate: string, diamondsCredited: number) => void, onEligibilityChanged?: () => void) {
   const [utcDate, setUtcDate] = useState(localUtcDay());
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -194,6 +194,7 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
       }
       onCompleted(userMessage.id, requestDay, diamondsCredited);
     } catch (failure) {
+      if (failure instanceof ChatRequestError && ['DAILY_CHAT_LIMIT', 'FREE_ROLLING_CAP', 'REWARD_CAPACITY_EXHAUSTED', 'DAY_CHANGED'].includes(failure.code)) onEligibilityChanged?.();
       const stopped = controller.signal.aborted;
       const current = messagesRef.current.find((message) => message.id === assistantMessage.id) ?? assistantMessage;
       const failedAssistant = { ...current, status: stopped ? 'stopped' as const : 'failed' as const };

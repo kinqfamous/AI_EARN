@@ -43,6 +43,7 @@
     "test:request-origin": "node --experimental-strip-types --test tests/request-origin.test.mjs",
     "test:admin-endpoint-auth": "node --test tests/admin-endpoint-auth.test.mjs",
     "test:helius-retry": "node --test tests/helius-webhook-retry.test.mjs",
+    "test:free-chat-upgrade": "node --experimental-strip-types --test tests/free-chat-upgrade.test.mjs",
     "test:auth-captcha": "node --experimental-strip-types --test tests/auth-captcha.test.mjs",
     "test:auth-session": "node --experimental-strip-types --test tests/auth-session.test.mjs",
     "withdrawals:worker": "node --experimental-strip-types scripts/withdrawal-worker.mjs",

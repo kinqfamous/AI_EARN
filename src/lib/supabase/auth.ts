@@ -242,7 +242,7 @@ export async function refreshRejectedAccessToken() {
   return data.session;
 }
 
-function authErrorMessage(error: { message?: string; status?: number; code?: string }, operation: string) {
+function authErrorMessage(error: { message?: string; status?: number; code?: string; name?: string }, operation: string) {
   const status = error.status ?? 400;
   const message = error.message ?? '';
   const code = (error.code ?? '').toLowerCase();
@@ -252,15 +252,7 @@ function authErrorMessage(error: { message?: string; status?: number; code?: str
     projectReference: getSupabaseProjectReference(),
   });
   if (code === 'captcha_failed' || /captcha/i.test(message)) return 'Supabase could not verify the security check. Complete a fresh Turnstile challenge and retry.';
-  if (/already registered|user already exists|already been registered/i.test(message) || ['user_already_exists', 'email_exists'].includes(code)) return 'An account with this email may already exist. Try logging in.';
-  if (/username|profiles_username_normalized_unique/i.test(message)) return 'That username is unavailable or invalid.';
-  if (/invalid login credentials/i.test(message) || code === 'invalid_credentials') return 'Email or password is incorrect.';
-  if (/email not confirmed/i.test(message) || code === 'email_not_confirmed') return 'Please confirm your email before logging in.';
-  if (/password/i.test(message) || ['weak_password', 'password_too_short'].includes(code)) return 'Password does not meet the authentication requirements.';
-  if (/redirect.*(allow|url)|not allowed.*redirect/i.test(message)) return 'Supabase rejected the callback URL. Allow this site’s /auth/callback URL in Supabase Auth settings.';
-  if (/database error saving new user|error saving user/i.test(message)) return 'Supabase could not create the account in its database. Check that the auth/profile migrations and signup triggers are installed.';
-  if (status === 401 || status === 403 || /invalid.*api.*key|apikey/i.test(message)) return 'Supabase rejected the public API key. Check the project URL and publishable/anon key in .env.local.';
-  if (code === 'over_email_send_rate_limit') return 'Signup email delivery is temporarily rate-limited. Please wait before requesting another confirmation email.';
+  if (code === 'over_email_send_rate_limit') return operation === 'password_recovery' ? 'Password reset email delivery is temporarily rate-limited. Please wait before requesting another reset email.' : 'Signup email delivery is temporarily rate-limited. Please wait before requesting another confirmation email.';
   if (code === 'over_request_rate_limit') {
     if (operation === 'signup') return 'Too many signup requests from this network. Wait a few minutes before trying again.';
     if (operation === 'password_login') return 'Too many login requests from this network. Wait a few minutes before trying again.';
@@ -273,9 +265,22 @@ function authErrorMessage(error: { message?: string; status?: number; code?: str
     if (operation.startsWith('mfa_')) return 'Too many verification attempts. Wait before trying again.';
     return 'Supabase is temporarily rate-limiting this authentication request. Wait before trying again.';
   }
-  if (code === 'signup_disabled') return 'Email signups are disabled in this Supabase project. Enable signups under Auth settings.';
-  if (status >= 500) return `Supabase returned a server/database error (${code || `HTTP ${status}`}). Check the latest Auth and Postgres logs.`;
-  return `Supabase rejected the request (${code || `HTTP ${status}`}). Check the latest Auth logs for details.`;
+  if ((error.name === 'AuthRetryableFetchError' && !error.status) || error.status === 0 || code === 'authretryablefetcherror' || /failed to fetch|fetch failed|load failed/i.test(message)) return 'Could not connect to authentication. Check your connection, complete a fresh security check, and retry.';
+  if (operation === 'password_recovery' && ['user_not_found', 'email_not_confirmed'].includes(code)) return 'The reset request could not be completed. Please try again later.';
+  if (['email_send_failed', 'email_address_not_authorized'].includes(code) && operation === 'password_recovery') return 'Password reset email delivery is temporarily unavailable. Please try again later.';
+  if (/already registered|user already exists|already been registered/i.test(message) || ['user_already_exists', 'email_exists'].includes(code)) return 'Account creation could not be completed. Try logging in or requesting a password reset.';
+  if (/username|profiles_username_normalized_unique/i.test(message)) return 'That username is unavailable or invalid.';
+  if (/invalid login credentials/i.test(message) || code === 'invalid_credentials') return 'Email or password is incorrect.';
+  if (/email not confirmed/i.test(message) || code === 'email_not_confirmed') return 'Unable to sign in. Check your email and password, and confirm your email before logging in.';
+  if (/password/i.test(message) || ['weak_password', 'password_too_short'].includes(code)) return 'Password does not meet the authentication requirements.';
+  if (/redirect.*(allow|url)|not allowed.*redirect/i.test(message)) return 'This site cannot complete authentication right now. Please contact support.';
+  if (/database error saving new user|error saving user/i.test(message)) return 'Account creation is temporarily unavailable. Please try again later.';
+  if (status === 401 || status === 403 || /invalid.*api.*key|apikey/i.test(message)) return operation === 'password_update' ? 'Your recovery session has expired. Request a new reset link in this browser.' : 'Authentication could not be completed. Please try again later or contact support.';
+  if (code === 'signup_disabled') return 'Account creation is currently unavailable. Please try again later.';
+  if (status >= 500 && operation === 'password_recovery') return 'Password reset is temporarily unavailable. Please try again later.';
+  if (status >= 500) return 'Authentication is temporarily unavailable. Please try again later.';
+  if (['pkce_callback', 'password_update'].includes(operation) && ['flow_state_not_found', 'flow_state_expired', 'bad_code_verifier', 'pkce_code_verifier_not_found', 'session_not_found', 'user_not_found'].includes(code)) return 'This recovery or sign-in link is invalid or expired. Request a new link in this browser and try again.';
+  return 'The authentication request could not be completed. Please try again later.';
 }
 
 function unwrap<T extends { error: { message?: string; status?: number; code?: string } | null }>(result: T, operation: string) {
@@ -364,9 +369,11 @@ export async function exchangeCallbackCode(code: string) {
   currentSession = result.data.session;
   return result.data.session;
 }
-export async function requestPasswordReset(email: string) {
+export async function requestPasswordReset(email: string, captchaToken: string) {
+  if (!captchaToken.trim()) throw new Error('Complete the security check before requesting a password reset.');
   const result = unwrap(await getSupabaseBrowserClient().auth.resetPasswordForEmail(email, {
     redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
+    captchaToken,
   }), 'password_recovery');
   return result.data;
 }

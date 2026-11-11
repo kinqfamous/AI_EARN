@@ -1,0 +1,82 @@
+PASS login with valid CAPTCHA
+PASS /login: expired CAPTCHA is blocked and renewed
+PASS /login: failed verification, no reuse, rapid submission guard and successful retry
+PASS /login: network failure and 429 remain retryable
+PASS /forgot-password: expired CAPTCHA is blocked and renewed
+PASS /forgot-password: failed verification, no reuse, rapid submission guard and successful retry
+PASS /forgot-password: network failure and 429 remain retryable
+PASS incorrect password consumes token and allows a fresh challenge
+PASS script-load failure can be retried without page reload
+PASS widget error retries and removed callbacks cannot authorize submission
+PASS 270-second refresh and background-tab submission age guard
+PASS 320px touch viewport /login
+PASS 320px touch viewport /forgot-password
+PASS registration preserves CAPTCHA, password rules and email confirmation
+PASS password recovery PKCE callback and authenticated password completion
+PASS invalid recovery link cannot reach password update
+[
+  {
+    "name": "login with valid CAPTCHA",
+    "result": "PASS"
+  },
+  {
+    "name": "/login: expired CAPTCHA is blocked and renewed",
+    "result": "PASS"
+  },
+  {
+    "name": "/login: failed verification, no reuse, rapid submission guard and successful retry",
+    "result": "PASS"
+  },
+  {
+    "name": "/login: network failure and 429 remain retryable",
+    "result": "PASS"
+  },
+  {
+    "name": "/forgot-password: expired CAPTCHA is blocked and renewed",
+    "result": "PASS"
+  },
+  {
+    "name": "/forgot-password: failed verification, no reuse, rapid submission guard and successful retry",
+    "result": "PASS"
+  },
+  {
+    "name": "/forgot-password: network failure and 429 remain retryable",
+    "result": "PASS"
+  },
+  {
+    "name": "incorrect password consumes token and allows a fresh challenge",
+    "result": "PASS"
+  },
+  {
+    "name": "script-load failure can be retried without page reload",
+    "result": "PASS"
+  },
+  {
+    "name": "widget error retries and removed callbacks cannot authorize submission",
+    "result": "PASS"
+  },
+  {
+    "name": "270-second refresh and background-tab submission age guard",
+    "result": "PASS"
+  },
+  {
+    "name": "320px touch viewport /login",
+    "result": "PASS"
+  },
+  {
+    "name": "320px touch viewport /forgot-password",
+    "result": "PASS"
+  },
+  {
+    "name": "registration preserves CAPTCHA, password rules and email confirmation",
+    "result": "PASS"
+  },
+  {
+    "name": "password recovery PKCE callback and authenticated password completion",
+    "result": "PASS"
+  },
+  {
+    "name": "invalid recovery link cannot reach password update",
+    "result": "PASS"
+  }
+]

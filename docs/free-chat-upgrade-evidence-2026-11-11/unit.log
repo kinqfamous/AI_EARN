@@ -1,0 +1,116 @@
+(node:3) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/subscriptions/free-chat-upgrade.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+TAP version 13
+# Subtest: available Free reward slots never promote an exhausted allowance
+ok 1 - available Free reward slots never promote an exhausted allowance
+  ---
+  duration_ms: 1.017915
+  type: 'test'
+  ...
+# Subtest: daily exhaustion uses the authoritative active limit and usage
+ok 2 - daily exhaustion uses the authoritative active limit and usage
+  ---
+  duration_ms: 0.677826
+  type: 'test'
+  ...
+# Subtest: rolling cap takes precedence over daily exhaustion and does not invent a reset
+ok 3 - rolling cap takes precedence over daily exhaustion and does not invent a reset
+  ---
+  duration_ms: 0.252972
+  type: 'test'
+  ...
+# Subtest: starter subscriber is excluded even with an exhausted inherited Free bucket
+ok 4 - starter subscriber is excluded even with an exhausted inherited Free bucket
+  ---
+  duration_ms: 0.131648
+  type: 'test'
+  ...
+# Subtest: basic subscriber is excluded even with an exhausted inherited Free bucket
+ok 5 - basic subscriber is excluded even with an exhausted inherited Free bucket
+  ---
+  duration_ms: 0.075198
+  type: 'test'
+  ...
+# Subtest: pro subscriber is excluded even with an exhausted inherited Free bucket
+ok 6 - pro subscriber is excluded even with an exhausted inherited Free bucket
+  ---
+  duration_ms: 0.068385
+  type: 'test'
+  ...
+# Subtest: business subscriber is excluded even with an exhausted inherited Free bucket
+ok 7 - business subscriber is excluded even with an exhausted inherited Free bucket
+  ---
+  duration_ms: 0.100691
+  type: 'test'
+  ...
+# Subtest: elite subscriber is excluded even with an exhausted inherited Free bucket
+ok 8 - elite subscriber is excluded even with an exhausted inherited Free bucket
+  ---
+  duration_ms: 0.494669
+  type: 'test'
+  ...
+# Subtest: three active paid subscriptions never see the Free-only promotion
+ok 9 - three active paid subscriptions never see the Free-only promotion
+  ---
+  duration_ms: 0.25939
+  type: 'test'
+  ...
+# Subtest: logged out, loading, failed and missing entitlement snapshots remain hidden
+ok 10 - logged out, loading, failed and missing entitlement snapshots remain hidden
+  ---
+  duration_ms: 0.297553
+  type: 'test'
+  ...
+# Subtest: evidence belongs to the signed-in account and expires at its deadline
+ok 11 - evidence belongs to the signed-in account and expires at its deadline
+  ---
+  duration_ms: 0.14763
+  type: 'test'
+  ...
+# Subtest: malformed or incomplete authoritative eligibility cannot trigger the promotion
+ok 12 - malformed or incomplete authoritative eligibility cannot trigger the promotion
+  ---
+  duration_ms: 0.135062
+  type: 'test'
+  ...
+# Subtest: last chat, authoritative reset, upgrade, subscription expiry and halving transition
+ok 13 - last chat, authoritative reset, upgrade, subscription expiry and halving transition
+  ---
+  duration_ms: 0.078025
+  type: 'test'
+  ...
+# Subtest: pre-activation legacy RPC distinguishes the rolling cap through its authoritative Free rate
+ok 14 - pre-activation legacy RPC distinguishes the rolling cap through its authoritative Free rate
+  ---
+  duration_ms: 0.06513
+  type: 'test'
+  ...
+# Subtest: freshness deadlines use server time and existing reset, policy, reservation and subscription timestamps
+ok 15 - freshness deadlines use server time and existing reset, policy, reservation and subscription timestamps
+  ---
+  duration_ms: 0.201363
+  type: 'test'
+  ...
+# Subtest: both component variants render one transient card, exact usage, existing button styles and distinct labels
+ok 16 - both component variants render one transient card, exact usage, existing button styles and distinct labels
+  ---
+  duration_ms: 4.695721
+  type: 'test'
+  ...
+# Subtest: rolling cards never promise daily or midnight reset, and do not fabricate eligibility dates
+ok 17 - rolling cards never promise daily or midnight reset, and do not fabricate eligibility dates
+  ---
+  duration_ms: 1.017671
+  type: 'test'
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 107.139517

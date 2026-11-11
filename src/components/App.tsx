@@ -1,5 +1,7 @@
 'use client';
 
+import { FreeChatUpgradePrompt } from '@/components/FreeChatUpgradePrompt';
+import { entitlementValidUntil, getFreeChatUpgrade, type AuthoritativeChatEntitlements, type EntitlementLoadState, type FreeChatUpgrade } from '@/lib/subscriptions/free-chat-upgrade';
 import { rewardReplyLabel, rewardBudgetLabel } from '@/lib/subscriptions/reward-display';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
@@ -77,6 +79,8 @@ export function App() {
   }, []);
   const [accountEmail, setAccountEmail] = useState('');
   const [authReady, setAuthReady] = useState(false);
+  const [authenticatedUserId, setAuthenticatedUserId] = useState<string | null>(null);
+  const [entitlementLoad, setEntitlementLoad] = useState<EntitlementLoadState | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<PlanId>('starter');
   const [diamonds, setDiamonds] = useState('0');
   const [diamondBalanceLoaded, setDiamondBalanceLoaded] = useState(false);
@@ -101,29 +105,39 @@ export function App() {
   const [plansLoading, setPlansLoading] = useState(true);
   const [plansError, setPlansError] = useState('');
   const [policySync, setPolicySync] = useState<{ serverTime: string; nextAt: string | null; receivedAt: number } | null>(null);
-  const [entitlements, setEntitlements] = useState<EntitlementSummary>({
+  const [entitlements, setEntitlements] = useState<AuthoritativeChatEntitlements>({
     activeSubscriptions: [], activeSubscriptionCount: 0, dailyChatLimit: 0,
     eligibleDiamondsPerChat: 0, dailyDiamondPotential: 0, isFreeFallback: true,
   });
   const [subscriptionHistory, setSubscriptionHistory] = useState<Array<{ id: string; planId: string; status: string; activatedAt: string; expiresAt: string }>>([]);
-  const diamondRefreshInFlightRef = useRef<Promise<void> | null>(null);
+  const diamondRefreshInFlightRef = useRef(new Map<string, { promise: Promise<void>; refreshAgain: boolean }>());
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2600); };
   const refreshDiamondBalance = useCallback(async () => {
-    if (diamondRefreshInFlightRef.current) return diamondRefreshInFlightRef.current;
+    const userId = getAuthSession()?.user?.id;
+    if (!userId) { setEntitlementLoad(null); return; }
+    const existing = diamondRefreshInFlightRef.current.get(userId);
+    if (existing) { existing.refreshAgain = true; return existing.promise; }
+    const entry = { promise: Promise.resolve(), refreshAgain: false };
     const request = (async () => {
+    do {
+    entry.refreshAgain = false;
+    setEntitlementLoad({ userId, status: 'loading', validUntil: 0 });
     const session = await refreshAuthSession().catch(() => null);
     const token = session?.access_token ?? getAccessToken();
-    if (!token) return;
+    if (!token || getAuthSession()?.user?.id !== userId) return;
     try {
       const response = await fetch('/api/diamonds', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+      if (getAuthSession()?.user?.id !== userId) return;
       if (response.status === 401) {
         // An API 401 can also come from a temporary backend/auth outage. Keep
         // the refresh token and let Supabase's auth state determine validity.
         setDiamondBalanceUnavailable(true);
+        setEntitlementLoad({ userId, status: 'error', validUntil: 0 });
         return;
       }
-      if (!response.ok) { setDiamondBalanceUnavailable(true); return; }
+      if (!response.ok) { setDiamondBalanceUnavailable(true); setEntitlementLoad({ userId, status: 'error', validUntil: 0 }); return; }
       const data = await response.json() as { totalDiamonds?: string; availableDiamonds?: string; activity?: Array<{ id: string; type: string; diamonds: string; createdAt: string }>; subscriptions?: Array<{ id: string; plan_id: string; status: string; activated_at: string; expires_at: string }>; chatEntitlements?: (Omit<EntitlementSummary, 'dailyDiamondPotential'> & { dailyDiamondPotential?: number; dailyChats?: number }) | null };
+      if (getAuthSession()?.user?.id !== userId) return;
       const total = data.totalDiamonds ?? data.availableDiamonds;
       if (typeof total === 'string' && /^\d+(?:\.\d+)?$/.test(total)) {
         setDiamonds(total);
@@ -135,7 +149,7 @@ export function App() {
         date: new Date(item.createdAt).toISOString().slice(0, 10), status: 'Confirmed',
       })));
       if (Array.isArray(data.subscriptions)) setSubscriptionHistory(data.subscriptions.map((item) => ({ id: item.id, planId: item.plan_id, status: item.status, activatedAt: item.activated_at, expiresAt: item.expires_at })));
-      if (data.chatEntitlements) {
+      if (data.chatEntitlements && Array.isArray(data.chatEntitlements.activeSubscriptions)) {
         const serverEntitlements = data.chatEntitlements;
       const dailyDiamondPotential = Number.isSafeInteger(serverEntitlements.dailyDiamondPotential)
         ? serverEntitlements.dailyDiamondPotential!
@@ -146,16 +160,22 @@ export function App() {
             subscription.eligibleDiamondRate * subscription.dailyChatLimit,
           ), 0);
       setEntitlements({ ...serverEntitlements, dailyDiamondPotential });
+      setEntitlementLoad({ userId, status: document.visibilityState === 'visible' ? 'ready' : 'loading', validUntil: entitlementValidUntil({ ...serverEntitlements, dailyDiamondPotential }) });
       if (serverEntitlements.serverTime) setPolicySync({ serverTime: serverEntitlements.serverTime, nextAt: serverEntitlements.rewardPolicyNextAt ?? null, receivedAt: Date.now() });
       if (typeof data.chatEntitlements.dailyChats === 'number') setServerDailyChats(data.chatEntitlements.dailyChats);
-      }
+      } else setEntitlementLoad({ userId, status: 'error', validUntil: 0 });
     } catch {
-      setDiamondBalanceUnavailable(true);
+      if (getAuthSession()?.user?.id === userId) {
+        setDiamondBalanceUnavailable(true);
+        setEntitlementLoad({ userId, status: 'error', validUntil: 0 });
+      }
     }
+    } while (entry.refreshAgain && getAuthSession()?.user?.id === userId);
     })();
-    diamondRefreshInFlightRef.current = request;
+    entry.promise = request;
+    diamondRefreshInFlightRef.current.set(userId, entry);
     try { await request; }
-    finally { if (diamondRefreshInFlightRef.current === request) diamondRefreshInFlightRef.current = null; }
+    finally { if (diamondRefreshInFlightRef.current.get(userId) === entry) diamondRefreshInFlightRef.current.delete(userId); }
   }, []);
   const loadPlans = useCallback(async () => {
     setPlansLoading(true);
@@ -201,7 +221,8 @@ export function App() {
       }, ...current.filter((item) => item.id !== `chat-${userMessageId}`)]);
       notify(`+${credited} ${credited === 1 ? 'diamond' : 'diamonds'} added`);
     }
-  });
+  }, () => { void refreshDiamondBalance(); });
+  const freeChatUpgrade = !chat.isGenerating ? getFreeChatUpgrade(entitlements, entitlementLoad, authenticatedUserId) : null;
   const dailyChats = serverDailyChats ?? chat.dailyChats;
   const remainingChats = entitlements.remainingRewardSlots ?? Math.max(0, entitlements.dailyChatLimit - dailyChats);
   const limitReached = remainingChats <= 0;
@@ -254,6 +275,8 @@ export function App() {
     let active = true;
     const unsubscribe = subscribeAuthState((session, event) => {
       if (!active) return;
+      setAuthenticatedUserId(session?.user?.id ?? null);
+      if (event === 'SIGNED_OUT' || event === 'SIGNED_IN') setEntitlementLoad(null);
       if (session?.user?.email) setAccountEmail(session.user.email);
       if (event === 'SIGNED_OUT') {
         setAccountEmail('');
@@ -267,6 +290,7 @@ export function App() {
     void initializeAuthSession().then((session) => {
       if (!active) return;
       if (session?.user?.email) setAccountEmail(session.user.email);
+      setAuthenticatedUserId(session?.user?.id ?? null);
       setAuthReady(true);
     });
     return () => { active = false; unsubscribe(); };
@@ -296,11 +320,12 @@ export function App() {
       setDiamondBalanceUnavailable(false);
       setActivity([]);
       setServerDailyChats(null);
+      setEntitlementLoad(null);
       setEntitlements({ activeSubscriptions: [], activeSubscriptionCount: 0, dailyChatLimit: 0, eligibleDiamondsPerChat: 0, dailyDiamondPotential: 0, isFreeFallback: true });
       return;
     }
     void refreshDiamondBalance();
-    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') { void refreshDiamondBalance(); void loadPlans(); } };
+    const refreshWhenVisible = () => { setEntitlementLoad(null); if (document.visibilityState === 'visible') { void refreshDiamondBalance(); void loadPlans(); } };
     window.addEventListener('focus', refreshWhenVisible);
     window.addEventListener('diamond-wallet-changed', refreshWhenVisible);
     document.addEventListener('visibilitychange', refreshWhenVisible);
@@ -309,7 +334,7 @@ export function App() {
       window.removeEventListener('diamond-wallet-changed', refreshWhenVisible);
       document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
-  }, [auth, authReady, pathname, refreshDiamondBalance, loadPlans]);
+  }, [auth, authReady, authenticatedUserId, pathname, refreshDiamondBalance, loadPlans]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -368,12 +393,12 @@ export function App() {
     const serverNow = Date.parse(policySync.serverTime) + Date.now() - policySync.receivedAt;
     if (!Number.isFinite(serverNow)) return;
     const midnight = new Date(serverNow); midnight.setUTCHours(24, 0, 0, 0);
-    const deadlines = [midnight.getTime(), Date.parse(policySync.nextAt ?? ''), Date.parse(entitlements.freeNextEligibleAt ?? ''), Date.parse(entitlements.rewardReservationExpiresAt ?? '')]
+    const deadlines = [midnight.getTime(), Date.parse(policySync.nextAt ?? ''), Date.parse(entitlements.freeNextEligibleAt ?? ''), Date.parse(entitlements.rewardReservationExpiresAt ?? ''), ...entitlements.activeSubscriptions.map(subscription => Date.parse(subscription.expiresAt))]
       .filter((timestamp) => Number.isFinite(timestamp) && timestamp > serverNow);
     const timer = window.setTimeout(() => { void loadPlans(); void refreshDiamondBalance(); },
-      Math.min(2147483647, Math.max(1000, Math.min(...deadlines) - serverNow + 200)));
+      Math.min(2147483647, Math.max(1000, Math.min(Math.min(...deadlines) - serverNow, entitlementLoad?.status === 'ready' && entitlementLoad.validUntil > 0 ? entitlementLoad.validUntil - Date.now() : Infinity) + 200)));
     return () => window.clearTimeout(timer);
-  }, [policySync, entitlements.freeNextEligibleAt, entitlements.rewardReservationExpiresAt, loadPlans, refreshDiamondBalance]);
+  }, [policySync, entitlementLoad, entitlements.freeNextEligibleAt, entitlements.rewardReservationExpiresAt, entitlements.activeSubscriptions, loadPlans, refreshDiamondBalance]);
 
   const goto = (href: string) => router.push(href);
 
@@ -469,12 +494,12 @@ export function App() {
       <div className={`content ${pathname === '/chat' ? 'content-chat' : ''}`}>
         {['/dashboard', '/', '/premium'].includes(pathname) && <FreeRewardNotice entitlements={entitlements}/>}
         {managementPath && <ManagementPage path={pathname} role={managementRole} bootstrapAvailable={bootstrapAvailable && pathname === '/admin'} onBootstrap={bootstrap} notificationCounts={adminNotificationCounts}/>}
-        {(pathname === '/dashboard' || pathname === '/') && <Dashboard username={username} entitlements={entitlements} diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} dailyChats={dailyChats} remainingChats={remainingChats} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={activity} chat={chat}/>}
+        {(pathname === '/dashboard' || pathname === '/') && <Dashboard upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} dailyChats={dailyChats} remainingChats={remainingChats} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={activity} chat={chat}/>}
         {pathname.startsWith('/earn-more/social/') && <SocialTaskPage taskId={pathname.split('/')[3] ?? ''}/>}
         {pathname === '/earn-more/diamond-flip' && <DiamondFlipPage view="game"/>}
         {pathname === '/earn-more/diamond-flip/liquidity' && <DiamondFlipPage view="liquidity"/>}
         {pathname.startsWith('/earn-more') && !pathname.startsWith('/earn-more/diamond-flip') && !pathname.startsWith('/earn-more/social/') && <EarnMorePage view={pathname === '/earn-more/my-predictions' ? 'history' : pathname === '/earn-more/predict-number' ? 'game' : 'landing'}/>}
-        {pathname === '/chat' && <Chat chat={chat} diamonds={diamonds} dailyChats={dailyChats} input={chatInput} setInput={setChatInput} send={recordChat} entitlements={entitlements} remainingChats={remainingChats} limitReached={limitReached} history={mobileHistory} setHistory={setMobileHistory} notify={notify} goto={goto}/>}
+        {pathname === '/chat' && <Chat upgradePrompt={freeChatUpgrade} chat={chat} diamonds={diamonds} dailyChats={dailyChats} input={chatInput} setInput={setChatInput} send={recordChat} entitlements={entitlements} remainingChats={remainingChats} limitReached={limitReached} history={mobileHistory} setHistory={setMobileHistory} notify={notify} goto={goto}/>}
         {pathname === '/deposit' && <Deposit plans={plans} plansAvailable={plansAvailable} plansLoading={plansLoading} plansError={plansError} retryPlans={loadPlans} selectedPlan={selectedPlan} setSelectedPlan={setSelectedPlan} status={depositStatus} setStatus={setDepositStatus} notify={notify} copy={copy} goto={goto}/>}
         {pathname === '/withdraw' && <WithdrawalPage/>}
         {pathname === '/premium' && <MembershipPage plans={plans} promotions={promotions} plansAvailable={plansAvailable} plansLoading={plansLoading} plansError={plansError} retryPlans={loadPlans} entitlements={entitlements} subscriptions={subscriptionHistory} setSelectedPlan={setSelectedPlan} goto={goto}/>}
@@ -482,7 +507,7 @@ export function App() {
         {pathname === '/referrals' && <ReferralPage accessToken={typeof window !== 'undefined' ? getAccessToken() ?? undefined : undefined} refreshDiamondBalance={refreshDiamondBalance}/>}
         {pathname === '/leaderboard' && <><div className="mobile-shortcuts ranks-shortcut"><Button kind="primary" onClick={() => goto('/rewards')}><Diamond size={17}/> Diamond rewards</Button></div><LeaderboardPage/></>}
         {pathname === '/settings' && <><SettingsPage username={username} email={accountEmail} setUsername={setUsername} wallet={wallet} setWallet={setWallet} notify={notify} accessToken={typeof window !== 'undefined' ? getAccessToken() : null} managementRole={managementRole} goto={goto} darkMode={darkMode} setDarkMode={setDarkMode}/><PayoutVisibilitySetting accessToken={typeof window !== 'undefined' ? getAccessToken() : null} notify={notify}/><AboutFaqSections/><section className="card" style={{ marginTop: 18 }}><h3 className="section-title">Account</h3><p className="help" style={{ margin: '10px 0 16px' }}>Sign out of your AI EARN account on this device.</p><Button onClick={() => { void logout().finally(() => { setAccountEmail(''); goto('/login'); }); }}><LogOut size={16}/> Log out</Button></section></>}
-        {!managementPath && !['/dashboard', '/', '/chat', '/deposit', '/withdraw', '/premium', '/rewards', '/referrals', '/leaderboard', '/settings'].includes(pathname) && !pathname.startsWith('/earn-more') && <Dashboard username={username} entitlements={entitlements} diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} dailyChats={dailyChats} remainingChats={remainingChats} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={activity} chat={chat}/>}
+        {!managementPath && !['/dashboard', '/', '/chat', '/deposit', '/withdraw', '/premium', '/rewards', '/referrals', '/leaderboard', '/settings'].includes(pathname) && !pathname.startsWith('/earn-more') && <Dashboard upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} dailyChats={dailyChats} remainingChats={remainingChats} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={activity} chat={chat}/>}
       </div>
     </main>{!managementPath && <MobileNav pathname={pathname} managementRole={managementRole} />}{toast && <div className="toast" role="status">{toast}</div>}
   </div>;
@@ -490,7 +515,7 @@ export function App() {
 
 function MobileNav({ pathname, managementRole }: { pathname: string; managementRole: 'super_admin' | 'moderator' | null }) { const items = [['Home', '/dashboard', Home], ['Chat', '/chat', MessageCircle], ['Wallet', '/deposit', Wallet], ['Plans', '/premium', Crown], ['Ranks', '/leaderboard', Trophy], ['Settings', '/settings', Settings]] as Array<[string, string, typeof Home]>; if (managementRole) items.push([managementRole === 'super_admin' ? 'Admin' : 'Moderator', managementRole === 'super_admin' ? '/admin' : '/moderator', ShieldCheck]); return <nav className={`mobile-nav ${managementRole ? 'mobile-nav-staff' : ''}`}>{items.map(([label, href, Icon]) => <Link key={href} href={href} className={pathname === href ? 'active' : ''}><Icon/>{label}</Link>)}</nav>; }
 
-function Dashboard({ username, entitlements, diamonds, diamondBalanceLoaded, diamondBalanceUnavailable, todayEarned, dailyChats, remainingChats, input, setInput, send, goto, activity, chat }: { username: string; entitlements: EntitlementSummary; diamonds: string; diamondBalanceLoaded: boolean; diamondBalanceUnavailable: boolean; todayEarned: number; dailyChats: number; remainingChats: number; input: string; setInput: (s: string) => void; send: () => void; goto: (s: string) => void; activity: Activity[]; chat: ReturnType<typeof useDailyChat> }) {
+function Dashboard({ upgradePrompt, username, entitlements, diamonds, diamondBalanceLoaded, diamondBalanceUnavailable, todayEarned, dailyChats, remainingChats, input, setInput, send, goto, activity, chat }: { upgradePrompt: FreeChatUpgrade | null; username: string; entitlements: EntitlementSummary; diamonds: string; diamondBalanceLoaded: boolean; diamondBalanceUnavailable: boolean; todayEarned: number; dailyChats: number; remainingChats: number; input: string; setInput: (s: string) => void; send: () => void; goto: (s: string) => void; activity: Activity[]; chat: ReturnType<typeof useDailyChat> }) {
   const earnMoreNotifications = useEarnMoreNotifications();
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
@@ -503,12 +528,12 @@ function Dashboard({ username, entitlements, diamonds, diamondBalanceLoaded, dia
     <div className="grid2"><div className="card balance"><div className="card-label"><span>Total Diamond Balance</span><Diamond/></div><div className="big-number">{diamondBalanceLoaded ? formatTotalDiamonds(diamonds) : '—'} <span style={{ color: '#a77e00' }}>◆</span></div>{diamondBalanceUnavailable && <div className="card-foot">Balance refresh failed; retrying automatically.</div>}</div><div className="card"><div className="card-label"><span>Diamonds Earned Today</span><Diamond/></div><div className="big-number">+{todayEarned.toLocaleString()}</div><div className="card-foot">Confirmed diamonds credited today · {entitlements.isFreeFallback ? 'Free plan' : `${entitlements.activeSubscriptionCount} active subscriptions`}</div><div className="progress"><span style={{ width: `${Math.min(100, (dailyChats / entitlements.dailyChatLimit) * 100)}%` }}/></div><div className="card-foot" style={{ marginTop: 8 }}>Chats today: {dailyChats} / {entitlements.dailyChatLimit} · <b>{remainingChats} remaining</b></div><div className="card-foot" style={{ marginTop: 5 }}>Daily chat limit resets at 00:00 UTC · in {resetCountdown}</div></div></div>
     <div className="three"><div className="mini-card"><small>Active subscriptions</small><b>{entitlements.activeSubscriptionCount} active</b></div><div className="mini-card"><small>Combined daily chats</small><b>{entitlements.dailyChatLimit}</b></div><div className="mini-card"><small>{rewardBudgetLabel(entitlements.policyActive)}</small><b>{entitlements.dailyDiamondPotential.toLocaleString()} ◆ max</b><small>Subject to daily and rolling caps. Rewards vary by eligible chat; the remaining budget is shown above.</small></div></div>
     <div className="actions"><Button kind="primary" onClick={() => goto('/deposit')}><ArrowDownToLine/> Subscribe with USDC</Button><Button onClick={() => goto('/withdraw')}><ArrowUpRight/> Diamond wallet</Button></div>
-    <div className="section-row"><h3 className="section-title">AI Chat</h3><Link href="/chat" className="subtle-link">View Full Chat <ChevronRight size={14}/></Link></div><div className="card chat-card"><div className="assistant-head" style={{ flexWrap: 'wrap' }}><div className="assistant-icon"><Sparkles/></div><div><strong>AI EARN Assistant</strong><small>AI EARN chat · daily history resets at 00:00 UTC</small></div><span style={{ marginLeft: 'auto' }}><Badge>{rewardReplyLabel(entitlements)}</Badge></span></div><div className="dashboard-chat-preview">{chat.latestTwo.length ? chat.latestTwo.map((message) => <div key={message.id} className={`preview-line ${message.role === 'user' ? 'from-user' : ''}`}><strong>{message.role === 'user' ? 'You' : 'AI EARN'}</strong><span>{message.content || (message.status === 'streaming' ? 'Thinking…' : 'Waiting for response…')}</span></div>) : <div className="bubble">Start a conversation. Your latest two messages will appear here.</div>}</div>{chat.error && <div className="error" role="alert" style={{ marginBottom: 10 }}>{chat.error} <Link href="/chat" className="subtle-link">Open full chat to retry</Link></div>}<div className="chat-input"><input className="input" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send(); }} placeholder={sendDisabled ? 'Chat unavailable while generating or at daily limit' : 'Message AI EARN...'} disabled={sendDisabled}/><button className="send" onClick={send} aria-label="Send message" disabled={sendDisabled || !input.trim()}><Send size={17}/></button></div></div>
+    <div className="section-row"><h3 className="section-title">AI Chat</h3><Link href="/chat" className="subtle-link">View Full Chat <ChevronRight size={14}/></Link></div><div className="card chat-card"><div className="assistant-head" style={{ flexWrap: 'wrap' }}><div className="assistant-icon"><Sparkles/></div><div><strong>AI EARN Assistant</strong><small>AI EARN chat · daily history resets at 00:00 UTC</small></div><span style={{ marginLeft: 'auto' }}><Badge>{rewardReplyLabel(entitlements)}</Badge></span></div><div className="dashboard-chat-preview">{chat.latestTwo.length ? chat.latestTwo.map((message) => <div key={message.id} className={`preview-line ${message.role === 'user' ? 'from-user' : ''}`}><strong>{message.role === 'user' ? 'You' : 'AI EARN'}</strong><span>{message.content || (message.status === 'streaming' ? 'Thinking…' : 'Waiting for response…')}</span></div>) : <div className="bubble">Start a conversation. Your latest two messages will appear here.</div>}</div><FreeChatUpgradePrompt prompt={upgradePrompt} variant="home" goto={goto}/>{chat.error && <div className="error" role="alert" style={{ marginBottom: 10 }}>{chat.error} <Link href="/chat" className="subtle-link">Open full chat to retry</Link></div>}<div className="chat-input"><input className="input" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send(); }} placeholder={sendDisabled ? 'Chat unavailable while generating or at daily limit' : 'Message AI EARN...'} disabled={sendDisabled}/><button className="send" onClick={send} aria-label="Send message" disabled={sendDisabled || !input.trim()}><Send size={17}/></button></div></div>
     <div className="section-row"><h3 className="section-title">Recent diamond activity</h3><Link href="/rewards" className="subtle-link">View rewards <ChevronRight size={14}/></Link></div><DailyActivityTable activity={activity}/><p className="footer-note">Chat history is saved to your AI EARN account. Confirmed diamond activity is recorded in your account wallet.</p>
   </>;
 }
 
-function Chat({ chat, diamonds, dailyChats, input, setInput, send, entitlements, remainingChats, limitReached, history, setHistory, notify, goto }: { chat: ReturnType<typeof useDailyChat>; diamonds: string; dailyChats: number; input: string; setInput: (s: string) => void; send: () => void; entitlements: EntitlementSummary; remainingChats: number; limitReached: boolean; history: boolean; setHistory: (s: boolean) => void; notify: (s: string) => void; goto: (s: string) => void }) {
+function Chat({ upgradePrompt, chat, diamonds, dailyChats, input, setInput, send, entitlements, remainingChats, limitReached, history, setHistory, notify, goto }: { upgradePrompt: FreeChatUpgrade | null; chat: ReturnType<typeof useDailyChat>; diamonds: string; dailyChats: number; input: string; setInput: (s: string) => void; send: () => void; entitlements: EntitlementSummary; remainingChats: number; limitReached: boolean; history: boolean; setHistory: (s: boolean) => void; notify: (s: string) => void; goto: (s: string) => void }) {
   const messagesRef = useRef<HTMLDivElement>(null);
   const initialScrollDone = useRef(false);
   const userScrolled = useRef(false);
@@ -524,7 +549,7 @@ function Chat({ chat, diamonds, dailyChats, input, setInput, send, entitlements,
   }, [chat.activeMessages.length]);
   const copyResponse = (content: string) => { void navigator.clipboard?.writeText(content); notify('Response copied'); };
   const activeSource = chat.conversations.find((conversation) => conversation.id === chat.activeConversationId)?.source;
-  return <><div className="pagehead"><h2>AI Chat</h2><p>Your saved conversations from the last 30 days. Daily chat quota resets at 00:00 UTC.</p></div><div className="chat-layout"><aside className={`history ${history ? 'mobile-open' : ''}`}><Button kind="primary" className="btn-wide" onClick={() => { messagesRef.current?.scrollTo({ top: 0 }); chat.newChat(); setInput(''); setHistory(false); }}><Plus size={16}/> New chat</Button><p className="eyebrow" style={{ padding: '4px 10px' }}>SAVED CHATS · 30 DAYS</p>{chat.conversations.length ? chat.conversations.map((conversation) => <div key={conversation.id} className={`history-entry ${chat.activeConversationId === conversation.id ? 'selected' : ''}`}><div className="history-entry-copy"><button className="history-item" onClick={() => { chat.selectConversation(conversation.id); setHistory(false); }}>{conversation.title}</button><small>{conversation.utcDate} UTC{conversation.source === 'legacy' ? ' · Imported browser history (unverified)' : conversation.source === 'unverified' || !conversation.source ? ' · History unverified' : ''}</small></div><button className="history-delete" aria-label={`Delete ${conversation.title}`} onClick={() => { if (window.confirm('Delete this conversation from your AI EARN account?')) void chat.deleteConversation(conversation.id); }}><X size={14}/></button></div>) : <div className="help" style={{ padding: 10 }}>No saved conversations yet.</div>}<div className="notice" style={{ marginTop: 20 }}>Chat history is saved to your AI EARN account. Imported browser chats and records without server proof are marked unverified. Only the most recent 30 days are kept.</div></aside><section className="conversation"><button type="button" className="iconbtn chat-history-pinned" onClick={() => setHistory(!history)} aria-label="Conversation history" title="Conversation history"><Menu size={17}/></button><div ref={messagesRef} className="messages" onScroll={() => { userScrolled.current = true; }}><div className="chat-scroll-top"><div className="chat-assistant-header" style={{ borderBottom: '1px solid #eee', padding: '15px 18px', display: 'flex', alignItems: 'center', gap: 9 }}><div className="assistant-icon" style={{ height: 32, width: 32 }}><Sparkles size={16}/></div><b style={{ fontSize: 14 }}>AI EARN Assistant</b><span style={{ marginLeft: 'auto' }}><Badge>{activeSource === 'legacy' ? 'Imported browser history · unverified' : activeSource === 'unverified' || !activeSource && chat.activeConversationId ? 'History unverified' : activeSource === 'draft' ? 'Saving chat…' : 'AI EARN · response verified'}</Badge></span></div><div className="chat-quota"><span><b>Diamond balance:</b> {formatTotalDiamonds(diamonds)} ◆</span><span><b>Chats Today:</b> {dailyChats} / {entitlements.dailyChatLimit}</span><span><b>Remaining Chats:</b> {remainingChats}</span><span>{rewardReplyLabel(entitlements)}</span><span><b>{rewardBudgetLabel(entitlements.policyActive)}:</b> {entitlements.dailyDiamondPotential.toLocaleString()} ◆</span><span><b>Active plans:</b> {entitlements.activeSubscriptionCount} active</span></div></div>{chat.activeMessages.length ? chat.activeMessages.map((message) => <div key={message.id} className={`message ${message.role === 'user' ? 'user' : ''}`}><small>{message.role === 'user' ? 'You' : 'AI EARN Assistant'} · {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>{message.content || (message.status === 'streaming' ? <span className="typing-indicator">Thinking<span>…</span></span> : '')}{message.status === 'failed' && <div className="message-error">Response failed. {(activeSource === 'verified' || activeSource === 'draft') && message.role === 'user' && <button onClick={() => void chat.retryMessage(message.id, entitlements.policyActive ? dailyChats + remainingChats : entitlements.dailyChatLimit)}>Retry</button>}</div>}{message.status === 'stopped' && <div className="message-error">Generation stopped. {(activeSource === 'verified' || activeSource === 'draft') && message.role === 'user' && <button onClick={() => void chat.retryMessage(message.id, entitlements.policyActive ? dailyChats + remainingChats : entitlements.dailyChatLimit)}>Retry</button>}</div>}{message.role === 'assistant' && message.content && <button className="message-copy" onClick={() => copyResponse(message.content)} aria-label="Copy response"><Copy size={14}/> Copy</button>}</div>) : <div className="chat-empty"><div className="assistant-icon"><Sparkles/></div><h3>Start a new conversation</h3><p>Ask anything to begin your daily chat with AI EARN.</p></div>}{chat.error && <div className="notice" role="alert">{chat.error}</div>}{entitlements.freeRollingCapReached && <FreeRewardNotice entitlements={entitlements}/>}{limitReached && !entitlements.freeRollingCapReached && <div className="notice"><b>Daily chat limit reached.</b> Your quota resets at 00:00 UTC.<div style={{ marginTop: 10 }}><Button kind="primary" onClick={() => goto('/premium')}>Upgrade plan <ChevronRight size={15}/></Button></div></div>}</div><div className="composer"><textarea className="input" rows={1} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder={limitReached ? 'Daily chat limit reached' : 'Ask anything...'} disabled={limitReached || chat.isGenerating}/>{chat.isGenerating ? <button className="send stop-send" onClick={chat.stopGeneration} aria-label="Stop generation"><X size={18}/></button> : <button className="send" onClick={send} aria-label="Send" disabled={limitReached || !input.trim()}><Send size={18}/></button>}</div></section></div></>;
+  return <><div className="pagehead"><h2>AI Chat</h2><p>Your saved conversations from the last 30 days. Daily chat quota resets at 00:00 UTC.</p></div><div className="chat-layout"><aside className={`history ${history ? 'mobile-open' : ''}`}><Button kind="primary" className="btn-wide" onClick={() => { messagesRef.current?.scrollTo({ top: 0 }); chat.newChat(); setInput(''); setHistory(false); }}><Plus size={16}/> New chat</Button><p className="eyebrow" style={{ padding: '4px 10px' }}>SAVED CHATS · 30 DAYS</p>{chat.conversations.length ? chat.conversations.map((conversation) => <div key={conversation.id} className={`history-entry ${chat.activeConversationId === conversation.id ? 'selected' : ''}`}><div className="history-entry-copy"><button className="history-item" onClick={() => { chat.selectConversation(conversation.id); setHistory(false); }}>{conversation.title}</button><small>{conversation.utcDate} UTC{conversation.source === 'legacy' ? ' · Imported browser history (unverified)' : conversation.source === 'unverified' || !conversation.source ? ' · History unverified' : ''}</small></div><button className="history-delete" aria-label={`Delete ${conversation.title}`} onClick={() => { if (window.confirm('Delete this conversation from your AI EARN account?')) void chat.deleteConversation(conversation.id); }}><X size={14}/></button></div>) : <div className="help" style={{ padding: 10 }}>No saved conversations yet.</div>}<div className="notice" style={{ marginTop: 20 }}>Chat history is saved to your AI EARN account. Imported browser chats and records without server proof are marked unverified. Only the most recent 30 days are kept.</div></aside><section className="conversation"><button type="button" className="iconbtn chat-history-pinned" onClick={() => setHistory(!history)} aria-label="Conversation history" title="Conversation history"><Menu size={17}/></button><div ref={messagesRef} className="messages" onScroll={() => { userScrolled.current = true; }}><div className="chat-scroll-top"><div className="chat-assistant-header" style={{ borderBottom: '1px solid #eee', padding: '15px 18px', display: 'flex', alignItems: 'center', gap: 9 }}><div className="assistant-icon" style={{ height: 32, width: 32 }}><Sparkles size={16}/></div><b style={{ fontSize: 14 }}>AI EARN Assistant</b><span style={{ marginLeft: 'auto' }}><Badge>{activeSource === 'legacy' ? 'Imported browser history · unverified' : activeSource === 'unverified' || !activeSource && chat.activeConversationId ? 'History unverified' : activeSource === 'draft' ? 'Saving chat…' : 'AI EARN · response verified'}</Badge></span></div><div className="chat-quota"><span><b>Diamond balance:</b> {formatTotalDiamonds(diamonds)} ◆</span><span><b>Chats Today:</b> {dailyChats} / {entitlements.dailyChatLimit}</span><span><b>Remaining Chats:</b> {remainingChats}</span><span>{rewardReplyLabel(entitlements)}</span><span><b>{rewardBudgetLabel(entitlements.policyActive)}:</b> {entitlements.dailyDiamondPotential.toLocaleString()} ◆</span><span><b>Active plans:</b> {entitlements.activeSubscriptionCount} active</span></div></div>{chat.activeMessages.length ? chat.activeMessages.map((message) => <div key={message.id} className={`message ${message.role === 'user' ? 'user' : ''}`}><small>{message.role === 'user' ? 'You' : 'AI EARN Assistant'} · {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>{message.content || (message.status === 'streaming' ? <span className="typing-indicator">Thinking<span>…</span></span> : '')}{message.status === 'failed' && <div className="message-error">Response failed. {(activeSource === 'verified' || activeSource === 'draft') && message.role === 'user' && <button onClick={() => void chat.retryMessage(message.id, entitlements.policyActive ? dailyChats + remainingChats : entitlements.dailyChatLimit)}>Retry</button>}</div>}{message.status === 'stopped' && <div className="message-error">Generation stopped. {(activeSource === 'verified' || activeSource === 'draft') && message.role === 'user' && <button onClick={() => void chat.retryMessage(message.id, entitlements.policyActive ? dailyChats + remainingChats : entitlements.dailyChatLimit)}>Retry</button>}</div>}{message.role === 'assistant' && message.content && <button className="message-copy" onClick={() => copyResponse(message.content)} aria-label="Copy response"><Copy size={14}/> Copy</button>}</div>) : <div className="chat-empty"><div className="assistant-icon"><Sparkles/></div><h3>Start a new conversation</h3><p>Ask anything to begin your daily chat with AI EARN.</p></div>}{chat.error && <div className="notice" role="alert">{chat.error}</div>}<FreeChatUpgradePrompt prompt={upgradePrompt} variant="full" goto={goto}/>{limitReached && !upgradePrompt && entitlements.dailyChatLimit > 0 && <div className="notice">Your eligible reward chat capacity has been used. Check your daily and subscription reward limits.</div>}</div><div className="composer"><textarea className="input" rows={1} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder={limitReached ? 'Daily chat limit reached' : 'Ask anything...'} disabled={limitReached || chat.isGenerating}/>{chat.isGenerating ? <button className="send stop-send" onClick={chat.stopGeneration} aria-label="Stop generation"><X size={18}/></button> : <button className="send" onClick={send} aria-label="Send" disabled={limitReached || !input.trim()}><Send size={18}/></button>}</div></section></div></>;
 }
 
 function ActivityTable({ activity }: { activity: Activity[] }) { return <div className="tablewrap"><table className="table"><thead><tr><th>Activity</th><th>Date (UTC)</th><th>Diamonds</th><th>Status</th></tr></thead><tbody>{activity.length ? activity.map((item) => <tr key={item.id}><td>{item.type}</td><td>{item.when}</td><td>+{item.diamonds} ◆</td><td><Badge>{item.status}</Badge></td></tr>) : <tr><td colSpan={4} style={{ color: '#888' }}>No diamond activity yet. Complete an eligible chat to see an activity event.</td></tr>}</tbody></table></div>; }
@@ -617,6 +642,7 @@ function Deposit({ plans, plansAvailable, plansLoading, plansError, retryPlans, 
   const [promoCode, setPromoCode] = useState('');
   const [showManualReview, setShowManualReview] = useState(false);
   const [clockMs, setClockMs] = useState(() => Date.now());
+  useEffect(() => { if (intent?.status === 'approved') window.dispatchEvent(new Event('diamond-wallet-changed')); }, [intent?.status]);
   const paidPlans = plans.filter((item) => item.enabled && item.monthlyPriceUsdc > 0);
   const chosen = paidPlans.find((item) => item.id === selectedPlan) ?? paidPlans[0] ?? null;
   useEffect(() => {
@@ -979,7 +1005,7 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
   useEffect(() => { setTerms(false); }, [path]);
   useEffect(() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(''); setCaptchaReset((value) => value + 1); }, [path]);
   const setCaptchaWidgetStatus = (status: TurnstileWidgetStatus) => { captchaWidgetStatusRef.current = status; };
-  const beginCaptchaAttempt = (flow: 'signup' | 'password_login') => {
+  const beginCaptchaAttempt = (flow: 'signup' | 'password_login' | 'password_recovery') => {
     const proof = captchaProofRef.current;
     const ageMs = proof ? Math.max(0, Date.now() - proof.issuedAt) : null;
     console.info('[auth-diagnostic]', {
@@ -988,7 +1014,7 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
       projectReference: getSupabaseProjectReference(), siteKeyHint: getTurnstileSiteKeyHint(),
     });
     if (authAttemptInFlightRef.current) return null;
-    if (!proof?.token || ageMs === null || ageMs >= 5 * 60 * 1000) {
+    if (!proof?.token || ageMs === null || ageMs >= 270_000) {
       captchaProofRef.current = null;
       setCaptchaToken('');
       setCaptchaReset((value) => value + 1);
@@ -1019,7 +1045,7 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
       authAttemptInFlightRef.current = true; setBusy(true); try { await updatePassword(enteredPassword); goto('/dashboard'); notify('Password updated successfully.'); } catch (e) { setError(e instanceof Error ? e.message : 'Password update failed.'); } finally { authAttemptInFlightRef.current = false; setBusy(false); } return;
     }
     if (!email.includes('@')) { setError('Enter a valid email address.'); return; }
-    if (forgot) { authAttemptInFlightRef.current = true; setBusy(true); try { await requestPasswordReset(email); goto('/verify-email'); notify('If the account exists, password reset instructions have been sent.'); } catch (e) { setError(e instanceof Error ? e.message : 'Password reset could not be requested.'); } finally { authAttemptInFlightRef.current = false; setBusy(false); } return; }
+    if (forgot) { const captchaForRequest = beginCaptchaAttempt('password_recovery'); if (!captchaForRequest) return; setBusy(true); try { await requestPasswordReset(email, captchaForRequest); goto('/verify-email'); notify('If the account exists, password reset instructions have been sent.'); } catch (e) { setError(e instanceof Error ? e.message : 'Password reset could not be requested.'); } finally { finishCaptchaAttempt(); setBusy(false); } return; }
     if (register) {
       if (!/^[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)*$/.test(username) || username.length < 3 || username.length > 20) { setError('Use 3–20 letters or numbers, with single underscores between words.'); return; }
       if (enteredPassword.length < 8 || !/[A-Z]/.test(enteredPassword) || !/[a-z]/.test(enteredPassword) || !/[0-9]/.test(enteredPassword)) { setError('Use 8+ characters with uppercase, lowercase, and a number.'); return; }
@@ -1038,7 +1064,7 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
       notify('Signed in successfully.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Login failed. Please retry.'); } finally { finishCaptchaAttempt(); setBusy(false); }
   };
-  return <main className="auth-screen"><section className="auth-card"><div className="auth-logo"><Brand/></div>{callback ? <><h1>Confirming your account</h1><p className="auth-sub">Verifying your secure sign-in link…</p><div className="notice">Keep this page open while confirmation completes.</div></> : verify ? <><h1>Check your inbox</h1><p className="auth-sub">If the address is valid, we sent you an email with your confirmation or password reset link.</p><div className="notice">Your account is not signed in until you complete the email link.</div><Button className="btn-wide" onClick={() => goto('/login')} style={{ marginTop: 18 }}>Return to log in</Button></> : <><h1>{reset ? 'Choose a new password' : forgot ? 'Reset your password' : register ? 'Create your account' : 'Welcome back'}</h1><p className="auth-sub">Chat with AI. Earn diamonds. Explore rewards.</p>{!forgot && <div className="tabs"><button className={register ? 'active' : ''} onClick={() => goto('/register')}>Sign Up</button><button className={!register ? 'active' : ''} onClick={() => goto('/login')}>Log In</button></div>}<form className="form" onSubmit={submit}>{register && <><Field label="Username" placeholder="Choose a username" value={username} onChange={setLocalUsername} help={usernameAvailability || '3–20 letters and numbers; single underscores allowed between words.'}/></>}{register && <Field label="Referral code (optional)" placeholder="Enter a friend’s code" value={referralCode} onChange={setReferralCode} help="Referral attribution will be saved after email confirmation."/>}{!reset && <Field label="Email address" placeholder="you@example.com" type="email" value={email} onChange={setEmail}/>}{!forgot && <div className="field"><label>Password</label><div style={{ position: 'relative' }}><input ref={passwordInput} className="input" style={{ paddingRight: 48 }} type={showPass ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={register || reset ? 'new-password' : 'current-password'} placeholder="Enter your password"/><button type="button" aria-label="Show or hide password" onClick={() => setShowPass(!showPass)} style={{ position: 'absolute', right: 12, top: 12, border: 0, background: 'none', color: '#888' }}>{showPass ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></div>}{(register || reset) && <div className="field"><label>Confirm password</label><input ref={confirmInput} className="input" type={showPass ? 'text' : 'password'} autoComplete="new-password" placeholder="Confirm your password" value={confirm} onChange={event => setConfirm(event.target.value)}/></div>}{register && <div className="signup-terms"><label className="checkrow"><input type="checkbox" checked={terms} required onChange={(event) => setTerms(event.target.checked)}/> I agree to the Terms &amp; Conditions.</label><button type="button" className="subtle-link terms-review" aria-haspopup="dialog" onClick={() => setShowTerms(true)}>Review Terms &amp; Conditions</button></div>}{!register && !forgot && !reset && <div className="checkrow" style={{ justifyContent: 'space-between' }}><label className="checkrow"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)}/> Keep me signed in on this device</label><a className="subtle-link" href="/forgot-password">Forgot password?</a></div>}{(register || (!forgot && !reset)) && <><TurnstileWidget resetKey={captchaReset} onToken={(token) => { captchaProofRef.current = { token, issuedAt: Date.now() }; setCaptchaToken(token); setCaptchaError(''); setError(''); }} onExpired={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaReset((value) => value + 1); setCaptchaError('Verification expired. Complete the security check again.'); }} onError={(message) => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(message); }} onStatus={setCaptchaWidgetStatus}/>{captchaError && <div className="error" role="alert">{captchaError}</div>}</>}{error && <div className="error" role="alert">{error}</div>}<Button type="submit" kind="primary" className="btn-wide" disabled={busy || ((register || (!forgot && !reset)) && !captchaToken)}>{busy ? 'Please wait…' : forgot ? 'Send reset instructions' : register ? 'Create Account' : 'Log In'} <ChevronRight size={16}/></Button></form><p className="auth-foot">{reset ? <button className="subtle-link" onClick={() => goto('/login')}>Return to login</button> : forgot ? <button className="subtle-link" onClick={() => goto('/login')}>Back to log in</button> : register ? <>Already have an account? <a className="subtle-link" href="/login">Log in</a></> : <>New to AI EARN? <a className="subtle-link" href="/register">Create an account</a></>}</p><p className="footer-note">Need help? <a className="subtle-link" href="mailto:aiearnchat@gmail.com">aiearnchat@gmail.com</a></p></>}</section>{showTerms && <TermsDialog onClose={() => setShowTerms(false)}/>}</main>;
+  return <main className="auth-screen"><section className="auth-card"><div className="auth-logo"><Brand/></div>{callback ? <><h1>Confirming your account</h1><p className="auth-sub">Verifying your secure sign-in link…</p><div className="notice">Keep this page open while confirmation completes.</div></> : verify ? <><h1>Check your inbox</h1><p className="auth-sub">If the address is valid, we sent you an email with your confirmation or password reset link.</p><div className="notice">Your account is not signed in until you complete the email link.</div><Button className="btn-wide" onClick={() => goto('/login')} style={{ marginTop: 18 }}>Return to log in</Button></> : <><h1>{reset ? 'Choose a new password' : forgot ? 'Reset your password' : register ? 'Create your account' : 'Welcome back'}</h1><p className="auth-sub">Chat with AI. Earn diamonds. Explore rewards.</p>{!forgot && <div className="tabs"><button className={register ? 'active' : ''} onClick={() => goto('/register')}>Sign Up</button><button className={!register ? 'active' : ''} onClick={() => goto('/login')}>Log In</button></div>}<form className="form" onSubmit={submit}>{register && <><Field label="Username" placeholder="Choose a username" value={username} onChange={setLocalUsername} help={usernameAvailability || '3–20 letters and numbers; single underscores allowed between words.'}/></>}{register && <Field label="Referral code (optional)" placeholder="Enter a friend’s code" value={referralCode} onChange={setReferralCode} help="Referral attribution will be saved after email confirmation."/>}{!reset && <Field label="Email address" placeholder="you@example.com" type="email" value={email} onChange={setEmail}/>}{!forgot && <div className="field"><label>Password</label><div style={{ position: 'relative' }}><input ref={passwordInput} className="input" style={{ paddingRight: 48 }} type={showPass ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={register || reset ? 'new-password' : 'current-password'} placeholder="Enter your password"/><button type="button" aria-label="Show or hide password" onClick={() => setShowPass(!showPass)} style={{ position: 'absolute', right: 12, top: 12, border: 0, background: 'none', color: '#888' }}>{showPass ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></div>}{(register || reset) && <div className="field"><label>Confirm password</label><input ref={confirmInput} className="input" type={showPass ? 'text' : 'password'} autoComplete="new-password" placeholder="Confirm your password" value={confirm} onChange={event => setConfirm(event.target.value)}/></div>}{register && <div className="signup-terms"><label className="checkrow"><input type="checkbox" checked={terms} required onChange={(event) => setTerms(event.target.checked)}/> I agree to the Terms &amp; Conditions.</label><button type="button" className="subtle-link terms-review" aria-haspopup="dialog" onClick={() => setShowTerms(true)}>Review Terms &amp; Conditions</button></div>}{!register && !forgot && !reset && <div className="checkrow" style={{ justifyContent: 'space-between' }}><label className="checkrow"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)}/> Keep me signed in on this device</label><a className="subtle-link" href="/forgot-password">Forgot password?</a></div>}{(!reset && !verify && !callback) && <><TurnstileWidget key={path} disabled={busy} resetKey={captchaReset} onRetry={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(''); setCaptchaReset((value) => value + 1); }} onToken={(token) => { if (authAttemptInFlightRef.current) return; captchaProofRef.current = { token, issuedAt: Date.now() }; setCaptchaToken(token); setCaptchaError(''); }} onExpired={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaReset((value) => value + 1); setCaptchaError('Verification expired. Complete the security check again.'); }} onError={(message) => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(message); }} onStatus={setCaptchaWidgetStatus}/>{captchaError && <div className="error" role="alert">{captchaError}</div>}</>}{error && <div className="error" role="alert">{error}</div>}<Button type="submit" kind="primary" className="btn-wide" disabled={busy || ((!reset && !verify && !callback) && !captchaToken)}>{busy ? 'Please wait…' : forgot ? 'Send reset instructions' : reset ? 'Update password' : register ? 'Create Account' : 'Log In'} <ChevronRight size={16}/></Button></form><p className="auth-foot">{reset ? <button className="subtle-link" onClick={() => goto('/login')}>Return to login</button> : forgot ? <button className="subtle-link" onClick={() => goto('/login')}>Back to log in</button> : register ? <>Already have an account? <a className="subtle-link" href="/login">Log in</a></> : <>New to AI EARN? <a className="subtle-link" href="/register">Create an account</a></>}</p><p className="footer-note">Need help? <a className="subtle-link" href="mailto:aiearnchat@gmail.com">aiearnchat@gmail.com</a></p></>}</section>{showTerms && <TermsDialog onClose={() => setShowTerms(false)}/>}</main>;
 }
 
 function TermsText() {
