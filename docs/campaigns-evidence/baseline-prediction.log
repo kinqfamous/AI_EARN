@@ -1,0 +1,55 @@
+TAP version 13
+# Subtest: scheduler still ticks when participation is disabled and tells SQL to keep it disabled
+not ok 1 - scheduler still ticks when participation is disabled and tells SQL to keep it disabled
+  ---
+  duration_ms: 19.340218
+  type: 'test'
+  location: '/home/kinqs/Aiearn/tests/prediction-remediation.test.mjs:6:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + {}
+    - {
+    -   p_allow_new_participation: false
+    - }
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    p_allow_new_participation: false
+  actual:
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/kinqs/Aiearn/tests/prediction-remediation.test.mjs:17:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: scheduler makes settlement failures visible as failed invocations
+ok 2 - scheduler makes settlement failures visible as failed invocations
+  ---
+  duration_ms: 1.180528
+  type: 'test'
+  ...
+# Subtest: scheduler treats database RPC errors as unsuccessful runs without logging response details
+ok 3 - scheduler treats database RPC errors as unsuccessful runs without logging response details
+  ---
+  duration_ms: 0.477964
+  type: 'test'
+  ...
+# Subtest: prediction remediation contracts bound public data and use authoritative counts
+ok 4 - prediction remediation contracts bound public data and use authoritative counts
+  ---
+  duration_ms: 7.239883
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 3
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 31.989796

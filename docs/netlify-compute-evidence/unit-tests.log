@@ -1,0 +1,448 @@
+TAP version 13
+# Subtest: tests/account-settings.test.mjs
+ok 1 - tests/account-settings.test.mjs
+  ---
+  duration_ms: 506.077126
+  type: 'test'
+  ...
+# Subtest: tests/activity-analytics-api.test.mjs
+ok 2 - tests/activity-analytics-api.test.mjs
+  ---
+  duration_ms: 435.341607
+  type: 'test'
+  ...
+# Subtest: tests/activity-analytics-migration.test.mjs
+ok 3 - tests/activity-analytics-migration.test.mjs
+  ---
+  duration_ms: 55.552391
+  type: 'test'
+  ...
+# Subtest: tests/admin-endpoint-auth.test.mjs
+ok 4 - tests/admin-endpoint-auth.test.mjs
+  ---
+  duration_ms: 658.359728
+  type: 'test'
+  ...
+# Subtest: tests/admin-navigation-notifications.test.mjs
+ok 5 - tests/admin-navigation-notifications.test.mjs
+  ---
+  duration_ms: 47.068692
+  type: 'test'
+  ...
+# Subtest: tests/admin-rbac.test.mjs
+ok 6 - tests/admin-rbac.test.mjs
+  ---
+  duration_ms: 89.361274
+  type: 'test'
+  ...
+# Subtest: tests/auth-captcha.test.mjs
+ok 7 - tests/auth-captcha.test.mjs
+  ---
+  duration_ms: 158.08167
+  type: 'test'
+  ...
+# Subtest: tests/auth-flow.test.mjs
+ok 8 - tests/auth-flow.test.mjs
+  ---
+  duration_ms: 142.175963
+  type: 'test'
+  ...
+# Subtest: tests/auth-session.test.mjs
+ok 9 - tests/auth-session.test.mjs
+  ---
+  duration_ms: 348.054418
+  type: 'test'
+  ...
+# Subtest: tests/broadcast-notifications-api.test.mjs
+ok 10 - tests/broadcast-notifications-api.test.mjs
+  ---
+  duration_ms: 575.524521
+  type: 'test'
+  ...
+# Subtest: tests/broadcast-notifications-migration.test.mjs
+ok 11 - tests/broadcast-notifications-migration.test.mjs
+  ---
+  duration_ms: 41.798193
+  type: 'test'
+  ...
+# Subtest: tests/campaigns-api.test.mjs
+ok 12 - tests/campaigns-api.test.mjs
+  ---
+  duration_ms: 497.878241
+  type: 'test'
+  ...
+# Subtest: tests/campaigns.test.mjs
+ok 13 - tests/campaigns.test.mjs
+  ---
+  duration_ms: 82.434496
+  type: 'test'
+  ...
+# Subtest: tests/chat-auth-failure.test.mjs
+ok 14 - tests/chat-auth-failure.test.mjs
+  ---
+  duration_ms: 542.232447
+  type: 'test'
+  ...
+# Subtest: tests/chat-client.test.mjs
+ok 15 - tests/chat-client.test.mjs
+  ---
+  duration_ms: 144.902041
+  type: 'test'
+  ...
+# Subtest: tests/chat-history-authorship.test.mjs
+ok 16 - tests/chat-history-authorship.test.mjs
+  ---
+  duration_ms: 502.35243
+  type: 'test'
+  ...
+# Subtest: tests/chat-idempotency.test.mjs
+ok 17 - tests/chat-idempotency.test.mjs
+  ---
+  duration_ms: 571.702817
+  type: 'test'
+  ...
+# Subtest: tests/chat.test.mjs
+ok 18 - tests/chat.test.mjs
+  ---
+  duration_ms: 81.885513
+  type: 'test'
+  ...
+# Subtest: tests/client-read-performance.test.mjs
+ok 19 - tests/client-read-performance.test.mjs
+  ---
+  duration_ms: 89.588751
+  type: 'test'
+  ...
+# Subtest: tests/database-rls-coverage.test.mjs
+ok 20 - tests/database-rls-coverage.test.mjs
+  ---
+  duration_ms: 76.854442
+  type: 'test'
+  ...
+# Subtest: tests/diamond-flip-api.test.mjs
+ok 21 - tests/diamond-flip-api.test.mjs
+  ---
+  duration_ms: 484.867591
+  type: 'test'
+  ...
+# Subtest: tests/diamond-flip-coin.test.mjs
+ok 22 - tests/diamond-flip-coin.test.mjs
+  ---
+  duration_ms: 38.414528
+  type: 'test'
+  ...
+# Subtest: tests/diamond-flip-deployment.test.mjs
+ok 23 - tests/diamond-flip-deployment.test.mjs
+  ---
+  duration_ms: 67.432517
+  type: 'test'
+  ...
+# Subtest: tests/diamond-flip-foundations.test.mjs
+ok 24 - tests/diamond-flip-foundations.test.mjs
+  ---
+  duration_ms: 102.920753
+  type: 'test'
+  ...
+# Subtest: tests/diamond-flip-remediation.test.mjs
+ok 25 - tests/diamond-flip-remediation.test.mjs
+  ---
+  duration_ms: 592.5088
+  type: 'test'
+  ...
+# Subtest: tests/diamond-flip-ui.test.mjs
+ok 26 - tests/diamond-flip-ui.test.mjs
+  ---
+  duration_ms: 40.515947
+  type: 'test'
+  ...
+# Subtest: tests/diamonds-wallet.test.mjs
+ok 27 - tests/diamonds-wallet.test.mjs
+  ---
+  duration_ms: 564.760034
+  type: 'test'
+  ...
+# Subtest: tests/earn-more-listing-cache.test.mjs
+ok 28 - tests/earn-more-listing-cache.test.mjs
+  ---
+  duration_ms: 69.668993
+  type: 'test'
+  ...
+# Subtest: tests/earn-more-notifications.test.mjs
+ok 29 - tests/earn-more-notifications.test.mjs
+  ---
+  duration_ms: 76.75509
+  type: 'test'
+  ...
+# Subtest: tests/email-scheduling.test.mjs
+ok 30 - tests/email-scheduling.test.mjs
+  ---
+  duration_ms: 63.154269
+  type: 'test'
+  ...
+# Subtest: tests/email-system-contract.test.mjs
+ok 31 - tests/email-system-contract.test.mjs
+  ---
+  duration_ms: 41.581338
+  type: 'test'
+  ...
+# Subtest: tests/email-worker-performance.test.mjs
+ok 32 - tests/email-worker-performance.test.mjs
+  ---
+  duration_ms: 6533.545252
+  type: 'test'
+  ...
+# Subtest: tests/financial-operation-guard.test.mjs
+ok 33 - tests/financial-operation-guard.test.mjs
+  ---
+  duration_ms: 877.476891
+  type: 'test'
+  ...
+# Subtest: tests/free-chat-upgrade.test.mjs
+ok 34 - tests/free-chat-upgrade.test.mjs
+  ---
+  duration_ms: 526.812277
+  type: 'test'
+  ...
+# Subtest: tests/free-reward-policy.test.mjs
+ok 35 - tests/free-reward-policy.test.mjs
+  ---
+  duration_ms: 509.742709
+  type: 'test'
+  ...
+# Subtest: tests/game-terms-access.test.mjs
+ok 36 - tests/game-terms-access.test.mjs
+  ---
+  duration_ms: 83.264036
+  type: 'test'
+  ...
+# Subtest: tests/gemini-fetch.test.mjs
+ok 37 - tests/gemini-fetch.test.mjs
+  ---
+  duration_ms: 104.176831
+  type: 'test'
+  ...
+# Subtest: tests/helius-webhook-retry.test.mjs
+ok 38 - tests/helius-webhook-retry.test.mjs
+  ---
+  duration_ms: 656.127868
+  type: 'test'
+  ...
+# Subtest: tests/leaderboard-lifetime-pagination.test.mjs
+ok 39 - tests/leaderboard-lifetime-pagination.test.mjs
+  ---
+  duration_ms: 48.497114
+  type: 'test'
+  ...
+# Subtest: tests/leaderboard-pages.test.mjs
+ok 40 - tests/leaderboard-pages.test.mjs
+  ---
+  duration_ms: 425.465563
+  type: 'test'
+  ...
+# Subtest: tests/leaderboard-privacy.test.mjs
+ok 41 - tests/leaderboard-privacy.test.mjs
+  ---
+  duration_ms: 73.943045
+  type: 'test'
+  ...
+# Subtest: tests/marketing-subscription.test.mjs
+ok 42 - tests/marketing-subscription.test.mjs
+  ---
+  duration_ms: 55.040141
+  type: 'test'
+  ...
+# Subtest: tests/membership-policy-selection.test.mjs
+ok 43 - tests/membership-policy-selection.test.mjs
+  ---
+  duration_ms: 70.571565
+  type: 'test'
+  ...
+# Subtest: tests/payments-config.test.mjs
+ok 44 - tests/payments-config.test.mjs
+  ---
+  duration_ms: 223.393672
+  type: 'test'
+  ...
+# Subtest: tests/payments-verification.test.mjs
+ok 45 - tests/payments-verification.test.mjs
+  ---
+  duration_ms: 70.315873
+  type: 'test'
+  ...
+# Subtest: tests/payout-revenue.test.mjs
+ok 46 - tests/payout-revenue.test.mjs
+  ---
+  duration_ms: 40.776032
+  type: 'test'
+  ...
+# Subtest: tests/platform-wallet-api.test.mjs
+ok 47 - tests/platform-wallet-api.test.mjs
+  ---
+  duration_ms: 479.899934
+  type: 'test'
+  ...
+# Subtest: tests/platform-wallet.test.mjs
+ok 48 - tests/platform-wallet.test.mjs
+  ---
+  duration_ms: 88.844944
+  type: 'test'
+  ...
+# Subtest: tests/prediction-claim-all.test.mjs
+ok 49 - tests/prediction-claim-all.test.mjs
+  ---
+  duration_ms: 50.391091
+  type: 'test'
+  ...
+# Subtest: tests/prediction-fairness.test.mjs
+ok 50 - tests/prediction-fairness.test.mjs
+  ---
+  duration_ms: 135.716473
+  type: 'test'
+  ...
+# Subtest: tests/prediction-remediation.test.mjs
+ok 51 - tests/prediction-remediation.test.mjs
+  ---
+  duration_ms: 86.841294
+  type: 'test'
+  ...
+# Subtest: tests/prediction-terms-api.test.mjs
+ok 52 - tests/prediction-terms-api.test.mjs
+  ---
+  duration_ms: 444.527463
+  type: 'test'
+  ...
+# Subtest: tests/prediction-winner-notifications.test.mjs
+ok 53 - tests/prediction-winner-notifications.test.mjs
+  ---
+  duration_ms: 40.628919
+  type: 'test'
+  ...
+# Subtest: tests/profile-trigger-cleanup.test.mjs
+ok 54 - tests/profile-trigger-cleanup.test.mjs
+  ---
+  duration_ms: 37.147902
+  type: 'test'
+  ...
+# Subtest: tests/public-diamond-totals.test.mjs
+ok 55 - tests/public-diamond-totals.test.mjs
+  ---
+  duration_ms: 25.810237
+  type: 'test'
+  ...
+# Subtest: tests/redemption.test.mjs
+ok 56 - tests/redemption.test.mjs
+  ---
+  duration_ms: 334.688771
+  type: 'test'
+  ...
+# Subtest: tests/referral-claims-migration.test.mjs
+ok 57 - tests/referral-claims-migration.test.mjs
+  ---
+  duration_ms: 53.231179
+  type: 'test'
+  ...
+# Subtest: tests/referral-settlement-worker.test.mjs
+ok 58 - tests/referral-settlement-worker.test.mjs
+  ---
+  duration_ms: 61.200166
+  type: 'test'
+  ...
+# Subtest: tests/referrals.test.mjs
+ok 59 - tests/referrals.test.mjs
+  ---
+  duration_ms: 110.694968
+  type: 'test'
+  ...
+# Subtest: tests/request-origin.test.mjs
+ok 60 - tests/request-origin.test.mjs
+  ---
+  duration_ms: 98.086281
+  type: 'test'
+  ...
+# Subtest: tests/reward-display.test.mjs
+ok 61 - tests/reward-display.test.mjs
+  ---
+  duration_ms: 280.276294
+  type: 'test'
+  ...
+# Subtest: tests/reward-policy-auth.test.mjs
+ok 62 - tests/reward-policy-auth.test.mjs
+  ---
+  duration_ms: 516.355889
+  type: 'test'
+  ...
+# Subtest: tests/roadmap-middleware.test.mjs
+ok 63 - tests/roadmap-middleware.test.mjs
+  ---
+  duration_ms: 440.055862
+  type: 'test'
+  ...
+# Subtest: tests/roadmap-repair.test.mjs
+ok 64 - tests/roadmap-repair.test.mjs
+  ---
+  duration_ms: 560.536545
+  type: 'test'
+  ...
+# Subtest: tests/roadmap.test.mjs
+ok 65 - tests/roadmap.test.mjs
+  ---
+  duration_ms: 80.771903
+  type: 'test'
+  ...
+# Subtest: tests/social-tasks.test.mjs
+ok 66 - tests/social-tasks.test.mjs
+  ---
+  duration_ms: 75.663676
+  type: 'test'
+  ...
+# Subtest: tests/subscription-entitlements.test.mjs
+ok 67 - tests/subscription-entitlements.test.mjs
+  ---
+  duration_ms: 81.073917
+  type: 'test'
+  ...
+# Subtest: tests/subscription-reward-allocation.test.mjs
+ok 68 - tests/subscription-reward-allocation.test.mjs
+  ---
+  duration_ms: 77.636901
+  type: 'test'
+  ...
+# Subtest: tests/subscription-reward-migration-contract.test.mjs
+ok 69 - tests/subscription-reward-migration-contract.test.mjs
+  ---
+  duration_ms: 57.269811
+  type: 'test'
+  ...
+# Subtest: tests/supabase-server-auth.test.mjs
+ok 70 - tests/supabase-server-auth.test.mjs
+  ---
+  duration_ms: 434.850927
+  type: 'test'
+  ...
+# Subtest: tests/terms-acceptance.test.mjs
+ok 71 - tests/terms-acceptance.test.mjs
+  ---
+  duration_ms: 40.342452
+  type: 'test'
+  ...
+# Subtest: tests/treasury-security-api.test.mjs
+ok 72 - tests/treasury-security-api.test.mjs
+  ---
+  duration_ms: 502.695274
+  type: 'test'
+  ...
+# Subtest: tests/verify-supabase-jwt.test.mjs
+ok 73 - tests/verify-supabase-jwt.test.mjs
+  ---
+  duration_ms: 41.209563
+  type: 'test'
+  ...
+1..73
+# tests 73
+# suites 0
+# pass 73
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8367.706143

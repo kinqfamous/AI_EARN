@@ -27,6 +27,7 @@ begin
  if (select max_user_diamonds from public.prediction_config where id=1)<>30 then raise exception 'Invalid config changed persisted settings'; end if;
  perform public.prediction_accept_terms(u1,'2026-11-08');
  perform public.prediction_accept_terms(u2,'2026-11-08');
+ perform public.prediction_accept_terms(u3,'2026-11-08');
  select user_id into admin_actor from public.admin_staff_roles where role='super_admin';
  if admin_actor is null then insert into public.admin_staff_roles(user_id,role) values(u1,'super_admin'); admin_actor:=u1; end if;
  if has_function_privilege('authenticated','public.prediction_enter(uuid,uuid,integer[],uuid[])','EXECUTE') then raise exception 'Client can call financial RPC'; end if;
@@ -81,7 +82,7 @@ begin
  perform public.prediction_enter(u2,r,array[loser],array[entry_key]);
  perform public.prediction_enter(u3,r,array[winner],array[gen_random_uuid()]);
  result:=public.prediction_enter(u2,r,array[loser],array[entry_key]);
- if result->>'replayed'<>'true' or (select count(*) from public.prediction_entries where round_id=r)<>3 then raise exception 'Idempotency replay duplicated entry'; end if;
+ if result->>'replayed'<>'true' or (select count(*) from public.prediction_entries where round_id=r)<>4 then raise exception 'Idempotency replay duplicated entry'; end if;
  begin
   perform public.prediction_enter(u1,r,array[loser,loser],array[gen_random_uuid(),gen_random_uuid()]);
   raise exception 'Personal entry cap was not enforced';
@@ -255,10 +256,11 @@ begin
  -- Across settled rounds and current wallets, every fixture diamond remains
  -- available, burned, or in an unclaimed winner allocation.
  select coalesce(sum(available_diamonds+reserved_diamonds+burned_diamonds),0)+
-   (select coalesce(sum(amount),0) from public.prediction_allocations where user_id in (u1,u2) and claimed_at is null)
- into total from public.diamond_wallets where user_id in (u1,u2);
- if total<>200 then raise exception 'Global diamond conservation failed: %',total; end if;
- if (public.get_public_diamond_totals()->>'predictionDiamondsBurned')::bigint-initial_game_burns<>6 then raise exception 'Public game burn total mismatch'; end if;
+   (select coalesce(sum(amount),0) from public.prediction_allocations where user_id in (u1,u2,u3) and claimed_at is null)
+ into total from public.diamond_wallets where user_id in (u1,u2,u3);
+ if total<>300 then raise exception 'Global diamond conservation failed: %',total; end if;
+ -- Four-entry winning round (4), no-winner round (2), subscriber round (1).
+ if (public.get_public_diamond_totals()->>'predictionDiamondsBurned')::bigint-initial_game_burns<>7 then raise exception 'Public game burn total mismatch'; end if;
  if (public.get_public_diamond_totals()->>'totalDiamondsBurned')::bigint<>(public.get_public_diamond_totals()->>'withdrawalDiamondsBurned')::bigint+(public.get_public_diamond_totals()->>'predictionDiamondsBurned')::bigint then raise exception 'Public global burns do not reconcile'; end if;
 
  -- Characterize indivisible-diamond remainders without changing the payout policy.
@@ -289,9 +291,9 @@ begin
    or (select count(*) from public.prediction_refunds where round_id=r2 and amount=0)<>1
    or (select fee from public.prediction_settlements where round_id=r2)<>1 then raise exception 'Small no-winner refund remainder did not reconcile'; end if;
  select coalesce(sum(available_diamonds+reserved_diamonds+burned_diamonds),0)+
-   (select coalesce(sum(amount),0) from public.prediction_allocations where user_id in (u1,u2) and claimed_at is null)
- into total from public.diamond_wallets where user_id in (u1,u2);
- if total<>200 then raise exception 'Small-pool remainder broke global diamond conservation: %',total; end if;
- if (public.get_public_diamond_totals()->>'predictionDiamondsBurned')::bigint-initial_game_burns<>8 then raise exception 'Small-pool fees were not included in global burned total'; end if;
+   (select coalesce(sum(amount),0) from public.prediction_allocations where user_id in (u1,u2,u3) and claimed_at is null)
+ into total from public.diamond_wallets where user_id in (u1,u2,u3);
+ if total<>300 then raise exception 'Small-pool remainder broke global diamond conservation: %',total; end if;
+ if (public.get_public_diamond_totals()->>'predictionDiamondsBurned')::bigint-initial_game_burns<>9 then raise exception 'Small-pool fees were not included in global burned total'; end if;
 end $$;
 rollback;

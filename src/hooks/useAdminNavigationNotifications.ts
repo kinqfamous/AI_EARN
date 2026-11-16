@@ -3,14 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAccessToken } from '@/lib/supabase/auth';
 
-export type AdminNotificationCategory = 'withdrawals' | 'payments' | 'socialTasks' | 'prediction';
+export type AdminNotificationCategory = 'withdrawals' | 'payments' | 'socialTasks' | 'prediction' | 'communityTasks';
 export type AdminNotificationCounts = Record<AdminNotificationCategory, number>;
-const emptyCounts: AdminNotificationCounts = { withdrawals: 0, payments: 0, socialTasks: 0, prediction: 0 };
+const emptyCounts: AdminNotificationCounts = { withdrawals: 0, payments: 0, socialTasks: 0, prediction: 0, communityTasks: 0 };
 
 function categoryForPath(path: string): AdminNotificationCategory | null {
   if (path.endsWith('/withdrawals')) return 'withdrawals';
   if (path.endsWith('/payments')) return 'payments';
   if (path.endsWith('/social-tasks')) return 'socialTasks';
+  if (path.endsWith('/community-tasks')) return 'communityTasks';
   if (path.endsWith('/prediction')) return 'prediction';
   return null;
 }
@@ -46,6 +47,7 @@ export function useAdminNavigationNotifications(role: 'super_admin' | 'moderator
         payments: Number(data.counts.payments) || 0,
         socialTasks: Number(data.counts.socialTasks) || 0,
         prediction: Number(data.counts.prediction) || 0,
+        communityTasks: Number(data.counts.communityTasks) || 0,
       });
     })();
     inFlightRef.current = request;

@@ -18,16 +18,15 @@ export async function GET(request: Request) {
   if (!adminDbConfig().configured) return Response.json({ code: 'DATABASE_NOT_CONFIGURED' }, { status: 503, headers });
   const session = await getVerifiedSession(request);
   if (!session) return Response.json({ code: 'AUTH_REQUIRED' }, { status: 401, headers });
+  let stage = 'retention_and_conversations';
   try {
     const cutoff = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
-    await Promise.all([
-      adminDb(`chat_conversations?user_id=eq.${session.userId}&utc_date=lt.${cutoff}`, { method: 'DELETE' }),
-      adminDb(`legacy_chat_conversations?user_id=eq.${session.userId}&utc_date=lt.${cutoff}`, { method: 'DELETE' }),
-    ]);
     const [verifiedRows, legacyRows, importRows] = await Promise.all([
       adminDb<ConversationRow[]>(`chat_conversations?select=id,title,utc_date,created_at,updated_at,provenance&user_id=eq.${session.userId}&utc_date=gte.${cutoff}&order=updated_at.desc&limit=100`),
       adminDb<ConversationRow[]>(`legacy_chat_conversations?select=id,title,utc_date,created_at,updated_at&user_id=eq.${session.userId}&utc_date=gte.${cutoff}&order=updated_at.desc&limit=50`),
       adminDb<Array<{ user_id: string }>>(`legacy_chat_imports?select=user_id&user_id=eq.${session.userId}&limit=1`),
+      adminDb(`chat_conversations?user_id=eq.${session.userId}&utc_date=lt.${cutoff}`, { method: 'DELETE' }),
+      adminDb(`legacy_chat_conversations?user_id=eq.${session.userId}&utc_date=lt.${cutoff}`, { method: 'DELETE' }),
     ]);
     const verifiedIds = new Set(verifiedRows.map((row) => row.id));
     const rows = [
@@ -36,6 +35,7 @@ export async function GET(request: Request) {
     ].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 100);
     const activeVerifiedIds = rows.filter((row) => row.source !== 'legacy').map((row) => row.id).filter((id) => uuid.test(id));
     const activeLegacyIds = rows.filter((row) => row.source === 'legacy').map((row) => row.id).filter((id) => uuid.test(id));
+    stage = 'messages';
     const [verifiedMessages, legacyMessages] = await Promise.all([
       activeVerifiedIds.length ? adminDb<MessageRow[]>(`chat_messages?select=id,conversation_id,role,content,status,created_at&user_id=eq.${session.userId}&conversation_id=in.(${activeVerifiedIds.join(',')})&order=created_at.asc&limit=5000`) : Promise.resolve([]),
       activeLegacyIds.length ? adminDb<MessageRow[]>(`legacy_chat_messages?select=id,conversation_id,role,content,status,created_at&user_id=eq.${session.userId}&conversation_id=in.(${activeLegacyIds.join(',')})&order=created_at.asc&limit=300`) : Promise.resolve([]),
@@ -48,7 +48,10 @@ export async function GET(request: Request) {
         createdAt: row.created_at })),
       legacyImportComplete: importRows.length > 0,
     }, { headers });
-  } catch {
+  } catch (error) {
+    const failure = error as { databaseCode?: string; status?: number };
+    console.error('[chat-history-read]', { stage, status: failure?.status ?? null,
+      code: typeof failure?.databaseCode === 'string' && /^[A-Z0-9]{5,10}$/.test(failure.databaseCode) ? failure.databaseCode : 'READ_UNAVAILABLE' });
     return Response.json({ code: 'CHAT_HISTORY_UNAVAILABLE', message: 'Chat history could not be loaded. Apply the persistent chat history database migration.' }, { status: 503, headers });
   }
 }

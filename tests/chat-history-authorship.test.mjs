@@ -53,6 +53,7 @@ test('client cannot sync forged assistant rows into authoritative chat tables', 
   });
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    if (url.pathname === '/rest/v1/rpc/platform_wallet_is_treasury') return Response.json(false);
     calls.push(`${init.method ?? 'GET'} ${url.pathname}`);
     if (url.pathname === '/auth/v1/user') return Response.json({ id: userId, email: 'user@example.test', email_confirmed_at: timestamp });
     if (url.pathname === '/rest/v1/rpc/import_legacy_chat_history') {

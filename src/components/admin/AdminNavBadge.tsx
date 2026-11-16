@@ -4,10 +4,10 @@ export function AdminNavBadge({ href, counts }: { href: string; counts: AdminNot
   const category = href.endsWith('/withdrawals') ? 'withdrawals'
     : href.endsWith('/payments') ? 'payments'
       : href.endsWith('/social-tasks') ? 'socialTasks'
-        : href.endsWith('/prediction') ? 'prediction' : null;
+        : href.endsWith('/prediction') ? 'prediction' : href.endsWith('/community-tasks') ? 'communityTasks' : null;
   const count = category ? counts[category] : 0;
   if (!count) return null;
-  const section = category === 'socialTasks' ? 'Social Tasks' : category === 'withdrawals' ? 'Withdrawals'
+  const section = category === 'communityTasks' ? 'Community Tasks' : category === 'socialTasks' ? 'AI EARN Tasks & Quests' : category === 'withdrawals' ? 'Withdrawals'
     : category === 'prediction' ? 'Prediction Game' : 'Payments';
   return <span className="admin-nav-badge" aria-label={`${count} unread ${section.toLowerCase()} notifications`}>
     {count > 99 ? '99+' : count}

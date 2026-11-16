@@ -1,0 +1,13 @@
+
+> ai-earn-frontend@1.0.0 test:treasury-security-db
+> node scripts/test-treasury-security-db.mjs
+
+PASS: migration preserves every balance, historical journal and supply counter
+PASS: private default denies anonymous, ordinary and moderator reads; primary sees safe aggregate and privileged snapshot separately
+PASS: all three modes preserve financial authorization; public DTO is aggregate-only, revocation immediate, restricted moderators denied
+PASS: stale MFA and AAL1 rejected in database; legacy service financial RPCs and direct service impersonation denied
+PASS: primary fresh-MFA transfers preserve supply and replay once; burns increment total burned once without touching escrow
+PASS: ordinary owner RLS, direct table/RPC calls, forged GUC, reserve manipulation, staff assignment and generic user-directory bypasses denied
+PASS: historical treasury-created escrow settles; legitimate fees continue; exceptional refunds require primary fresh MFA and preserve participant backing
+PASS: pricing changes preserve historical treasury isolation and cannot convert a personal staff account into treasury
+PASS: 8 treasury access and visibility database scenario groups

@@ -1,0 +1,112 @@
+
+> ai-earn-frontend@1.0.0 build
+> next build
+
+  ▲ Next.js 14.2.35
+  - Environments: .env.local
+
+   Creating an optimized production build ...
+ ✓ Compiled successfully
+   Linting and checking validity of types ...
+
+./src/components/admin/ManagementPage.tsx
+261:11  Warning: Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element  @next/next/no-img-element
+
+info  - Need to disable some ESLint rules? Learn more here: https://nextjs.org/docs/basic-features/eslint#disabling-rules
+   Collecting page data ...
+   Generating static pages (0/19) ...
+   Generating static pages (4/19) 
+   Generating static pages (9/19) 
+   Generating static pages (14/19) 
+ ✓ Generating static pages (19/19)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                                        Size     First Load JS
+┌ ƒ /                                              142 B          87.5 kB
+├ ƒ /_not-found                                    873 B          88.2 kB
+├ ƒ /[...slug]                                     142 B          87.5 kB
+├ ƒ /api/activity/heartbeat                        0 B                0 B
+├ ƒ /api/admin/access                              0 B                0 B
+├ ƒ /api/admin/analytics                           0 B                0 B
+├ ƒ /api/admin/campaigns                           0 B                0 B
+├ ƒ /api/admin/chat-quota-reset                    0 B                0 B
+├ ƒ /api/admin/diamond-flip                        0 B                0 B
+├ ƒ /api/admin/email                               0 B                0 B
+├ ƒ /api/admin/enforcement                         0 B                0 B
+├ ƒ /api/admin/maintenance                         0 B                0 B
+├ ƒ /api/admin/navigation-notifications            0 B                0 B
+├ ƒ /api/admin/notifications                       0 B                0 B
+├ ƒ /api/admin/overview                            0 B                0 B
+├ ƒ /api/admin/payments                            0 B                0 B
+├ ƒ /api/admin/plans                               0 B                0 B
+├ ƒ /api/admin/platform-wallet                     0 B                0 B
+├ ƒ /api/admin/prediction                          0 B                0 B
+├ ƒ /api/admin/prediction/cancel                   0 B                0 B
+├ ƒ /api/admin/prediction/entries                  0 B                0 B
+├ ƒ /api/admin/prediction/retry                    0 B                0 B
+├ ƒ /api/admin/prediction/rounds                   0 B                0 B
+├ ƒ /api/admin/promotions                          0 B                0 B
+├ ƒ /api/admin/rewards                             0 B                0 B
+├ ƒ /api/admin/social-tasks                        0 B                0 B
+├ ƒ /api/admin/subscriptions                       0 B                0 B
+├ ƒ /api/admin/team                                0 B                0 B
+├ ƒ /api/admin/users                               0 B                0 B
+├ ƒ /api/admin/withdrawals                         0 B                0 B
+├ ƒ /api/campaigns                                 0 B                0 B
+├ ƒ /api/chat                                      0 B                0 B
+├ ƒ /api/chat/history                              0 B                0 B
+├ ƒ /api/diamond-flip                              0 B                0 B
+├ ƒ /api/diamonds                                  0 B                0 B
+├ ƒ /api/earn-more                                 0 B                0 B
+├ ƒ /api/earn-more/claim                           0 B                0 B
+├ ƒ /api/earn-more/entries                         0 B                0 B
+├ ƒ /api/earn-more/history                         0 B                0 B
+├ ƒ /api/earn-more/notifications                   0 B                0 B
+├ ƒ /api/earn-more/results                         0 B                0 B
+├ ƒ /api/earn-more/results/[roundId]/winners       0 B                0 B
+├ ƒ /api/earn-more/terms                           0 B                0 B
+├ ƒ /api/earn-more/winners                         0 B                0 B
+├ ƒ /api/email/subscribe                           0 B                0 B
+├ ƒ /api/email/unsubscribe                         0 B                0 B
+├ ƒ /api/leaderboard                               0 B                0 B
+├ ƒ /api/leaderboard/me                            0 B                0 B
+├ ƒ /api/leaderboard/payouts                       0 B                0 B
+├ ƒ /api/maintenance                               0 B                0 B
+├ ƒ /api/notifications                             0 B                0 B
+├ ƒ /api/payments/[paymentIntentId]                0 B                0 B
+├ ƒ /api/payments/[paymentIntentId]/check          0 B                0 B
+├ ƒ /api/payments/[paymentIntentId]/claim          0 B                0 B
+├ ƒ /api/payments/[paymentIntentId]/manual-review  0 B                0 B
+├ ƒ /api/payments/create-intent                    0 B                0 B
+├ ƒ /api/plans                                     0 B                0 B
+├ ƒ /api/profile/email-preferences                 0 B                0 B
+├ ƒ /api/profile/payout-visibility                 0 B                0 B
+├ ƒ /api/profile/settings                          0 B                0 B
+├ ƒ /api/profile/username                          0 B                0 B
+├ ƒ /api/public/platform-info                      0 B                0 B
+├ ƒ /api/public/roadmap/supply                     0 B                0 B
+├ ƒ /api/referrals                                 0 B                0 B
+├ ƒ /api/referrals/attribute                       0 B                0 B
+├ ƒ /api/referrals/claim                           0 B                0 B
+├ ƒ /api/social-tasks                              0 B                0 B
+├ ƒ /api/usernames/availability                    0 B                0 B
+├ ƒ /api/webhooks/helius                           0 B                0 B
+├ ƒ /api/withdrawals                               0 B                0 B
+├ ○ /apple-icon                                    0 B                0 B
+├ ○ /icon                                          0 B                0 B
+├ ○ /manifest.webmanifest                          0 B                0 B
+├ ○ /opengraph-image                               0 B                0 B
+├ ƒ /roadmap                                       8.97 kB         109 kB
+└ ○ /robots.txt                                    0 B                0 B
++ First Load JS shared by all                      87.3 kB
+  ├ chunks/117-0b4737bb51921f10.js                 31.7 kB
+  ├ chunks/fd9d1056-9583fa19bc194043.js            53.6 kB
+  └ other shared chunks (total)                    1.96 kB
+
+
+ƒ Middleware                                       28.2 kB
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

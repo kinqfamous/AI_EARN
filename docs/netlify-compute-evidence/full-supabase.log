@@ -1,0 +1,13 @@
+Starting a fresh isolated Supabase project; CLI output withheld to protect generated local keys.
+file:///home/kinqs/Aiearn/scripts/test-diamond-flip-full-db.mjs:20
+ if(r.error||r.status!==0)throw new Error(`${binary} ${args[0]} failed (${r.error?.code||r.status}); no integration pass claimed`);
+                                ^
+
+Error: docker inspect failed (1); no integration pass claimed
+    at command (file:///home/kinqs/Aiearn/scripts/test-diamond-flip-full-db.mjs:20:33)
+    at file:///home/kinqs/Aiearn/scripts/test-diamond-flip-full-db.mjs:44:15
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)
+
+Node.js v22.23.4

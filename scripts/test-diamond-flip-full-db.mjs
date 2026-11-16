@@ -30,6 +30,7 @@ try{
  command('docker',['info','--format','{{.ServerVersion}}']);
  mkdirSync(join(directory,'supabase'));
  cpSync(join(root,'supabase/migrations'),join(directory,'supabase/migrations'),{recursive:true});
+ cpSync(join(root,'supabase/functions'),join(directory,'supabase/functions'),{recursive:true});
  let config=readFileSync(join(root,'supabase/config.toml'),'utf8').replace(/^project_id\s*=.*$/m,`project_id = "${project}"`);
  // Separate project and ports; never read the repository's .env or project link.
  let port=22000+Math.floor(Math.random()*1000)*10;
@@ -37,8 +38,12 @@ try{
  writeFileSync(join(directory,'supabase/config.toml'),config);
  const cli=join(root,'node_modules/.bin/supabase');
  console.log('Starting a fresh isolated Supabase project; CLI output withheld to protect generated local keys.');
- started=true;command(cli,['start','--workdir',directory]);
- command(cli,['db','reset','--local','--no-seed','--workdir',directory]);
+ command(cli,['start','--workdir',directory],{cwd:directory});
+ // Verify isolation before reset or cleanup. A CLI that ignores --workdir must
+ // never reset or stop the developer's existing local Supabase project.
+ assert.equal(command('docker',['inspect','--format','{{.Name}}',container]).trim(),`/${container}`);
+ started=true;
+ command(cli,['db','reset','--local','--no-seed','--workdir',directory],{cwd:directory});
  assert.equal(sql('select current_database()').trim(),'postgres');
  assert.equal(sql("select to_regprocedure('public.diamond_flip_reconciliation(uuid)') is not null").trim(),'t');
  console.log('PASS full applicable migration chain, including historical totals and audit remediation');
@@ -85,6 +90,6 @@ try{
  if(process.env.DIAMOND_FLIP_PROFILE==='1'){const plan=sql(readFileSync(join(root,'tests/sql/diamond_flip_profile.sql'),'utf8'));writeFileSync('/tmp/diamond-flip-profile.json.log',plan);console.log('Profile plans saved under /tmp/diamond-flip-profile.json.log');}
  console.log('Full database checks completed. Additional production-deployment and real-browser verification remains separate.');
 }finally{
- if(started){try{command(join(root,'node_modules/.bin/supabase'),['stop','--no-backup','--workdir',directory]);}catch{console.error(`Cleanup needs attention for disposable project ${project}; no shared project was targeted.`);}}
+ if(started){try{command(join(root,'node_modules/.bin/supabase'),['stop','--no-backup','--workdir',directory],{cwd:directory});}catch{console.error(`Cleanup needs attention for disposable project ${project}; no shared project was targeted.`);}}
  rmSync(directory,{recursive:true,force:true});
 }

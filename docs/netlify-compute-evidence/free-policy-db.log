@@ -1,0 +1,16 @@
+
+> ai-earn-frontend@1.0.0 test:free-policy-db
+> node scripts/test-free-reward-policy-db.mjs
+
+PASS: migration installs capability without scheduling, activation, or changing reward values
+PASS: remaining slot counts match independent quotient/remainder expansion across 40,920 bucket states
+PASS: inactive compatibility, explicit initial scheduling, UTC lead time, and initial audit
+PASS: Free 10 before activation, unchanged paid values, stale forms, concurrent publication, and atomic six-tier scheduling
+PASS: idempotent retries, immutable cancellation history, cancelled selection exclusion, and role/grant protection
+PASS: Free 7/7/210 after DB-time activation, consumed daily slots retained, and one activation audit
+PASS: rolling history below/equal/above 210, shared Free once across three paid plans, exact budgets and interleaving
+PASS: paid rewards stay independently available above the Free cap, actual-earning referrals, expired paid buckets excluded
+PASS: 14 concurrent requests admit exactly 7; duplicate concurrent completions mint once
+PASS: released allocations retry safely and crossing UTC midnight cannot credit the old-day reservation
+PASS: audit failure rolls publication back atomically; protected balances, reserves, burns and withdrawals remain identical
+All 11 isolated PostgreSQL scenario groups passed.

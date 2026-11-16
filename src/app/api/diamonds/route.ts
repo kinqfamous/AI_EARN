@@ -11,10 +11,11 @@ export async function GET(request: Request) {
   try {
     // The wallet is authoritative and includes chat, referral, and admin
     // adjustments. Activity data is supplemental and must not hide the balance.
-    const wallet = await adminDb<Array<{ available_diamonds: string; reserved_diamonds: string }>>(
+    const walletRead = adminDb<Array<{ available_diamonds: string; reserved_diamonds: string }>>(
       `diamond_wallets?select=available_diamonds,reserved_diamonds&user_id=eq.${userId}&limit=1`,
     );
-    const [chatRewards, freeChatRewards, adminGifts, referralRewards, chatEntitlements, subscriptions] = await Promise.all([
+    const [wallet, chatRewards, freeChatRewards, adminGifts, referralRewards, chatEntitlements, subscriptions] = await Promise.all([
+      walletRead,
       adminDb<Array<{ id: string; diamonds: number; completed_at: string }>>(`chat_reward_ledger?select=id,diamonds,completed_at&user_id=eq.${userId}&order=completed_at.desc&limit=1000`).catch(() => []),
       adminDb<Array<{ chat_request_id: string; reward_diamonds: string; completed_at: string }>>(`chat_reward_requests?select=chat_request_id,reward_diamonds,completed_at&user_id=eq.${userId}&free_reward=eq.true&status=eq.completed&reward_diamonds=gt.0&order=completed_at.desc&limit=1000`).catch(() => []),
       adminDb<Array<{ id: string; diamond_delta: string; created_at: string; reason: string }>>(`admin_reward_adjustments?select=id,diamond_delta,created_at,reason&user_id=eq.${userId}&diamond_delta=gt.0&order=created_at.desc&limit=1000`).catch(() => []),

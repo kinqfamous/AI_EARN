@@ -1,0 +1,16 @@
+{
+  "environment": "local production build, fixture session",
+  "observationMs": 2000,
+  "automaticPrefetchRequests": 8,
+  "paths": [
+    "/chat",
+    "/deposit",
+    "/withdraw",
+    "/rewards",
+    "/referrals",
+    "/leaderboard",
+    "/premium",
+    "/settings"
+  ],
+  "change": "Baseline observation before selectively deferring less frequent user routes"
+}

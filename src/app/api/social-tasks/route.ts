@@ -11,7 +11,7 @@ export async function GET(request: Request) {
  if (!userId) return Response.json({ code: 'AUTH_REQUIRED' }, { status: 401, headers });
  try {
   const [tasks, submissions] = await Promise.all([
-   adminDb<Task[]>('social_tasks?select=id,title,description,reward_diamonds,minimum_followers,is_open&order=created_at.asc'),
+   adminDb<Task[]>('social_tasks?select=id,title,description,reward_diamonds,minimum_followers,is_open,hidden,archived,deleted_at&order=created_at.asc'),
    adminDb<Submission[]>(`social_task_submissions?select=id,task_id,post_url,x_username,status,reward_diamonds,submitted_at,reviewed_at,rejection_reason&user_id=eq.${userId}`),
   ]);
   return Response.json({ tasks: tasks.map(task => ({ ...task, submission: submissions.find(s => s.task_id === task.id) ?? null })) }, { headers });

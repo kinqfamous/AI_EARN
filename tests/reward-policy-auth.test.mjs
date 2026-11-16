@@ -37,6 +37,7 @@ test('all economic mutations require verified Super Admin MFA and forward the ac
  let role='super_admin',rejectToken=false; const writes=[];
  globalThis.fetch=async(input,init={})=>{
   const url=new URL(String(input));
+    if (url.pathname === '/rest/v1/rpc/platform_wallet_is_treasury') return Response.json(false);
   if(url.pathname==='/auth/v1/user')return rejectToken ? Response.json({code:'bad_jwt'},{status:401}) : Response.json({id:user,email:'admin@example.test',email_confirmed_at:'2026-01-01T00:00:00Z'});
   if(url.pathname==='/rest/v1/admin_staff_roles')return Response.json(role ? [{role}] : []);
   if(url.pathname==='/rest/v1/rpc/admin_user_is_restricted')return Response.json(false);

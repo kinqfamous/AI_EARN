@@ -12,13 +12,16 @@ export async function GET() {
     return Response.json({ code: 'PLAN_CATALOG_CONFIGURATION_MISSING' }, { status: 503, headers });
   }
   try {
-    const rows = await adminDb<MembershipPlanRow[]>(
+    const [rows, economics, policyState, promotions] = await Promise.all([
+      adminDb<MembershipPlanRow[]>(
       'membership_plans?select=id,name,price_usdc,daily_chat_limit,diamonds_per_chat,monthly_diamond_cap,enabled,referral_limit&order=id.asc',
-    );
+      ),
+      adminDb<Array<{ diamonds_per_usdc: number }>>('withdrawal_settings?select=diamonds_per_usdc&id=eq.1&limit=1').catch(() => []),
+      adminRpc<{ serverTime: string; activationAt: string; sentinel: string; policies: RewardPolicyVersion[] }>('reward_policy_public_state', {}),
+      adminDb<Array<Record<string, unknown>>>('subscription_promotions?select=id,name,description,discount_type,discount_value,start_at,end_at,status,visibility,banner_text,version&id=not.is.null&visibility=eq.public&status=in.(active,scheduled)'),
+    ]);
     const mapped = mapMembershipPlanRows(rows);
-    const economics = await adminDb<Array<{ diamonds_per_usdc: number }>>('withdrawal_settings?select=diamonds_per_usdc&id=eq.1&limit=1').catch(() => []);
     const diamondsPerUsdc = Number.isSafeInteger(economics[0]?.diamonds_per_usdc) && economics[0].diamonds_per_usdc > 0 ? economics[0].diamonds_per_usdc : null;
-    const policyState = await adminRpc<{ serverTime: string; activationAt: string; sentinel: string; policies: RewardPolicyVersion[] }>('reward_policy_public_state', {});
     const now = Date.parse(policyState.serverTime);
     if (!Number.isFinite(now)) throw new Error('Invalid reward policy clock');
     const activationConfigured = Date.parse(policyState.activationAt) !== Date.parse(policyState.sentinel);
@@ -49,7 +52,6 @@ export async function GET() {
           : null,
       };
     });
-    const promotions = await adminDb<Array<Record<string, unknown>>>('subscription_promotions?select=id,name,description,discount_type,discount_value,start_at,end_at,status,visibility,banner_text,version&id=not.is.null&visibility=eq.public&status=in.(active,scheduled)');
     const links = promotions.length ? await adminDb<Array<Record<string, unknown>>>(`subscription_promotion_plans?select=promotion_id,plan_id&promotion_id=in.(${promotions.map((p) => p.id).join(',')})`) : [];
     const eligible = promotions.filter((p) => typeof p.start_at === 'string' && typeof p.end_at === 'string' && Date.parse(p.start_at) <= now && now < Date.parse(p.end_at));
     const publicOffers = eligible.flatMap((promotion) => links.filter((link) => link.promotion_id === promotion.id).map((link) => ({

@@ -1,0 +1,112 @@
+[
+  {
+    "endpoint": "plans",
+    "version": "before",
+    "iterations": 7,
+    "syntheticIoDelayMs": 20,
+    "requests": 4,
+    "p50Ms": 83.1,
+    "p95Ms": 103.9,
+    "p99Ms": 103.9,
+    "totalMs": 602.6
+  },
+  {
+    "endpoint": "plans",
+    "version": "after",
+    "iterations": 7,
+    "syntheticIoDelayMs": 20,
+    "requests": 4,
+    "p50Ms": 21.6,
+    "p95Ms": 22.2,
+    "p99Ms": 22.2,
+    "totalMs": 150.8
+  },
+  {
+    "endpoint": "diamonds",
+    "version": "before",
+    "iterations": 7,
+    "syntheticIoDelayMs": 20,
+    "requests": 9,
+    "p50Ms": 82.8,
+    "p95Ms": 84,
+    "p99Ms": 84,
+    "totalMs": 580.2
+  },
+  {
+    "endpoint": "diamonds",
+    "version": "after",
+    "iterations": 7,
+    "syntheticIoDelayMs": 20,
+    "requests": 9,
+    "p50Ms": 62.8,
+    "p95Ms": 63.6,
+    "p99Ms": 63.6,
+    "totalMs": 440.7
+  },
+  {
+    "endpoint": "notifications",
+    "version": "before",
+    "iterations": 7,
+    "syntheticIoDelayMs": 20,
+    "requests": 5,
+    "p50Ms": 103.2,
+    "p95Ms": 103.8,
+    "p99Ms": 103.8,
+    "totalMs": 723
+  },
+  {
+    "endpoint": "notifications",
+    "version": "after",
+    "iterations": 7,
+    "syntheticIoDelayMs": 20,
+    "requests": 5,
+    "p50Ms": 83,
+    "p95Ms": 83.9,
+    "p99Ms": 83.9,
+    "totalMs": 581.1
+  },
+  {
+    "endpoint": "admin/access",
+    "version": "before",
+    "iterations": 7,
+    "syntheticIoDelayMs": 20,
+    "requests": 4,
+    "p50Ms": 83.3,
+    "p95Ms": 84.1,
+    "p99Ms": 84.1,
+    "totalMs": 584.2
+  },
+  {
+    "endpoint": "admin/access",
+    "version": "after",
+    "iterations": 7,
+    "syntheticIoDelayMs": 20,
+    "requests": 3,
+    "p50Ms": 62.4,
+    "p95Ms": 63.1,
+    "p99Ms": 63.1,
+    "totalMs": 437.7
+  },
+  {
+    "endpoint": "chat/history",
+    "version": "before",
+    "iterations": 7,
+    "syntheticIoDelayMs": 20,
+    "requests": 8,
+    "p50Ms": 104.7,
+    "p95Ms": 104.9,
+    "p99Ms": 104.9,
+    "totalMs": 730.1
+  },
+  {
+    "endpoint": "chat/history",
+    "version": "after",
+    "iterations": 7,
+    "syntheticIoDelayMs": 20,
+    "requests": 8,
+    "p50Ms": 82.9,
+    "p95Ms": 83.6,
+    "p99Ms": 83.6,
+    "totalMs": 581
+  }
+]

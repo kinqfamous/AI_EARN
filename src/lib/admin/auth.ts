@@ -94,11 +94,21 @@ async function verifySession(request: Request): Promise<VerifiedSession | null> 
   const user = result.user as AuthUser | null;
   if (!user || typeof user.id !== 'string' || !uuid.test(user.id) || typeof user.email !== 'string' ||
       typeof user.email_confirmed_at !== 'string') return null;
+  if (await adminRpc<boolean>('platform_wallet_is_treasury', { p_user_id: user.id }).catch(() => true) !== false) return null;
   const email = user.email.trim().toLowerCase();
   return { userId: user.id, email, createdAt: typeof user.created_at === 'string' ? user.created_at : null, aal2: isMfaSatisfied(tokenAal(bearer)), bearer };
 }
 
-export async function getManagementContext(request: Request): Promise<ManagementContext | null> {
+const managementContextByRequest = new WeakMap<Request, Promise<ManagementContext | null>>();
+export function getManagementContext(request: Request): Promise<ManagementContext | null> {
+  const existing = managementContextByRequest.get(request);
+  if (existing) return existing;
+  const pending = verifyManagementContext(request);
+  managementContextByRequest.set(request, pending);
+  return pending;
+}
+
+async function verifyManagementContext(request: Request): Promise<ManagementContext | null> {
   const session = await getVerifiedSession(request);
   if (!session) return null;
   const { userId, email, createdAt, bearer, aal2 } = session;

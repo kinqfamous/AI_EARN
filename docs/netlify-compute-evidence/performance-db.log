@@ -1,0 +1,2 @@
+PASS terminal failures, attempt cap, disjoint concurrent claims, duplicates, expired leases and private grants
+PASS EXPLAIN ANALYZE: existing indexes select due work among 50,000 historical rows; no new game indexes needed

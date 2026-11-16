@@ -1,0 +1,9 @@
+PASS: additive migration changes no balances or historical totals; real fee activation works with production staff-only audit constraint
+PASS: treasury transfer credits only authenticated primary wallet; burns reduce available and outstanding supply exactly, without changing minted supply
+PASS: positive whole bigint validation, insufficient funds, explicit confirmation, exact replay and conflicting-id protection
+PASS: database primary-only authorization, actual JWT identity/AAL/expiry/freshness, unauthenticated and service-role denial, no direct journal or wallet access
+PASS: eight concurrent duplicate transfers/burns execute once each; concurrent distinct burn/transfer cannot overspend shared available funds
+PASS: concurrent transfers conserve balances and cannot spend genuine participant/fee escrow reserved in the treasury wallet
+PASS: exceptional refunds use only available treasury funds and race safely with burns, preserving participant liabilities
+PASS: atomic rollback on credit failure, immutable success/failure audit, exact history/fee totals, restricted treasury identity compatibility, source binding and no personal-wallet burning
+PASS: 8 treasury database scenario groups

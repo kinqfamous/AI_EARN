@@ -2,8 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkMutationOrigin } from '@/lib/security/request-origin';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const scannerPaths = new Set(['/wp-admin/install.php', '/wp-login.php', '/xmlrpc.php']);
 
 export function middleware(request: NextRequest) {
+  // Defense in depth for direct Next.js hosts or a missing static redirect.
+  if (scannerPaths.has(request.nextUrl.pathname)) return new NextResponse('Not found.', {
+    status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=300' },
+  });
   const isApiRequest = request.nextUrl.pathname.startsWith('/api/');
   const suppliedCorrelationId = request.headers.get('x-correlation-id') || request.headers.get('x-nf-request-id');
   const correlationId = !isApiRequest ? '' : (
@@ -14,10 +19,13 @@ export function middleware(request: NextRequest) {
   if (isApiRequest) forwardedHeaders.set('x-correlation-id', correlationId);
   const correlationHeaders: Record<string, string> = {};
   if (isApiRequest) correlationHeaders['X-Correlation-ID'] = correlationId;
+  // Only this document and its read-only reporting endpoint bypass stale-token checks.
+  const publicRoadmapRead = ['GET', 'HEAD'].includes(request.method) &&
+    ['/roadmap', '/api/public/roadmap/supply', '/treasury', '/api/public/platform-wallet/balance'].includes(request.nextUrl.pathname);
   const isHeliusWebhook = request.nextUrl.pathname === '/api/webhooks/helius';
   const freshLoginAfter = Number(process.env.AUTH_FRESH_LOGIN_AFTER || process.env.NEXT_PUBLIC_AUTH_FRESH_LOGIN_AFTER || 0);
   const bearer = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
-  if (request.nextUrl.pathname.startsWith('/api/') && freshLoginAfter > 0 && bearer && bearer !== process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  if (request.nextUrl.pathname.startsWith('/api/') && !publicRoadmapRead && freshLoginAfter > 0 && bearer && bearer !== process.env.SUPABASE_SERVICE_ROLE_KEY) {
     try {
       const part = (bearer.split('.')[1] || '').replace(/-/g, '+').replace(/_/g, '/');
       const normalized = part + '='.repeat((4 - part.length % 4) % 4);
@@ -43,6 +51,9 @@ export function middleware(request: NextRequest) {
     ? NextResponse.next({ request: { headers: forwardedHeaders } })
     : NextResponse.next();
   if (isApiRequest) response.headers.set('X-Correlation-ID', correlationId);
+  if (process.env.CONTEXT && process.env.CONTEXT !== 'production' && request.nextUrl.pathname === '/roadmap') {
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  }
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'DENY');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');

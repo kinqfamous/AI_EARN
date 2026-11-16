@@ -1,0 +1,12 @@
+PASS direct public document: anonymous
+PASS direct public document: cookie
+PASS direct public document: authorization
+PASS repeated navigation/refresh
+PASS private anonymous GET rejected: /api/diamonds 401
+PASS private anonymous GET rejected: /api/profile/settings 401
+PASS private anonymous GET rejected: /api/admin/overview 403
+PASS private anonymous GET rejected: /api/diamond-flip 401
+PASS private anonymous GET rejected: /api/referrals 401
+PASS private anonymous GET rejected: /api/notifications 401
+PASS public aggregate response: 200 verified
+PASS reporting mutation unsupported: 403

@@ -48,6 +48,7 @@ test('payment review endpoint rejects unauthenticated users and non-staff role c
   let userValidationCalls = 0;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    if (url.pathname === '/rest/v1/rpc/platform_wallet_is_treasury') return Response.json(false);
     if (url.pathname === '/auth/v1/user') {
       userValidationCalls += 1;
       if (new Headers(init.headers).get('Authorization') === 'Bearer revoked-session-token') return Response.json({ message: 'Invalid session' }, { status: 401 });

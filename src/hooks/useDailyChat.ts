@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChatRequestError, deletePersistentConversation, getPersistentChatHistory, getServerChatState, importPersistentChatHistory, streamChat, type ChatContextMessage } from '@/lib/chat/client';
 import { DEVELOPMENT_USER_ID, localChatStorage, newChatId } from '@/lib/chat/local-storage';
-import { getAuthSession } from '@/lib/supabase/auth';
+import { getAuthSession, subscribeAuthState } from '@/lib/supabase/auth';
 import { completedPromptCount, contextForChatRequest, latestTwoMessages, messagesForConversation } from '@/lib/chat/selectors';
 import type { ChatMessage, Conversation, DailyChatSnapshot } from '@/lib/chat/types';
 
@@ -26,7 +26,7 @@ function recoverInterrupted(snapshot: DailyChatSnapshot): DailyChatSnapshot {
   return { ...snapshot, messages };
 }
 
-export function useDailyChat(onCompleted: (userMessageId: string, utcDate: string, diamondsCredited: number) => void, onEligibilityChanged?: () => void) {
+export function useDailyChat(onCompleted: (userMessageId: string, utcDate: string, diamondsCredited: number) => void, onEligibilityChanged?: () => void, enabled = true) {
   const [utcDate, setUtcDate] = useState(localUtcDay());
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -108,6 +108,7 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
 
   const syncServerDay = async (): Promise<string> => {
     if (daySyncInFlight.current) return daySyncInFlight.current;
+    const requestedUserId = currentLocalUserId();
     const request = (async () => {
     const sequence = ++daySyncSequence.current;
     let day = localUtcDay();
@@ -117,7 +118,7 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
       day = state.utcDate;
       latestResetAt = state.quotaResetAt;
     } catch { /* Local day is a development-only fallback. */ }
-    if (sequence !== daySyncSequence.current) return dateRef.current;
+    if (sequence !== daySyncSequence.current || requestedUserId !== currentLocalUserId()) return dateRef.current;
     quotaResetAtRef.current = latestResetAt;
     setQuotaResetAt(latestResetAt);
     applyDay(day);
@@ -128,7 +129,10 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
     finally { if (daySyncInFlight.current === request) daySyncInFlight.current = null; }
   };
 
+  const invalidatePendingLoads = () => { ++historyLoadSequence.current; ++daySyncSequence.current; };
   useEffect(() => {
+    if (!enabled) { abortRef.current?.abort(); return; }
+    userIdRef.current = currentLocalUserId();
     void loadPersistentHistory(userIdRef.current);
     void syncServerDay();
     const syncLocalUser = () => {
@@ -136,19 +140,21 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
       if (nextUserId === userIdRef.current) return;
       abortRef.current?.abort();
       userIdRef.current = nextUserId;
+      ++daySyncSequence.current;
+      daySyncInFlight.current = null;
       quotaResetAtRef.current = null;
       setQuotaResetAt(null);
       void loadPersistentHistory(nextUserId);
       void syncServerDay();
     };
-    const identityTimer = window.setInterval(() => { if (document.visibilityState === 'visible') syncLocalUser(); }, 2_000);
+    const unsubscribe = subscribeAuthState(syncLocalUser);
     const interval = window.setInterval(() => { if (document.visibilityState === 'visible') void syncServerDay(); }, 30_000);
     const onVisibility = () => { if (document.visibilityState === 'visible') { syncLocalUser(); void syncServerDay(); } };
     document.addEventListener('visibilitychange', onVisibility);
-    return () => { window.clearInterval(interval); window.clearInterval(identityTimer); document.removeEventListener('visibilitychange', onVisibility); abortRef.current?.abort(); };
+    return () => { unsubscribe(); window.clearInterval(interval); document.removeEventListener('visibilitychange', onVisibility); abortRef.current?.abort(); invalidatePendingLoads(); };
     // The chat store intentionally lives once in the app shell.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [enabled]);
 
   const finishGeneration = () => { abortRef.current = null; generatingRef.current = false; setIsGenerating(false); };
 

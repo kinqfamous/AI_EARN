@@ -68,7 +68,7 @@ test('signup serializes captchaToken using Supabase Auth wire format', async () 
     submitted = JSON.parse(init.body);
     return Response.json({ user: { id: 'test-user' } });
   }, async () => {
-    await registerEmail('person@example.test', 'test-password', 'test_user', 'fresh-signup-captcha-token', 'https://testing.example.test/auth/callback');
+    await registerEmail('person@example.test', 'test-password', 'test_user', 'fresh-signup-captcha-token', 'https://testing--aiearnchat.netlify.app/auth/callback');
   });
   assert.deepEqual(submitted.gotrue_meta_security, { captcha_token: 'fresh-signup-captcha-token' });
   assert.equal(Object.hasOwn(submitted, 'captcha_token'), false);

@@ -1,0 +1,82 @@
+[
+  {
+    "width": 320,
+    "dark": false,
+    "campaignRequests": 2,
+    "firstCampaignStartMs": 0,
+    "questVisibleMs": 1489,
+    "campaignBeforeSocialFinished": true,
+    "loadedHeight": 252,
+    "cachedCardsVisibleMs": 1309
+  },
+  {
+    "width": 320,
+    "dark": true,
+    "campaignRequests": 2,
+    "firstCampaignStartMs": 0,
+    "questVisibleMs": 1509,
+    "campaignBeforeSocialFinished": true,
+    "loadedHeight": 252,
+    "cachedCardsVisibleMs": 1336
+  },
+  {
+    "width": 390,
+    "dark": false,
+    "campaignRequests": 2,
+    "firstCampaignStartMs": 0,
+    "questVisibleMs": 1498,
+    "campaignBeforeSocialFinished": true,
+    "loadedHeight": 252,
+    "cachedCardsVisibleMs": 1327
+  },
+  {
+    "width": 390,
+    "dark": true,
+    "campaignRequests": 2,
+    "firstCampaignStartMs": 0,
+    "questVisibleMs": 1500,
+    "campaignBeforeSocialFinished": true,
+    "loadedHeight": 252,
+    "cachedCardsVisibleMs": 1328
+  },
+  {
+    "width": 768,
+    "dark": false,
+    "campaignRequests": 2,
+    "firstCampaignStartMs": 0,
+    "questVisibleMs": 1500,
+    "campaignBeforeSocialFinished": true,
+    "loadedHeight": 304,
+    "cachedCardsVisibleMs": 1336
+  },
+  {
+    "width": 768,
+    "dark": true,
+    "campaignRequests": 2,
+    "firstCampaignStartMs": 0,
+    "questVisibleMs": 1501,
+    "campaignBeforeSocialFinished": true,
+    "loadedHeight": 304,
+    "cachedCardsVisibleMs": 1321
+  },
+  {
+    "width": 1280,
+    "dark": false,
+    "campaignRequests": 2,
+    "firstCampaignStartMs": 0,
+    "questVisibleMs": 1497,
+    "campaignBeforeSocialFinished": true,
+    "loadedHeight": 304,
+    "cachedCardsVisibleMs": 1319
+  },
+  {
+    "width": 1280,
+    "dark": true,
+    "campaignRequests": 2,
+    "firstCampaignStartMs": 0,
+    "questVisibleMs": 1500,
+    "campaignBeforeSocialFinished": true,
+    "loadedHeight": 304,
+    "cachedCardsVisibleMs": 1334
+  }
+]

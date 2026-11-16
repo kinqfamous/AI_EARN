@@ -1,0 +1,118 @@
+TAP version 13
+# [supabase-auth-diagnostic] {
+#   event: 'user_token_validation_failed',
+#   correlationId: '88162ac1-2eab-4a5e-b412-c9b7502bde2a',
+#   operation: 'api:/api/admin/payments',
+#   configuredProjectRef: null,
+#   tokenAlgorithm: null,
+#   tokenKeyId: null,
+#   tokenRole: null,
+#   tokenProjectRef: null,
+#   tokenIssuerHost: null,
+#   sessionFingerprint: null,
+#   tokenExpired: null,
+#   status: 401,
+#   authCode: 'HTTP_401',
+#   apiKeyKind: 'anon'
+# }
+# (node:22939) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: payment review endpoint rejects unauthenticated users and non-staff role claims
+ok 1 - payment review endpoint rejects unauthenticated users and non-staff role claims
+  ---
+  duration_ms: 20.373819
+  type: 'test'
+  ...
+# Subtest: campaign routes enforce verified identity, admin MFA, moderator operations and maintenance
+ok 2 - campaign routes enforce verified identity, admin MFA, moderator operations and maintenance
+  ---
+  duration_ms: 24.96747
+  type: 'test'
+  ...
+# Subtest: campaign routes reject arbitrary evidence uploads and client-manipulated quotes before RPC
+ok 3 - campaign routes reject arbitrary evidence uploads and client-manipulated quotes before RPC
+  ---
+  duration_ms: 2.014121
+  type: 'test'
+  ...
+# (node:22946) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: returns available plus reserved wallet balance even when a supplemental activity table is missing
+ok 4 - returns available plus reserved wallet balance even when a supplemental activity table is missing
+  ---
+  duration_ms: 18.282085
+  type: 'test'
+  ...
+# Subtest: admin adjustments credit the same wallet balance and completed withdrawals burn reserved diamonds
+ok 5 - admin adjustments credit the same wallet balance and completed withdrawals burn reserved diamonds
+  ---
+  duration_ms: 0.434328
+  type: 'test'
+  ...
+# Subtest: treasury route audits rejected access and requires primary identity plus recent MFA
+ok 6 - treasury route audits rejected access and requires primary identity plus recent MFA
+  ---
+  duration_ms: 26.941871
+  type: 'test'
+  ...
+# Subtest: treasury status uses the verified JWT and operation id for recovery; errors never claim success
+ok 7 - treasury status uses the verified JWT and operation id for recovery; errors never claim success
+  ---
+  duration_ms: 2.744323
+  type: 'test'
+  ...
+# (node:22953) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/platform-wallet/validation.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: treasury requires recent timestamped TOTP and an unexpired verified AAL2 session
+ok 8 - treasury requires recent timestamped TOTP and an unexpired verified AAL2 session
+  ---
+  duration_ms: 1.262004
+  type: 'test'
+  ...
+# Subtest: treasury requests use exact whole bigint strings, stable UUIDs and no arbitrary destination
+ok 9 - treasury requests use exact whole bigint strings, stable UUIDs and no arbitrary destination
+  ---
+  duration_ms: 2.465561
+  type: 'test'
+  ...
+# Subtest: treasury receipts must match the operation, source and authenticated destination
+ok 10 - treasury receipts must match the operation, source and authenticated destination
+  ---
+  duration_ms: 1.177965
+  type: 'test'
+  ...
+# Subtest: public balance is anonymous when published, strict aggregate-only, uncached and fails closed
+ok 11 - public balance is anonymous when published, strict aggregate-only, uncached and fails closed
+  ---
+  duration_ms: 18.654375
+  type: 'test'
+  ...
+# Subtest: staff reads forward the verified bearer into the dedicated balance RPC
+ok 12 - staff reads forward the verified bearer into the dedicated balance RPC
+  ---
+  duration_ms: 0.5927
+  type: 'test'
+  ...
+# Subtest: visibility changes always require primary plus fresh MFA and an explicit confirmed strict request
+ok 13 - visibility changes always require primary plus fresh MFA and an explicit confirmed strict request
+  ---
+  duration_ms: 5.229678
+  type: 'test'
+  ...
+# Subtest: campaign financial actions forward primary session to MFA-enforced RPC without a caller actor
+ok 14 - campaign financial actions forward primary session to MFA-enforced RPC without a caller actor
+  ---
+  duration_ms: 1.269533
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 653.999029

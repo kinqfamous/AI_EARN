@@ -1,0 +1,23 @@
+{
+  "count": {
+    "/api/activity/heartbeat": 1,
+    "/api/admin/access": 6,
+    "/api/campaigns": 2,
+    "/api/chat": 2,
+    "/api/chat/history": 1,
+    "/api/diamonds": 2,
+    "/api/earn-more": 1,
+    "/api/earn-more/notifications": 5,
+    "/api/maintenance": 2,
+    "/api/notifications": 2,
+    "/api/plans": 2,
+    "/api/social-tasks": 1
+  },
+  "unauthenticatedRequests": [
+    "/api/plans"
+  ],
+  "total": 27,
+  "hiddenTabRequests": 0,
+  "secondTabHeartbeats": 0,
+  "scannerStatus": 404
+}

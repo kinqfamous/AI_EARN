@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAccessToken } from '@/lib/supabase/auth';
+import { readJson } from '@/lib/client/read-request';
 
 type NotificationSummary = { hasUnreadEarnMore: boolean; activities: Array<{ activityId: string; unreadCount: number }> };
 const notificationChangedEvent = 'earn-more-notifications-changed';
@@ -25,17 +26,12 @@ export function useEarnMoreNotifications(enabled = true) {
     const version = ++requestVersion.current;
     inFlight.current = true;
     try {
-      const response = await fetch('/api/earn-more/notifications', {
-        headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
-      });
-      if (response.status === 401) {
-        if (version === requestVersion.current) setSummary({ hasUnreadEarnMore: false, activities: [] });
-        return;
-      }
-      if (!response.ok) return;
-      const result = await response.json() as NotificationSummary;
-      if (version === requestVersion.current) setSummary(result);
-    } catch { /* Keep the last known count and retry on focus or the next poll. */ }
+      const result = await readJson<NotificationSummary>('/api/earn-more/notifications', token);
+      if (version === requestVersion.current && getAccessToken() === token) setSummary(result);
+    } catch (error) {
+      if ((error as { status?: number })?.status === 401 && version === requestVersion.current) setSummary({ hasUnreadEarnMore: false, activities: [] });
+      // Keep the last known count and retry on focus or the next poll.
+    }
     finally { inFlight.current = false; }
   }, []);
 

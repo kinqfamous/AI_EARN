@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { challengeMfaFactor, enrollMfaTotp, getAccessToken, listMfaFactors, removeMfaFactor, type SupabaseMfaFactor, type SupabaseTotpEnrollment, verifyMfaFactor } from '@/lib/supabase/auth';
 import { WithdrawalAdminPanel } from '@/components/admin/WithdrawalAdminPanel';
@@ -9,6 +9,7 @@ import { AdminNotificationPanel } from '@/components/admin/AdminNotificationPane
 import { EmailManagementPanel } from '@/components/admin/EmailManagementPanel';
 import { PromotionManagementPanel } from '@/components/admin/PromotionManagementPanel';
 import { PlanEconomicsPanel } from '@/components/admin/PlanEconomicsPanel';
+import { CampaignAdminPanel } from '@/components/campaigns/CampaignAdminPanel';
 import { SocialTasksPanel } from '@/components/admin/SocialTasksPanel';
 import { DiamondFlipManagementPanel } from '@/components/admin/DiamondFlipManagementPanel';
 import { PredictionManagementPanel } from '@/components/admin/PredictionManagementPanel';
@@ -22,20 +23,21 @@ type ActivityMetrics = { dailyActiveUsers: number; onlineUsers: number; freeUser
 
 async function api(path: string, init: RequestInit = {}) {
   const token = getAccessToken();
-  const response = await fetch(path, { ...init, headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init.body ? { 'Content-Type': 'application/json' } : {}) }, cache: 'no-store' });
+  const response = await fetch(path, { ...init, headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init.body ? { 'Content-Type': 'application/json' } : {}) }, cache: 'no-store', ...(!init.method || init.method === 'GET' ? { signal: AbortSignal.timeout(15_000) } : {}) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.code || 'Request could not be completed');
   return data;
 }
 const fmt = (value: unknown) => typeof value === 'string' && /^\d+$/.test(value) ? BigInt(value).toLocaleString() : typeof value === 'number' ? value.toLocaleString() : '—';
 const fmtUsdcBase = (value: unknown) => { if (typeof value !== 'string' || !/^\d+$/.test(value)) return '—'; const amount = BigInt(value); return `$${(amount / 1_000_000n).toLocaleString()}.${String(amount % 1_000_000n).padStart(6, '0')}`; };
-const titles: Record<string, string> = { '/admin': 'Admin overview', '/moderator': 'Moderator operations', '/admin/users': 'User directory', '/moderator/users': 'User directory', '/admin/team': 'Team management', '/admin/subscriptions': 'Subscription management', '/admin/rewards': 'Manual diamond rewards', '/admin/payments': 'Payment review', '/moderator/payments': 'Payment review', '/admin/notifications': 'User notifications', '/admin/email': 'Email management', '/admin/withdrawals': 'Withdrawal operations', '/moderator/withdrawals': 'Withdrawal operations', '/admin/maintenance': 'Maintenance mode', '/admin/diamond-flip': 'Diamond Flip management', '/admin/prediction': 'Prediction game management', '/admin/social-tasks': 'Social Tasks' };
+const titles: Record<string, string> = { '/admin': 'Admin overview', '/moderator': 'Moderator operations', '/admin/users': 'User directory', '/moderator/users': 'User directory', '/admin/team': 'Team management', '/admin/subscriptions': 'Subscription management', '/admin/rewards': 'Manual diamond rewards', '/admin/payments': 'Payment review', '/moderator/payments': 'Payment review', '/admin/notifications': 'User notifications', '/admin/email': 'Email management', '/admin/withdrawals': 'Withdrawal operations', '/moderator/withdrawals': 'Withdrawal operations', '/admin/maintenance': 'Maintenance mode', '/admin/diamond-flip': 'Diamond Flip management', '/admin/prediction': 'Prediction game management', '/admin/social-tasks': 'AI EARN Tasks & Quests', '/admin/community-tasks': 'Community Tasks Management', '/moderator/community-tasks': 'Task Reviews' };
 
 export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable, notificationCounts }: Props) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [activityMetrics, setActivityMetrics] = useState<ActivityMetrics | null>(null);
   const [activityMetricsError, setActivityMetricsError] = useState('');
   const [activityMetricsLoading, setActivityMetricsLoading] = useState(false);
+  const activityMetricsInFlight = useRef(false);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [total, setTotal] = useState(0);
   const [team, setTeam] = useState<Array<{ user_id: string; email: string | null; assigned_at: string }>>([]);
@@ -71,6 +73,8 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable, no
 
   const loadOverview = useCallback(async () => { const data = await api(`/api/admin/overview?days=${days}`); setOverview(data.overview); }, [days]);
   const loadActivityMetrics = useCallback(async () => {
+    if (activityMetricsInFlight.current || document.visibilityState !== 'visible') return;
+    activityMetricsInFlight.current = true;
     setActivityMetricsLoading(true);
     try {
       const data = await api('/api/admin/analytics') as ActivityMetrics;
@@ -83,7 +87,7 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable, no
     } catch (error) {
       setActivityMetrics(null);
       setActivityMetricsError(error instanceof Error ? `Activity metrics unavailable (${error.message}).` : 'Activity metrics unavailable.');
-    } finally { setActivityMetricsLoading(false); }
+    } finally { activityMetricsInFlight.current = false; setActivityMetricsLoading(false); }
   }, []);
   const loadUsers = useCallback(async () => { const data = await api(`/api/admin/users?q=${encodeURIComponent(query)}&page=${page}`); setUsers(data.users || []); setTotal(data.total || 0); }, [page, query]);
   const loadTeam = useCallback(async () => { const data = await api('/api/admin/team'); setTeam(data.team || []); }, []);
@@ -93,8 +97,10 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable, no
   useEffect(() => {
     if (path !== '/admin' && path !== '/moderator') return;
     void loadActivityMetrics();
-    const timer = window.setInterval(() => { void loadActivityMetrics(); }, 30_000);
-    return () => window.clearInterval(timer);
+    const refresh = () => { if (document.visibilityState === 'visible') void loadActivityMetrics(); };
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   }, [path, loadActivityMetrics]);
   useEffect(() => { if (path.endsWith('/users')) void loadUsers().catch((e) => setMessage(e.message)); }, [path, loadUsers]);
   useEffect(() => { if (path === '/admin/team') void loadTeam().catch((e) => setMessage(e.message)); }, [path, loadTeam]);
@@ -215,8 +221,8 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable, no
   if (!role) return <section className="card" style={{ maxWidth: 640 }}><h2>Management access required</h2><p className="help">This account is not authorized for management tools. Staff permissions are checked by the server on every request.</p><Link className="subtle-link" href="/dashboard">Return to AI EARN</Link></section>;
 
   const nav = role === 'super_admin'
-    ? [['Overview', '/admin'], ['Users', '/admin/users'], ['Team', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance'], ['Prediction game', '/admin/prediction'], ['Diamond Flip', '/admin/diamond-flip'], ['Social Tasks', '/admin/social-tasks']]
-    : [['Overview', '/moderator'], ['Users', '/moderator/users'], ['Withdrawals', '/moderator/withdrawals'], ['Payments', '/moderator/payments']];
+    ? [['Overview', '/admin'], ['Users', '/admin/users'], ['Team', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance'], ['Prediction game', '/admin/prediction'], ['Diamond Flip', '/admin/diamond-flip'], ['AI EARN Tasks & Quests', '/admin/social-tasks'], ['Community Tasks', '/admin/community-tasks']]
+    : [['Overview', '/moderator'], ['Users', '/moderator/users'], ['Withdrawals', '/moderator/withdrawals'], ['Payments', '/moderator/payments'], ['Task Reviews', '/moderator/community-tasks']];
   const requested = path.startsWith('/moderator') && role === 'super_admin' ? path.replace('/moderator', '/admin') : path;
   const subscriptionRevenue = overview?.subscriptionRevenue as Record<string, unknown> | undefined;
 
@@ -281,6 +287,7 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable, no
     {path === '/admin/maintenance' && <MaintenanceCard/>}
     {path === '/admin/diamond-flip' && role === 'super_admin' && <DiamondFlipManagementPanel/>}
     {path === '/admin/prediction' && role === 'super_admin' && <PredictionManagementPanel/>}
+    {(path === '/admin/community-tasks' || path === '/moderator/community-tasks') && <CampaignAdminPanel community moderator={role === 'moderator'}/>}
     {path === '/admin/social-tasks' && role === 'super_admin' && <SocialTasksPanel/>}
   </div>;
 }

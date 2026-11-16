@@ -1,0 +1,101 @@
+PASS loading, cache, stale masking, failure/Retry, hidden tab, no overflow: 320px light
+PASS loading, cache, stale masking, failure/Retry, hidden tab, no overflow: 320px dark
+PASS loading, cache, stale masking, failure/Retry, hidden tab, no overflow: 390px light
+PASS loading, cache, stale masking, failure/Retry, hidden tab, no overflow: 390px dark
+PASS loading, cache, stale masking, failure/Retry, hidden tab, no overflow: 768px light
+PASS loading, cache, stale masking, failure/Retry, hidden tab, no overflow: 768px dark
+PASS loading, cache, stale masking, failure/Retry, hidden tab, no overflow: 1280px light
+PASS loading, cache, stale masking, failure/Retry, hidden tab, no overflow: 1280px dark
+PASS cold error: loading clears, Games survives, Retry recovers
+PASS cold malformed: loading clears, Games survives, Retry recovers
+PASS cold timeout: loading clears, Games survives, Retry recovers
+[
+  {
+    width: 320,
+    dark: false,
+    campaignRequests: 2,
+    firstCampaignStartMs: 3,
+    questVisibleMs: 881,
+    campaignBeforeSocialFinished: true,
+    skeletonHeight: 252,
+    loadedHeight: 252,
+    cachedCardsVisibleMs: 48
+  },
+  {
+    width: 320,
+    dark: true,
+    campaignRequests: 2,
+    firstCampaignStartMs: 1,
+    questVisibleMs: 869,
+    campaignBeforeSocialFinished: true,
+    skeletonHeight: 252,
+    loadedHeight: 252,
+    cachedCardsVisibleMs: 54
+  },
+  {
+    width: 390,
+    dark: false,
+    campaignRequests: 2,
+    firstCampaignStartMs: 1,
+    questVisibleMs: 882,
+    campaignBeforeSocialFinished: true,
+    skeletonHeight: 252,
+    loadedHeight: 252,
+    cachedCardsVisibleMs: 55
+  },
+  {
+    width: 390,
+    dark: true,
+    campaignRequests: 2,
+    firstCampaignStartMs: 1,
+    questVisibleMs: 880,
+    campaignBeforeSocialFinished: true,
+    skeletonHeight: 252,
+    loadedHeight: 252,
+    cachedCardsVisibleMs: 50
+  },
+  {
+    width: 768,
+    dark: false,
+    campaignRequests: 2,
+    firstCampaignStartMs: 1,
+    questVisibleMs: 893,
+    campaignBeforeSocialFinished: true,
+    skeletonHeight: 304,
+    loadedHeight: 304,
+    cachedCardsVisibleMs: 53
+  },
+  {
+    width: 768,
+    dark: true,
+    campaignRequests: 2,
+    firstCampaignStartMs: 2,
+    questVisibleMs: 897,
+    campaignBeforeSocialFinished: true,
+    skeletonHeight: 304,
+    loadedHeight: 304,
+    cachedCardsVisibleMs: 59
+  },
+  {
+    width: 1280,
+    dark: false,
+    campaignRequests: 2,
+    firstCampaignStartMs: 1,
+    questVisibleMs: 911,
+    campaignBeforeSocialFinished: true,
+    skeletonHeight: 304,
+    loadedHeight: 304,
+    cachedCardsVisibleMs: 53
+  },
+  {
+    width: 1280,
+    dark: true,
+    campaignRequests: 2,
+    firstCampaignStartMs: 2,
+    questVisibleMs: 892,
+    campaignBeforeSocialFinished: true,
+    skeletonHeight: 304,
+    loadedHeight: 304,
+    cachedCardsVisibleMs: 52
+  }
+]

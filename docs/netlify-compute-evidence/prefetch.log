@@ -1,0 +1,7 @@
+{
+  environment: 'local production build, fixture session',
+  observationMs: 2000,
+  automaticPrefetchRequests: 3,
+  paths: [ '/chat', '/deposit', '/premium' ],
+  change: 'Only five less frequent destinations deferred; common routes retain prefetch'
+}

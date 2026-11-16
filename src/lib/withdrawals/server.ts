@@ -45,7 +45,13 @@ export async function authenticateSupabaseUser(config: WithdrawalServerConfig, a
   const bearer = authorization?.match(/^Bearer (\S+)$/i)?.[1];
   if (!bearer || bearer === config.serviceKey) return null;
   const result = await verifySupabaseAccessToken(config.supabaseUrl, bearer, correlationId, operation);
-  return result.ok && typeof result.user?.id === 'string' && /^[0-9a-f-]{36}$/i.test(result.user.id) ? result.user.id : null;
+  if (!result.ok || typeof result.user?.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(result.user.id)) return null;
+  // Institutional identities never enter ordinary wallet, withdrawal or game routes.
+  // Fail closed when the registry cannot be checked.
+  const institutional = await supabaseServiceRequest<boolean>(config, 'rpc/platform_wallet_is_treasury', {
+    method: 'POST', body: JSON.stringify({ p_user_id: result.user.id }),
+  }).catch(() => true);
+  return institutional === false ? result.user.id : null;
 }
 
 export async function supabaseServiceRequest<T>(

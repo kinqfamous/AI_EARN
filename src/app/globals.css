@@ -290,3 +290,66 @@ html:has(.dark-mode),body:has(.dark-mode){background:#090909;color:#f4f4f4}
 .free-chat-upgrade--home{max-width:560px}
 .free-chat-upgrade--full{max-width:680px;padding:14px 16px}.free-chat-upgrade--full h3{font-size:14px}
 @media(max-width:680px){.free-chat-upgrade{padding:14px}.free-chat-upgrade-action{width:100%;font-size:13px}}
+/* Settings quick links are available on every viewport. */
+.mobile-settings-shortcuts{display:grid;gap:10px}
+.mobile-settings-shortcuts .btn{width:100%}
+
+/* Earning campaigns reuse the existing theme, cards and buttons. */
+.campaign-list-card{min-height:304px}
+.campaign-list-notice{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
+@media(max-width:420px){.campaign-list-card{min-height:252px}.earn-hub-section[aria-labelledby="earn-tasks-heading"] .earn-activity-grid,.earn-hub-section[aria-labelledby="community-tasks-heading"] .earn-activity-grid{grid-template-columns:minmax(0,1fr)}}
+.campaign-section-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.campaign-section-head>div{flex:1;min-width:180px}.campaign-section-head>.btn{flex-shrink:0}
+.campaign-page,.campaign-admin{display:grid;gap:18px;min-width:0}.campaign-page .card,.campaign-admin .card{min-width:0;overflow-wrap:anywhere}
+.campaign-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.campaign-page .field,.campaign-admin .field{display:flex;flex-direction:column;gap:7px;margin-bottom:14px;min-width:0}
+.campaign-page .input,.campaign-admin .input{width:100%;min-width:0;max-width:100%}
+.campaign-rule{border:1px solid var(--line);padding:16px;border-radius:14px;margin:16px 0;min-width:0}
+.campaign-check{display:flex;align-items:flex-start;gap:9px;margin:12px 0}.campaign-check input{flex-shrink:0;margin-top:4px}
+.campaign-summary{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:10px 14px}.campaign-summary dd{margin:0;text-align:right;overflow-wrap:break-word}.campaign-page{padding-bottom:30px}
+.campaign-json{white-space:pre-wrap;overflow-wrap:anywhere;max-height:500px;overflow:auto;font:12px/1.5 monospace}
+.campaign-admin .admin-actions,.campaign-page .admin-actions{flex-wrap:wrap;gap:8px}
+@media(max-width:640px){.campaign-form-grid{grid-template-columns:1fr}.campaign-section-head{gap:10px}.campaign-section-head>div{min-width:150px}.campaign-rule{padding:12px}.campaign-admin .btn,.campaign-page .btn{white-space:normal}}
+
+.treasury-visibility{display:grid;gap:12px;min-width:0;margin-bottom:24px;padding-bottom:20px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.treasury-visibility label{display:block;min-width:0}
+.treasury-visibility select,.treasury-visibility input:not([type="checkbox"]){display:block;width:100%;min-width:0;max-width:100%;margin-top:7px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink)}
+
+/* Keep the signup flow compact while preserving comfortable touch targets. */
+.auth-register-card .auth-logo{margin-bottom:16px}
+.auth-register-card .auth-sub{margin-bottom:18px}
+.auth-register-card .tabs{margin-bottom:14px}
+.auth-register-card .form{gap:10px}
+.auth-register-card .field label{margin-bottom:5px}
+.auth-register-card .field .input{padding-top:10px;padding-bottom:10px}
+.auth-register-card .signup-terms{gap:5px}
+.turnstile-field{min-width:0;gap:4px;margin:0;overflow:visible!important}
+.turnstile-field>label{margin-bottom:0!important}
+.turnstile-field>div{width:100%;max-width:100%;min-height:0;overflow:visible}
+.turnstile-widget{width:100%;min-height:0!important;overflow:visible!important;outline:none}
+.turnstile-widget iframe{display:block;max-width:100%}
+.turnstile-retry{justify-self:start;border:0;padding:4px 0;background:transparent;cursor:pointer}
+.auth-register-card .btn-wide{min-height:48px;font-size:15px}
+.field-error{display:block;margin-top:5px;color:#b42318;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.field .input[aria-invalid="true"]{border-color:#dc2626;box-shadow:0 0 0 2px #dc262622}
+.dark-mode .field-error{color:#ff8a80}
+.dark-mode .field .input[aria-invalid="true"]{border-color:#ff8a80;box-shadow:0 0 0 2px #ff8a8022}
+.auth-register-card .form{min-width:0}
+.auth-register-card .signup-terms{min-width:0}
+@media(max-width:680px){.auth-register-card{padding:22px 18px}.auth-register-card .auth-logo{margin-bottom:12px}.auth-register-card .auth-sub{margin:6px 0 14px}.auth-register-card .tabs{margin-bottom:12px}.auth-register-card .form{gap:9px}.auth-register-card .auth-foot{margin-top:13px}}
+.auth-verify-screen{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) 18px max(24px,env(safe-area-inset-bottom));background:var(--page-bg);color:var(--text-primary)}
+.auth-verify-content{width:min(100%,380px);margin:auto;text-align:center}
+.auth-verify-content .auth-logo{justify-content:center;margin-bottom:32px}
+.auth-verify-content h1{margin:0;font:800 24px/1.2 Manrope,sans-serif;letter-spacing:-.4px}
+.auth-verify-content .auth-sub{max-width:440px;margin:10px auto 24px;color:var(--text-muted);font-size:14px;line-height:1.55}
+.auth-verify-notice,.auth-verify-feedback{text-align:left;margin:0 0 18px;padding:13px 15px;line-height:1.55}
+.auth-verify-login{min-height:46px;border-radius:12px}
+.auth-resend-toggle{display:block;margin:12px auto 0;padding:6px 4px;border:0;background:transparent;cursor:pointer;font-size:12px;line-height:1.4}
+.auth-resend-toggle:hover,.auth-resend-submit:hover{text-decoration:underline}
+.auth-resend-cooldown{display:block;margin:4px 0;color:var(--text-muted);font-size:12px;line-height:1.4}
+.auth-resend-panel{display:grid;gap:9px;margin-top:12px;text-align:left}
+.auth-resend-panel .field{margin:0}
+.auth-resend-address{margin:0;overflow-wrap:anywhere}
+.auth-resend-submit{justify-self:center;padding:6px 4px;border:0;background:transparent;cursor:pointer}
+.auth-resend-submit:disabled{cursor:default;opacity:.6}
+@media(max-width:420px){.auth-verify-content .auth-logo{margin-bottom:28px}.auth-verify-content .auth-sub{margin-bottom:22px}}

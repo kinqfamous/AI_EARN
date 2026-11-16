@@ -1,0 +1,20 @@
+
+> ai-earn-frontend@1.0.0 test:diamond-flip-db
+> node scripts/test-diamond-flip-db.mjs
+
+PASS: legacy financial migration, transactional accounting, cooldown and security scenarios
+PASS: shared Active / Coming Soon / Paused schedule, recovery, RPC restrictions and no tester enrollment
+PASS: default ON, persistent saved OFF/ON, idempotent preference saves and prospective reinvestment accounting
+PASS: terms acceptance persists across connections, is concurrent/idempotent, and new versions require consent
+PASS: saved OFF and ON survive independent committed connections; absent preference remains ON
+PASS: six independent concurrent bet connections accept exactly five; total risk 45 <= 50
+PASS: concurrent withdrawal, mode change and deposit cannot change accepted ownership
+PASS: concurrent duplicate settlements credit/burn once and conserve all diamonds
+PASS: simultaneous identical withdrawal requests redeem shares once
+PASS: simultaneous distinct withdrawals cannot spend the same position twice
+PASS: simultaneous schedulers and unrelated wallet credit preserve exactly-once release during pause/expiry
+PASS: withdrawal races with loss settlement, mode change, and new wager acceptance preserve backing and ownership
+PASS: 40 new providers, mixed reinvest modes, 1000 flips, per-flip reconciliation and global conservation
+PASS: six simultaneous profit claims return one stored net credit and one fee burn
+PASS: concurrent fee change never silently alters a confirmed claim
+PASS: 15 database scenario groups. Minimal existing-schema fixture; full Supabase migration chain still needs staging validation.

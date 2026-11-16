@@ -1,0 +1,22 @@
+
+> ai-earn-frontend@1.0.0 test:campaigns-db
+> node scripts/test-campaigns-db.mjs
+
+PASS: migration preserves historical approved/pending X evidence, balances and adjustments; legacy review pays once and archive/restore retains history
+PASS: all five purchase tiers, pre-launch/unverified exclusions and concurrent upgrade difference capped at 50
+PASS: referrals use new verified attributed accounts and eligible chats; exactly 20 at five
+PASS: post-close manual review, 80 maximum, concurrent claim exactly once, ownership, safe deletion and original reopening time
+PASS: integer 72/143/286 quotes, moderator pricing denial, concurrent funding once and fee recognition at activation
+PASS: community payout once, conserved supply, unused-budget refund, idempotent treasury fee refund and full rejection refund
+PASS: concurrent slot capacity, immutable pricing snapshots, invalid fees/policy gates, direct RPC/table denial and owner history
+PASS: draft editing/freeze, invalid proof, conflicting concurrent reviews, subscriber-only server eligibility and earned claim after subscription expiration
+PASS: concurrent official issuance respects the campaign budget
+PASS: database deadline rejects participation/reopening, permits timely review/claims, and expiry notifications occur once
+PASS: different-campaign concurrent overspending rejected, unresolved review blocks refund, outstanding approved escrow survives unused refund, moderator refund denial
+PASS: abandoned slots expire, balanced double-entry transfers, escrow reconciliation, creator privacy, unread counters, one Quest broadcast and reversal investigation
+PASS: email, chat, restriction, invalidated and pre-launch referral exclusions; pending proof keeps its slot after reservation expiry; conflicting fee-refund replay denied
+PASS: rejected-proof appeals cannot overbook replaced slots or create unfunded liabilities after a refund
+PASS: admin-configurable minimum rewards, required package proof fields and moderator review permissions are enforced server-side
+PASS: community pause/resume retains original duration, recognizes the fee once and blocks reopening after reward refunds
+PASS: actual public supply RPC includes community reservations once and reconciles minted minus burned against available plus locked
+PASS: 17 transactional scenario groups

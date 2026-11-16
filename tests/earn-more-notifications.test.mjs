@@ -78,7 +78,8 @@ test('dashboard dot and activity badges use the shared server summary; landing v
   assert.match(landing, /unreadCount/);
   assert.match(landing, /view !== 'game'/);
   assert.match(landing, /activityId: 'predict_number'/);
-  assert.doesNotMatch(landing.slice(landing.indexOf("if (view === 'landing')"), landing.indexOf("if (view === 'game'")), /method: 'PATCH'/);
+  const landingRenderer = landing.slice(landing.indexOf('const renderLanding ='), landing.indexOf('if (!data) return'));
+  assert.doesNotMatch(landingRenderer, /method: 'PATCH'/);
   assert.match(route, /if \(!userId\).*AUTH_REQUIRED/s);
   assert.match(route, /p_user_id: userId/);
 });

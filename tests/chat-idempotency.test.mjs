@@ -70,6 +70,7 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    if (url.pathname === '/rest/v1/rpc/platform_wallet_is_treasury') return Response.json(false);
     if (url.pathname === '/auth/v1/user') {
       const secondUser = new Headers(init.headers).get('Authorization') === 'Bearer second-local-test-user-token';
       return Response.json({ id: secondUser ? secondUserId : userId, email: secondUser ? 'second@example.test' : 'user@example.test', email_confirmed_at: new Date().toISOString() });

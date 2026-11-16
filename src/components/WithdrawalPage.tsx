@@ -146,7 +146,7 @@ export function WithdrawalPage() {
       setNotice(`Withdrawal ${result.id ?? ''} is pending review. Your diamonds are reserved.`);
       await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Withdrawal request failed.'); }
-    finally { setBusy(false); }
+    finally { setBusy(false); window.dispatchEvent(new Event('diamond-wallet-changed')); }
   };
 
   return <>

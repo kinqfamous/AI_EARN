@@ -1,0 +1,17 @@
+PASS: 320px light treasury statistics, irreversible confirmation, MFA gate and no overflow
+PASS: 320px dark treasury statistics, irreversible confirmation, MFA gate and no overflow
+PASS: 390px light treasury statistics, irreversible confirmation, MFA gate and no overflow
+PASS: 390px dark treasury statistics, irreversible confirmation, MFA gate and no overflow
+PASS: 768px light treasury statistics, irreversible confirmation, MFA gate and no overflow
+PASS: 768px dark treasury statistics, irreversible confirmation, MFA gate and no overflow
+PASS: 1280px light treasury statistics, irreversible confirmation, MFA gate and no overflow
+PASS: 1280px dark treasury statistics, irreversible confirmation, MFA gate and no overflow
+PASS: transfer challenges fresh MFA, binds no arbitrary destination and confirms exact receipt
+PASS: explicit treasury burn confirms one receipt without crediting the personal wallet
+PASS: MFA verification failure sends no financial request
+PASS: a lost success response recovers the immutable receipt without another transfer
+PASS: pending operation survives reload, clears OTP/confirmation and retries with the same idempotency key
+PASS: primary visibility control explicitly confirms each mode with fresh MFA and never moves funds
+PASS: 320px anonymous treasury shows only published aggregates, clears revoked balance and has no financial controls
+PASS: 1280px anonymous treasury shows only published aggregates, clears revoked balance and has no financial controls
+PASS: moderator operations never render or fetch Platform Wallet controls

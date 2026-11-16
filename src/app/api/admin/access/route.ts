@@ -7,8 +7,10 @@ export async function GET(request: Request) {
     const context = await getManagementContext(request);
     if (context) return Response.json({ role: context.role, aal2: context.aal2 }, { headers: noStoreHeaders() });
     const session = await getVerifiedSession(request);
+    if (!session) return Response.json({ role: null, bootstrapAvailable: false }, { status: 401, headers: noStoreHeaders() });
     const configuredEmail = (process.env.AI_EARN_ADMIN_EMAIL || '').trim().toLowerCase();
     const matches = Boolean(session && primaryAdminEmailMatches(session.email, configuredEmail));
+    if (!matches) return Response.json({ role: null, bootstrapAvailable: false }, { headers: noStoreHeaders() });
     const existing = await adminDb<Array<{ user_id: string }>>('admin_staff_roles?select=user_id&role=eq.super_admin').catch(() => null);
     return Response.json({ role: null, bootstrapAvailable: Boolean(matches && existing && existing.length === 0) }, { status: session ? 200 : 401, headers: noStoreHeaders() });
   } catch { return Response.json({ code: 'MANAGEMENT_UNAVAILABLE' }, { status: 503, headers: noStoreHeaders() }); }

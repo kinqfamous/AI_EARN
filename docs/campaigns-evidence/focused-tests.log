@@ -1,0 +1,26 @@
+
+> ai-earn-frontend@1.0.0 test:campaigns
+> node --experimental-strip-types --test tests/campaigns.test.mjs tests/campaigns-api.test.mjs
+
+TAP version 13
+# Subtest: tests/campaigns-api.test.mjs
+ok 1 - tests/campaigns-api.test.mjs
+  ---
+  duration_ms: 469.619698
+  type: 'test'
+  ...
+# Subtest: tests/campaigns.test.mjs
+ok 2 - tests/campaigns.test.mjs
+  ---
+  duration_ms: 97.250481
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 476.700567

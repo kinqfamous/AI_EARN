@@ -1,0 +1,2 @@
+PASS original Predict Number transaction assertions: due opening/closing, duplicate ticks, failed settlement recovery, wins/refunds, burns, claims/claim-all, winner notification recovery, paid membership expiration and configured number ranges
+Minimal dependency fixture only; full signed-session/Supabase integration remains a staging requirement.

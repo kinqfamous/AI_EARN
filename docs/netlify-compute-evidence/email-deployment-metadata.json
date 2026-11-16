@@ -1,0 +1,24 @@
+{
+  "function": "send-emails",
+  "version": 6,
+  "status": "ACTIVE",
+  "verifyJwt": false,
+  "updatedAt": "2026-11-03T20:04:22.899Z",
+  "requiredConfiguration": {
+    "EMAIL_CRON_SECRET": true,
+    "RESEND_API_KEY": true,
+    "RESEND_FROM_EMAIL": true,
+    "NEXT_PUBLIC_APP_URL": false,
+    "SUPABASE_URL": true,
+    "SUPABASE_SERVICE_ROLE_KEY": true
+  },
+  "configurationEvidence": "Read-only Supabase secret metadata; no values or digests retained",
+  "productionNetlifyCommit": "unavailable",
+  "reportedNetlifyError": "EMAIL_SCHEDULER_REQUEST_FAILED_503",
+  "reportedNetlifyResponse": 502,
+  "reportedDurationMs": [
+    65,
+    115
+  ],
+  "reportedMemoryUsageMb": 121
+}

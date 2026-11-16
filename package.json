@@ -58,7 +58,15 @@
     "test:prediction-migration": "node scripts/validate-prediction-migration.mjs",
     "test:prediction-concurrency": "node scripts/test-prediction-concurrency.mjs",
     "test:diamond-flip-remediation": "node --experimental-strip-types --test tests/diamond-flip-remediation.test.mjs",
-    "test:diamond-flip-full-db": "node scripts/test-diamond-flip-full-db.mjs"
+    "test:diamond-flip-full-db": "node scripts/test-diamond-flip-full-db.mjs",
+    "test:campaigns": "node --experimental-strip-types --test tests/campaigns.test.mjs tests/campaigns-api.test.mjs",
+    "test:campaigns-db": "node scripts/test-campaigns-db.mjs",
+    "test:campaigns-browser": "node tests/campaigns.browser.mjs",
+    "test:platform-wallet": "node --experimental-strip-types --test tests/platform-wallet.test.mjs tests/platform-wallet-api.test.mjs",
+    "test:platform-wallet-db": "node scripts/test-platform-wallet-db.mjs",
+    "test:platform-wallet-browser": "node tests/platform-wallet.browser.mjs",
+    "test:treasury-security-db": "node scripts/test-treasury-security-db.mjs",
+    "test:treasury-security": "node --test tests/treasury-security-api.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.32.0",

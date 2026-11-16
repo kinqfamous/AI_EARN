@@ -1,5 +1,6 @@
 import type { ChatRole, Conversation, DailyChatSnapshot } from './types';
 import { clearAuthSession, getAccessToken, refreshRejectedAccessToken } from '../supabase/auth.ts';
+import { shareRead } from '../client/read-request.ts';
 
 function sessionHeaders(): HeadersInit {
   if (typeof window === 'undefined') return {};
@@ -27,11 +28,14 @@ export class ChatRequestError extends Error {
 }
 
 export async function getServerChatState(): Promise<{ utcDate: string; quotaResetAt: string | null }> {
-  const response = await fetch('/api/chat', { headers: sessionHeaders(), cache: 'no-store', credentials: 'same-origin' });
+  const token = getAccessToken();
+  return shareRead(`chat-state:${token}`, async () => {
+  const response = await fetch('/api/chat', { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(15_000) });
   if (!response.ok) throw new Error('Chat date service is unavailable');
   const data: unknown = await response.json();
   if (typeof data !== 'object' || data === null || !('utcDate' in data) || typeof data.utcDate !== 'string') throw new Error('Invalid chat date response');
   return { utcDate: data.utcDate, quotaResetAt: 'quotaResetAt' in data && typeof data.quotaResetAt === 'string' ? data.quotaResetAt : null };
+  });
 }
 
 export async function getServerUtcDate(): Promise<string> {
@@ -39,11 +43,14 @@ export async function getServerUtcDate(): Promise<string> {
 }
 
 export async function getPersistentChatHistory(): Promise<DailyChatSnapshot> {
-  const response = await fetch('/api/chat/history', { headers: sessionHeaders(), cache: 'no-store', credentials: 'same-origin' });
+  const token = getAccessToken();
+  return shareRead(`chat-history:${token}`, async () => {
+  const response = await fetch('/api/chat/history', { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(15_000) });
   if (!response.ok) throw new Error('Chat history could not be loaded from your account.');
   const data = await response.json() as DailyChatSnapshot;
   if (!Array.isArray(data.conversations) || !Array.isArray(data.messages)) throw new Error('Chat history response is invalid.');
   return data;
+  });
 }
 
 export async function importPersistentChatHistory(snapshot: DailyChatSnapshot): Promise<void> {

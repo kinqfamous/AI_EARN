@@ -2,13 +2,13 @@ import { adminDb, adminRpc, getManagementContext, noStoreHeaders } from '@/lib/a
 
 export const dynamic = 'force-dynamic';
 
-type NotificationCategory = 'withdrawals' | 'payments' | 'socialTasks' | 'prediction';
-type Counts = { withdrawals: number; payments: number; socialTasks: number; prediction: number };
-const emptyCounts: Counts = { withdrawals: 0, payments: 0, socialTasks: 0, prediction: 0 };
+type NotificationCategory = 'withdrawals' | 'payments' | 'socialTasks' | 'prediction' | 'communityTasks';
+type Counts = { withdrawals: number; payments: number; socialTasks: number; prediction: number; communityTasks: number };
+const emptyCounts: Counts = { withdrawals: 0, payments: 0, socialTasks: 0, prediction: 0, communityTasks: 0 };
 const headers = noStoreHeaders();
 
 async function availableCategories(userId: string, role: string): Promise<Set<NotificationCategory>> {
-  const available = new Set<NotificationCategory>(['payments']);
+  const available = new Set<NotificationCategory>(['payments','communityTasks']);
   if (role === 'super_admin') { available.add('socialTasks'); available.add('prediction'); }
   try {
     const grants = await adminDb<Array<{ can_review: boolean }>>(

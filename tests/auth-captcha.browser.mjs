@@ -166,7 +166,7 @@ try {
   });
   await check('password recovery PKCE callback and authenticated password completion', async () => {
     const t = await setup('/forgot-password'); try {
-      await t.fill(); await t.prove('reset-token'); await t.submit.click(); await t.page.waitForURL('**/verify-email');
+      await t.fill(); await t.prove('reset-token'); await t.submit.click(); await t.page.waitForURL(url => url.pathname === '/verify-email');
       const recovery = t.state.requests.find(r => r.path.endsWith('/recover'));
       const callback = new URL(new URLSearchParams(recovery.query).get('redirect_to')); callback.searchParams.set('code', 'isolated-recovery-code');
       await t.page.goto(callback.href); await t.page.waitForURL(url => url.pathname === '/reset-password');
@@ -184,7 +184,7 @@ try {
     const t = await setup('/forgot-password'); try {
       t.state.reply = errorReply('flow_state_expired', 'expired flow');
       await t.page.goto(origin + '/auth/callback?code=expired-code&next=/reset-password');
-      await t.page.waitForURL(url => url.pathname === '/login');
+      await t.page.waitForURL(url => url.pathname === '/forgot-password');
       assert.equal(t.state.requests.some(r => r.path.endsWith('/user') && r.body?.password), false);
       assert.equal(await t.page.getByRole('button', { name: 'Update password' }).count(), 0);
     } finally { await t.context.close(); }

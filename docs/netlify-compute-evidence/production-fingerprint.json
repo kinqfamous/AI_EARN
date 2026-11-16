@@ -1,0 +1,10 @@
+{
+  "pageStatus": 200,
+  "publicAssetFingerprint": [
+    "layout-7434b2ddadf0b58b.js"
+  ],
+  "scriptsRead": 6,
+  "publicSupabaseRefsFound": 1,
+  "productionBrowserProjectMatchesLinked": true,
+  "deployedGitRevision": "not exposed in inspected public response"
+}

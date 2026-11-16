@@ -5,7 +5,7 @@ import { ArrowLeft, Clock3, CheckCircle2, X as XIcon } from 'lucide-react';
 import { getAccessToken } from '@/lib/supabase/auth';
 import { parseXPostUrl } from '@/lib/social-tasks/x-post';
 export type SocialSubmission = { id: string; task_id: string; post_url: string; x_username: string|null; status: 'pending'|'approved'|'rejected'; reward_diamonds: string; submitted_at: string; reviewed_at: string|null; rejection_reason: string|null };
-export type SocialTask = { id: string; title: string; description: string; reward_diamonds: string; minimum_followers: number; is_open: boolean; submission: SocialSubmission|null };
+export type SocialTask = { hidden?: boolean; archived?: boolean; deleted_at?: string|null; id: string; title: string; description: string; reward_diamonds: string; minimum_followers: number; is_open: boolean; submission: SocialSubmission|null };
 class SocialApiError extends Error {
  constructor(message: string, readonly status: number) { super(message); }
 }

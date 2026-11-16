@@ -1,0 +1,19 @@
+# Narrow static rejections before the Next.js catch-all. Build settings remain
+# managed by the existing Netlify site and automatic Next.js adapter.
+[[redirects]]
+from = "/wp-admin/install.php"
+to = "/scanner-not-found.txt"
+status = 404
+force = true
+
+[[redirects]]
+from = "/wp-login.php"
+to = "/scanner-not-found.txt"
+status = 404
+force = true
+
+[[redirects]]
+from = "/xmlrpc.php"
+to = "/scanner-not-found.txt"
+status = 404
+force = true

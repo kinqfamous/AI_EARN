@@ -37,6 +37,7 @@ test('private settings persist and reload for the authenticated account', async 
   const paths = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    if (url.pathname === '/rest/v1/rpc/platform_wallet_is_treasury') return Response.json(false);
     paths.push(`${init.method ?? 'GET'} ${url.pathname}`);
     if (url.pathname === '/auth/v1/user') {
       assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${token}`);

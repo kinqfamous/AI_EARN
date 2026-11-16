@@ -1,5 +1,6 @@
 export const config = { schedule: '* * * * *' };
 export default async function predictionRoundsScheduled() {
+  const startedAt = Date.now();
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error('PREDICTION_SCHEDULER_CONFIG_MISSING');
@@ -40,6 +41,6 @@ export default async function predictionRoundsScheduled() {
     console.error(JSON.stringify({ job: 'prediction-rounds', outcome: 'settlement_failure', failed }));
     throw new Error('PREDICTION_SETTLEMENT_FAILURE');
   }
-  console.log(JSON.stringify({ job: 'prediction-rounds', outcome: result.skipped ? 'skipped' : 'success', processed, allowNewParticipation }));
+  console.log(JSON.stringify({ job: 'prediction-rounds', outcome: result.skipped ? 'skipped' : 'success', processed, allowNewParticipation, durationMs: Date.now() - startedAt }));
   return Response.json(result);
 }

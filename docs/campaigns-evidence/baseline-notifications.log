@@ -1,0 +1,265 @@
+(node:15) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/earn-more/notifications.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+TAP version 13
+# Subtest: activity-level strategy shows at most one unread item and new rounds are fresh
+ok 1 - activity-level strategy shows at most one unread item and new rounds are fresh
+  ---
+  duration_ms: 0.774208
+  type: 'test'
+  ...
+# Subtest: item-level strategy counts unread available task versions individually
+ok 2 - item-level strategy counts unread available task versions individually
+  ---
+  duration_ms: 0.202762
+  type: 'test'
+  ...
+# Subtest: notification persistence is user-scoped, idempotent and only marks currently open rounds
+ok 3 - notification persistence is user-scoped, idempotent and only marks currently open rounds
+  ---
+  duration_ms: 5.635059
+  type: 'test'
+  ...
+# Subtest: dashboard dot and activity badges use the shared server summary; landing view does not mark read
+not ok 4 - dashboard dot and activity badges use the shared server summary; landing view does not mark read
+  ---
+  duration_ms: 2.856445
+  type: 'test'
+  location: '/tmp/campaign-baseline-notifications.mjs:66:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input was expected to not match the regular expression /method: 'PATCH'/. Input:
+    
+    "if (view === 'landing') void loadSocialTasks().catch(() => {}); }, [loadSocialTasks, view]);\n" +
+      '  const load = useCallback(async () => {\n' +
+      '    if (loadInFlight.current) return loadInFlight.current;\n' +
+      '    const request = (async () => {\n' +
+      '      try {\n' +
+      "        const result = await api('/api/earn-more') as Data;\n" +
+      "        if (!result || !Array.isArray(result.activities)) throw new Error('The activity list response was invalid.');\n" +
+      '        setData(result);\n' +
+      "        if (!activitiesLoaded.current) setError('');\n" +
+      '        activitiesLoaded.current = true;\n' +
+      "        setActivityLoadError('');\n" +
+      '        setServerOffset(Date.parse(result.serverTime) - Date.now());\n' +
+      '      } catch (cause) {\n' +
+      "        if (!activitiesLoaded.current) setActivityLoadError(cause instanceof Error ? cause.message : 'Activities are temporarily unavailable.');\n" +
+      '        throw cause;\n' +
+      '      }\n' +
+      '    })();\n' +
+      '    loadInFlight.current = request;\n' +
+      '    try { await request; }\n' +
+      '    finally { if (loadInFlight.current === request) loadInFlight.current = null; }\n' +
+      '  }, []);\n' +
+      '  const loadHistory = useCallback(async (page = 0) => {\n' +
+      '    const cursor = page > 0 ? historyCursors.current[page - 1] : null;\n' +
+      "    if (page > 0 && !cursor) throw new Error('History page is no longer available. Refresh and try again.');\n" +
+      "    const result = await api(`/api/earn-more/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`) as { entries: Entry[]; hasMore: boolean; nextCursor: string | null };\n" +
+      '    if (page === 0) historyCursors.current = [];\n' +
+      '    if (result.nextCursor) historyCursors.current[page] = result.nextCursor;\n' +
+      '    else historyCursors.current.length = page;\n' +
+      '    setEntries((prior) => page ? [...prior, ...result.entries] : result.entries);\n' +
+      '    setHistoryPage(page);\n' +
+      '    setHistoryMore(result.hasMore);\n' +
+      '  }, []);\n' +
+      '  const loadResults = useCallback(async (page = 0, roundId?: string) => {\n' +
+      '    const query = new URLSearchParams({ page: String(page) });\n' +
+      "    if (roundId) query.set('roundId', roundId);\n" +
+      '    const result = await api(`/api/earn-more/results?${query.toString()}`) as { results: Result[]; hasNext: boolean };\n' +
+      '    setResults(result.results);\n' +
+      '    setResultsPage(page);\n' +
+      '    setResultsHasNext(result.hasNext);\n' +
+      '    setExpandedResult(null);\n' +
+      '  }, []);\n' +
+      '  const loadResultWinners = useCallback(async (roundId: string, page = 0) => {\n' +
+      '    const cursor = page > 0 ? winnerCursors.current[roundId]?.[page - 1] : null;\n' +
+      "    if (page > 0 && !cursor) throw new Error('Winner page is no longer available. Refresh the result and try again.');\n" +
+      '    const query = new URLSearchParams({ page: String(page) });\n' +
+      "    if (cursor) query.set('cursor', cursor);\n" +
+      '    const result = await api(`/api/earn-more/results/${roundId}/winners?${query.toString()}`) as WinnerPage;\n' +
+      '    if (page === 0) winnerCursors.current[roundId] = [];\n' +
+      '    if (result.nextCursor) winnerCursors.current[roundId][page] = result.nextCursor;\n' +
+      '    else winnerCursors.current[roundId].length = page;\n' +
+      '    setResultWinners((prior) => ({ ...prior, [`${roundId}:${page}`]: result }));\n' +
+      '  }, []);\n' +
+      '\n' +
+      '  useEffect(() => {\n' +
+      "    if (view !== 'game') {\n" +
+      '      requestedResultId.current = null;\n' +
+      '      deepLinkedResultOpened.current = null;\n' +
+      '      return;\n' +
+      '    }\n' +
+      "    const requested = new URLSearchParams(window.location.search).get('roundId');\n" +
+      '    requestedResultId.current = requested && predictionRoundIdPattern.test(requested) ? requested : null;\n' +
+      '    void loadResults(0, requestedResultId.current ?? undefined).catch((cause) => setError(cause.message));\n' +
+      '  }, [loadResults, view]);\n' +
+      '\n' +
+      '  useEffect(() => {\n' +
+      '    const roundId = requestedResultId.current;\n' +
+      "    if (view !== 'game' || !roundId || !results.some((result) => result.id === roundId)) return;\n" +
+      '    setExpandedResult(roundId);\n' +
+      '    if (deepLinkedResultOpened.current !== roundId) {\n' +
+      '      deepLinkedResultOpened.current = roundId;\n' +
+      '      void loadResultWinners(roundId).catch((cause) => setError(cause.message));\n' +
+      '    }\n' +
+      "    requestAnimationFrame(() => document.getElementById(`prediction-result-${roundId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));\n" +
+      '  }, [loadResultWinners, results, view]);\n' +
+      '\n' +
+      '  const visibleRoundId = data?.round?.id;\n' +
+      '  useEffect(() => { setAccepted(false); }, [data?.terms?.version]);\n' +
+      '  const visibleRoundStatus = data?.round?.status;\n' +
+      '  const latestResultId = data?.recentRound?.id;\n' +
+      '  useEffect(() => {\n' +
+      "    const refresh = () => { if (document.visibilityState === 'visible') void load().catch((cause) => setError(cause.message)); };\n" +
+      '    refresh();\n' +
+      "    if (view === 'history') void loadHistory().catch(() => {});\n" +
+      "    if (view === 'history') return;\n" +
+      '    const timer = window.setInterval(refresh, 10_000);\n' +
+      "    document.addEventListener('visibilitychange', refresh);\n" +
+      "    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };\n" +
+      '  }, [load, loadHistory, loadResults, view]);\n' +
+      '  useEffect(() => {\n' +
+      "    if (view !== 'game') {\n" +
+      '      predictionActivityViewed.current = null;\n' +
+      '      return;\n' +
+      '    }\n' +
+      '    const roundId = data?.round?.id;\n' +
+      "    if (!data || !roundId || data.round?.status !== 'open' || predictionActivityViewed.current === roundId) return;\n" +
+      '    // A retry is restricted to the round currently rendered, so a failed old\n' +
+      "    // acknowledgement cannot clear a later round's unread opportunity.\n" +
+      "    void api('/api/earn-more/notifications', {\n" +
+      "      method: 'PATCH', body: JSON.stringify({ activityId: 'predict_number', roundIds: [roundId] }),\n" +
+      '    }).then(() => {\n' +
+      '      predictionActivityViewed.current = roundId;\n' +
+      '      announceEarnMoreNotificationChange();\n' +
+      "    }).catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to update activity status'));\n" +
+      '  }, [data, data?.round?.id, data?.round?.status, view]);\n' +
+      '  useEffect(() => {\n' +
+      '    '
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: |-
+    if (view === 'landing') void loadSocialTasks().catch(() => {}); }, [loadSocialTasks, view]);
+      const load = useCallback(async () => {
+        if (loadInFlight.current) return loadInFlight.current;
+        const request = (async () => {
+          try {
+            const result = await api('/api/earn-more') as Data;
+            if (!result || !Array.isArray(result.activities)) throw new Error('The activity list response was invalid.');
+            setData(result);
+            if (!activitiesLoaded.current) setError('');
+            activitiesLoaded.current = true;
+            setActivityLoadError('');
+            setServerOffset(Date.parse(result.serverTime) - Date.now());
+          } catch (cause) {
+            if (!activitiesLoaded.current) setActivityLoadError(cause instanceof Error ? cause.message : 'Activities are temporarily unavailable.');
+            throw cause;
+          }
+        })();
+        loadInFlight.current = request;
+        try { await request; }
+        finally { if (loadInFlight.current === request) loadInFlight.current = null; }
+      }, []);
+      const loadHistory = useCallback(async (page = 0) => {
+        const cursor = page > 0 ? historyCursors.current[page - 1] : null;
+        if (page > 0 && !cursor) throw new Error('History page is no longer available. Refresh and try again.');
+        const result = await api(`/api/earn-more/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`) as { entries: Entry[]; hasMore: boolean; nextCursor: string | null };
+        if (page === 0) historyCursors.current = [];
+        if (result.nextCursor) historyCursors.current[page] = result.nextCursor;
+        else historyCursors.current.length = page;
+        setEntries((prior) => page ? [...prior, ...result.entries] : result.entries);
+        setHistoryPage(page);
+        setHistoryMore(result.hasMore);
+      }, []);
+      const loadResults = useCallback(async (page = 0, roundId?: string) => {
+        const query = new URLSearchParams({ page: String(page) });
+        if (roundId) query.set('roundId', roundId);
+        const result = await api(`/api/earn-more/results?${query.toString()}`) as { results: Result[]; hasNext: boolean };
+        setResults(result.results);
+        setResultsPage(page);
+        setResultsHasNext(result.hasNext);
+        setExpandedResult(null);
+      }, []);
+      const loadResultWinners = useCallback(async (roundId: string, page = 0) => {
+        const cursor = page > 0 ? winnerCursors.current[roundId]?.[page - 1] : null;
+        if (page > 0 && !cursor) throw new Error('Winner page is no longer available. Refresh the result and try again.');
+        const query = new URLSearchParams({ page: String(page) });
+        if (cursor) query.set('cursor', cursor);
+        const result = await api(`/api/earn-more/results/${roundId}/winners?${query.toString()}`) as WinnerPage;
+        if (page === 0) winnerCursors.current[roundId] = [];
+        if (result.nextCursor) winnerCursors.current[roundId][page] = result.nextCursor;
+        else winnerCursors.current[roundId].length = page;
+        setResultWinners((prior) => ({ ...prior, [`${roundId}:${page}`]: result }));
+      }, []);
+    
+      useEffect(() => {
+        if (view !== 'game') {
+          requestedResultId.current = null;
+          deepLinkedResultOpened.current = null;
+          return;
+        }
+        const requested = new URLSearchParams(window.location.search).get('roundId');
+        requestedResultId.current = requested && predictionRoundIdPattern.test(requested) ? requested : null;
+        void loadResults(0, requestedResultId.current ?? undefined).catch((cause) => setError(cause.message));
+      }, [loadResults, view]);
+    
+      useEffect(() => {
+        const roundId = requestedResultId.current;
+        if (view !== 'game' || !roundId || !results.some((result) => result.id === roundId)) return;
+        setExpandedResult(roundId);
+        if (deepLinkedResultOpened.current !== roundId) {
+          deepLinkedResultOpened.current = roundId;
+          void loadResultWinners(roundId).catch((cause) => setError(cause.message));
+        }
+        requestAnimationFrame(() => document.getElementById(`prediction-result-${roundId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      }, [loadResultWinners, results, view]);
+    
+      const visibleRoundId = data?.round?.id;
+      useEffect(() => { setAccepted(false); }, [data?.terms?.version]);
+      const visibleRoundStatus = data?.round?.status;
+      const latestResultId = data?.recentRound?.id;
+      useEffect(() => {
+        const refresh = () => { if (document.visibilityState === 'visible') void load().catch((cause) => setError(cause.message)); };
+        refresh();
+        if (view === 'history') void loadHistory().catch(() => {});
+        if (view === 'history') return;
+        const timer = window.setInterval(refresh, 10_000);
+        document.addEventListener('visibilitychange', refresh);
+        return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+      }, [load, loadHistory, loadResults, view]);
+      useEffect(() => {
+        if (view !== 'game') {
+          predictionActivityViewed.current = null;
+          return;
+        }
+        const roundId = data?.round?.id;
+        if (!data || !roundId || data.round?.status !== 'open' || predictionActivityViewed.current === roundId) return;
+        // A retry is restricted to the round currently rendered, so a failed old
+        // acknowledgement cannot clear a later round's unread opportunity.
+        void api('/api/earn-more/notifications', {
+          method: 'PATCH', body: JSON.stringify({ activityId: 'predict_number', roundIds: [roundId] }),
+        }).then(() => {
+          predictionActivityViewed.current = roundId;
+          announceEarnMoreNotificationChange();
+        }).catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to update activity status'));
+      }, [data, data?.round?.id, data?.round?.status, view]);
+      useEffect(() => {
+        
+  operator: 'doesNotMatch'
+  stack: |-
+    TestContext.<anonymous> (file:///tmp/campaign-baseline-notifications.mjs:81:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 3
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 14.179007

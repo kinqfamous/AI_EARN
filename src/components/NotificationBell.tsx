@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { getAccessToken } from '@/lib/supabase/auth';
+import { readJson } from '@/lib/client/read-request';
 
 type Notification = { id: string; title: string; message: string; created_at: string; read_at: string | null; action_url?: string | null };
 const predictionRoundPath = /^\/earn-more\/predict-number\?roundId=[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -21,10 +22,8 @@ export function NotificationBell() {
     const version = ++loadVersion.current;
     loading.current = true;
     try {
-      const response = await fetch('/api/notifications', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.code || 'Could not load notifications');
-      if (version !== loadVersion.current) return;
+      const data = await readJson<{ notifications?: Notification[] }>('/api/notifications', token);
+      if (version !== loadVersion.current || token !== getAccessToken()) return;
       setItems(data.notifications || []); setError('');
     } catch { if (version === loadVersion.current) setError('Notifications are temporarily unavailable.'); }
     finally { loading.current = false; }

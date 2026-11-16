@@ -1,0 +1,2827 @@
+TAP version 13
+# Subtest: private settings persist and reload for the authenticated account
+ok 1 - private settings persist and reload for the authenticated account
+  ---
+  duration_ms: 530.28183
+  type: 'test'
+  ...
+# Subtest: activity heartbeat only records the server-verified user, not a client-supplied identity
+ok 2 - activity heartbeat only records the server-verified user, not a client-supplied identity
+  ---
+  duration_ms: 216.59402
+  type: 'test'
+  ...
+# Subtest: migration uses unique user/day records, server UTC timestamps, RLS, and service-role-only RPCs
+ok 3 - migration uses unique user/day records, server UTC timestamps, RLS, and service-role-only RPCs
+  ---
+  duration_ms: 1.281037
+  type: 'test'
+  ...
+# Subtest: 1. one active Free user is counted once and classified as Free
+ok 4 - 1. one active Free user is counted once and classified as Free
+  ---
+  duration_ms: 2.490281
+  type: 'test'
+  ...
+# Subtest: 2. one active Paid user is counted once and classified as Paid
+ok 5 - 2. one active Paid user is counted once and classified as Paid
+  ---
+  duration_ms: 0.188365
+  type: 'test'
+  ...
+# Subtest: 3. multiple tabs and 4. multiple devices share one user presence and DAU row
+ok 6 - 3. multiple tabs and 4. multiple devices share one user presence and DAU row
+  ---
+  duration_ms: 0.209103
+  type: 'test'
+  ...
+# Subtest: 5. inactivity over two minutes and 6. closing the browser expire online presence
+ok 7 - 5. inactivity over two minutes and 6. closing the browser expire online presence
+  ---
+  duration_ms: 0.165736
+  type: 'test'
+  ...
+# Subtest: 7. upgrading changes today’s classification and 8. expiry returns the user to Free
+ok 8 - 7. upgrading changes today’s classification and 8. expiry returns the user to Free
+  ---
+  duration_ms: 1.098507
+  type: 'test'
+  ...
+# Subtest: 9. UTC midnight starts a new DAU day while recent presence can remain online
+ok 9 - 9. UTC midnight starts a new DAU day while recent presence can remain online
+  ---
+  duration_ms: 0.349493
+  type: 'test'
+  ...
+# [supabase-auth-diagnostic] {
+#   event: 'user_token_validation_failed',
+#   correlationId: '93a832af-f94a-428e-a6d2-c7afdaaa38fa',
+#   operation: 'api:/api/admin/payments',
+#   configuredProjectRef: null,
+#   tokenAlgorithm: null,
+#   tokenKeyId: null,
+#   tokenRole: null,
+#   tokenProjectRef: null,
+#   tokenIssuerHost: null,
+#   sessionFingerprint: null,
+#   tokenExpired: null,
+#   status: 401,
+#   authCode: 'HTTP_401',
+#   apiKeyKind: 'anon'
+# }
+# (node:21581) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: payment review endpoint rejects unauthenticated users and non-staff role claims
+ok 10 - payment review endpoint rejects unauthenticated users and non-staff role claims
+  ---
+  duration_ms: 68.310757
+  type: 'test'
+  ...
+# Subtest: only actionable source events create stable, idempotent notification records
+ok 11 - only actionable source events create stable, idempotent notification records
+  ---
+  duration_ms: 13.310619
+  type: 'test'
+  ...
+# Subtest: reads persist independently per admin and a mark operation cannot consume later events
+ok 12 - reads persist independently per admin and a mark operation cannot consume later events
+  ---
+  duration_ms: 14.801791
+  type: 'test'
+  ...
+# Subtest: notification storage and RPCs are inaccessible to browser roles
+ok 13 - notification storage and RPCs are inaccessible to browser roles
+  ---
+  duration_ms: 0.885248
+  type: 'test'
+  ...
+# Subtest: both admin navigation layouts share one conservative, visibility-aware refresh state
+ok 14 - both admin navigation layouts share one conservative, visibility-aware refresh state
+  ---
+  duration_ms: 0.849474
+  type: 'test'
+  ...
+# (node:21593) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/admin/permissions.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: primary administrator email matching is case insensitive and trims whitespace
+ok 15 - primary administrator email matching is case insensitive and trims whitespace
+  ---
+  duration_ms: 2.942281
+  type: 'test'
+  ...
+# Subtest: a matching email alone is not a staff role or capability
+ok 16 - a matching email alone is not a staff role or capability
+  ---
+  duration_ms: 0.314014
+  type: 'test'
+  ...
+# Subtest: moderator capabilities are restricted to monitoring and operations
+ok 17 - moderator capabilities are restricted to monitoring and operations
+  ---
+  duration_ms: 0.365474
+  type: 'test'
+  ...
+# Subtest: super administrator can perform privileged capabilities
+ok 18 - super administrator can perform privileged capabilities
+  ---
+  duration_ms: 0.377508
+  type: 'test'
+  ...
+# Subtest: moderators can suspend normal users, but cannot block or unblock
+ok 19 - moderators can suspend normal users, but cannot block or unblock
+  ---
+  duration_ms: 0.488607
+  type: 'test'
+  ...
+# Subtest: staff accounts cannot be targeted by routine account enforcement
+ok 20 - staff accounts cannot be targeted by routine account enforcement
+  ---
+  duration_ms: 0.20256
+  type: 'test'
+  ...
+# Subtest: moderators cannot clear a permanent block or override a super-admin suspension
+ok 21 - moderators cannot clear a permanent block or override a super-admin suspension
+  ---
+  duration_ms: 0.178024
+  type: 'test'
+  ...
+# Subtest: MFA-gated operations require Supabase aal2
+ok 22 - MFA-gated operations require Supabase aal2
+  ---
+  duration_ms: 0.193135
+  type: 'test'
+  ...
+# (node:21599) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/supabase/auth.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: password login serializes captchaToken using Supabase Auth wire format
+ok 23 - password login serializes captchaToken using Supabase Auth wire format
+  ---
+  duration_ms: 69.599984
+  type: 'test'
+  ...
+# Subtest: signup serializes captchaToken using Supabase Auth wire format
+ok 24 - signup serializes captchaToken using Supabase Auth wire format
+  ---
+  duration_ms: 34.825856
+  type: 'test'
+  ...
+# [auth-diagnostic] {
+#   event: 'supabase_auth_rejected',
+#   operation: 'password_recovery',
+#   status: 400,
+#   errorCode: 'captcha_failed',
+#   projectReference: 'captcha-test'
+# }
+# Subtest: password reset requires a token and serializes a fresh token on each deliberate retry
+ok 25 - password reset requires a token and serializes a fresh token on each deliberate retry
+  ---
+  duration_ms: 18.08529
+  type: 'test'
+  ...
+# [auth-diagnostic] {
+#   event: 'supabase_auth_rejected',
+#   operation: 'password_recovery',
+#   status: 429,
+#   errorCode: 'over_email_send_rate_limit',
+#   projectReference: 'captcha-test'
+# }
+# [auth-diagnostic] {
+#   event: 'supabase_auth_rejected',
+#   operation: 'password_recovery',
+#   status: 429,
+#   errorCode: 'over_request_rate_limit',
+#   projectReference: 'captcha-test'
+# }
+# [auth-diagnostic] {
+#   event: 'supabase_auth_rejected',
+#   operation: 'password_recovery',
+#   status: 429,
+#   errorCode: 'unknown_limit',
+#   projectReference: 'captcha-test'
+# }
+# [auth-diagnostic] {
+#   event: 'supabase_auth_rejected',
+#   operation: 'password_recovery',
+#   status: 500,
+#   errorCode: null,
+#   projectReference: 'captcha-test'
+# }
+# [auth-diagnostic] {
+#   event: 'supabase_auth_rejected',
+#   operation: 'password_recovery',
+#   status: 422,
+#   errorCode: 'email_send_failed',
+#   projectReference: 'captcha-test'
+# }
+# [auth-diagnostic] {
+#   event: 'supabase_auth_rejected',
+#   operation: 'password_recovery',
+#   status: 400,
+#   errorCode: 'user_not_found',
+#   projectReference: 'captcha-test'
+# }
+# [auth-diagnostic] {
+#   event: 'supabase_auth_rejected',
+#   operation: 'password_recovery',
+#   status: 400,
+#   errorCode: 'email_not_confirmed',
+#   projectReference: 'captcha-test'
+# }
+# [auth-diagnostic] {
+#   event: 'supabase_auth_rejected',
+#   operation: 'password_recovery',
+#   status: 400,
+#   errorCode: 'unknown',
+#   projectReference: 'captcha-test'
+# }
+# [auth-diagnostic] {
+#   event: 'supabase_auth_rejected',
+#   operation: 'password_recovery',
+#   status: 0,
+#   errorCode: null,
+#   projectReference: 'captcha-test'
+# }
+# [auth-diagnostic] {
+#   event: 'supabase_auth_rejected',
+#   operation: 'pkce_callback',
+#   status: 400,
+#   errorCode: 'pkce_code_verifier_not_found',
+#   projectReference: 'captcha-test'
+# }
+# Subtest: recovery reports network, rate-limit and delivery errors safely without leaking provider messages
+ok 26 - recovery reports network, rate-limit and delivery errors safely without leaking provider messages
+  ---
+  duration_ms: 50.237611
+  type: 'test'
+  ...
+# Subtest: a recovery callback without this browser’s PKCE verifier requires a new link
+ok 27 - a recovery callback without this browser’s PKCE verifier requires a new link
+  ---
+  duration_ms: 3.857199
+  type: 'test'
+  ...
+# (node:21605) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/supabase/auth.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: signup and login use separate requests and preserve Supabase error distinctions
+ok 28 - signup and login use separate requests and preserve Supabase error distinctions
+  ---
+  duration_ms: 128.201815
+  type: 'test'
+  ...
+# (node:21616) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/supabase/auth.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# [auth-diagnostic] {
+#   event: 'supabase_auth_rejected',
+#   operation: 'password_login',
+#   status: 429,
+#   errorCode: null,
+#   projectReference: 'session-test'
+# }
+# Subtest: SDK login persists one session and concurrent refresh requests share the SDK lock
+ok 29 - SDK login persists one session and concurrent refresh requests share the SDK lock
+  ---
+  duration_ms: 310.625922
+  type: 'test'
+  ...
+# (node:21622) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: broadcast API requires Super Admin MFA, confirms count, and forwards idempotency
+ok 30 - broadcast API requires Super Admin MFA, confirms count, and forwards idempotency
+  ---
+  duration_ms: 73.825715
+  type: 'test'
+  ...
+# Subtest: notification feed combines private items and snapshotted broadcasts; reads are recipient-scoped
+ok 31 - notification feed combines private items and snapshotted broadcasts; reads are recipient-scoped
+  ---
+  duration_ms: 10.707854
+  type: 'test'
+  ...
+# Subtest: broadcast migration snapshots recipients and stores message content once
+ok 32 - broadcast migration snapshots recipients and stores message content once
+  ---
+  duration_ms: 0.853373
+  type: 'test'
+  ...
+# Subtest: broadcast send is role-gated, idempotent, serialized, rate-limited, and audited
+ok 33 - broadcast send is role-gated, idempotent, serialized, rate-limited, and audited
+  ---
+  duration_ms: 0.179796
+  type: 'test'
+  ...
+# Subtest: notification feed exposes only snapshotted broadcasts and marks each recipient separately
+ok 34 - notification feed exposes only snapshotted broadcasts and marks each recipient separately
+  ---
+  duration_ms: 0.093932
+  type: 'test'
+  ...
+# Subtest: admin UI offers private and broadcast modes and requires a recipient-count confirmation
+ok 35 - admin UI offers private and broadcast modes and requires a recipient-count confirmation
+  ---
+  duration_ms: 0.156285
+  type: 'test'
+  ...
+# Subtest: campaign routes enforce verified identity, admin MFA, moderator operations and maintenance
+ok 36 - campaign routes enforce verified identity, admin MFA, moderator operations and maintenance
+  ---
+  duration_ms: 86.372536
+  type: 'test'
+  ...
+# Subtest: campaign routes reject arbitrary evidence uploads and client-manipulated quotes before RPC
+ok 37 - campaign routes reject arbitrary evidence uploads and client-manipulated quotes before RPC
+  ---
+  duration_ms: 10.857453
+  type: 'test'
+  ...
+# (node:21656) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/campaigns/validation.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: whole diamond pricing handles exact participant quantities and ceiling allocation
+ok 38 - whole diamond pricing handles exact participant quantities and ceiling allocation
+  ---
+  duration_ms: 9.423579
+  type: 'test'
+  ...
+# Subtest: proof accepts lightweight evidence and rejects spoofed URLs, scripts, uploads and fake verification
+ok 39 - proof accepts lightweight evidence and rejects spoofed URLs, scripts, uploads and fake verification
+  ---
+  duration_ms: 5.200032
+  type: 'test'
+  ...
+# Subtest: campaign validation rejects manipulated financial values and preserves requirement maxima
+ok 40 - campaign validation rejects manipulated financial values and preserves requirement maxima
+  ---
+  duration_ms: 3.313773
+  type: 'test'
+  ...
+# Subtest: a rejected bad_jwt stops chat before reservation, Gemini, or diamond reward operations
+ok 41 - a rejected bad_jwt stops chat before reservation, Gemini, or diamond reward operations
+  ---
+  duration_ms: 745.28861
+  type: 'test'
+  ...
+# (node:21658) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/chat/client.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: stream parser handles split events and completes once
+ok 42 - stream parser handles split events and completes once
+  ---
+  duration_ms: 71.748207
+  type: 'test'
+  ...
+# Subtest: day-change response asks the client to reset before retrying
+ok 43 - day-change response asks the client to reset before retrying
+  ---
+  duration_ms: 3.231516
+  type: 'test'
+  ...
+# Subtest: an incomplete stream cannot be treated as a successful response
+ok 44 - an incomplete stream cannot be treated as a successful response
+  ---
+  duration_ms: 1.48398
+  type: 'test'
+  ...
+# Subtest: a confirmed bad_jwt triggers exactly one forced refresh and one chat retry
+ok 45 - a confirmed bad_jwt triggers exactly one forced refresh and one chat retry
+  ---
+  duration_ms: 11.477835
+  type: 'test'
+  ...
+# Subtest: a transient refresh failure does not retry chat or clear the session
+ok 46 - a transient refresh failure does not retry chat or clear the session
+  ---
+  duration_ms: 1.495288
+  type: 'test'
+  ...
+# Subtest: a refreshed token rejected again clears this browser session and requires login
+ok 47 - a refreshed token rejected again clears this browser session and requires login
+  ---
+  duration_ms: 2.501482
+  type: 'test'
+  ...
+# Subtest: client cannot sync forged assistant rows into authoritative chat tables
+ok 48 - client cannot sync forged assistant rows into authoritative chat tables
+  ---
+  duration_ms: 102.597364
+  type: 'test'
+  ...
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: 'a4e31991-d4c5-4748-b423-70538661001b',
+#   route: '/api/chat',
+#   inputLength: 19,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 2,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: '22b215a5-f5a4-4178-8568-77fabe23d500',
+#   route: '/api/chat',
+#   inputLength: 19,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 1,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: '5c8db0cd-64b3-49bf-a077-14a47a4dbc17',
+#   route: '/api/chat',
+#   inputLength: 19,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 2,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_request_failed',
+#   requestId: 'eac52454-d657-4328-aa89-49e70ec3162c',
+#   route: '/api/chat',
+#   inputLength: 19,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 1,
+#   attempts: 0,
+#   upstreamStatus: 429,
+#   errorCode: 'RESOURCE_EXHAUSTED'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: '941597cd-0414-4e3c-bced-045642498430',
+#   route: '/api/chat',
+#   inputLength: 19,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 1,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: 'ac1c7710-6b1a-44ba-a296-011d8cffce6d',
+#   route: '/api/chat',
+#   inputLength: 11,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: '6f2aa61b-030f-42c0-843b-adf05f6bf47c',
+#   route: '/api/chat',
+#   inputLength: 3522,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: '936bbd9b-5c35-41c0-84bc-f1ac5caba5d2',
+#   route: '/api/chat',
+#   inputLength: 7033,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 1,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: '01f28199-b585-49e8-b005-eb9a561ff222',
+#   route: '/api/chat',
+#   inputLength: 10544,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: '06084202-a426-4a2a-b639-14491577422a',
+#   route: '/api/chat',
+#   inputLength: 10544,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 1,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: 'bb96dd54-fdc9-48c6-ac39-f533d61ed431',
+#   route: '/api/chat',
+#   inputLength: 10544,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 1,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: '6988cfc3-4eb4-460c-8ab1-ce94eece892b',
+#   route: '/api/chat',
+#   inputLength: 10544,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: 'c4a163b3-0b9f-4a6b-8ae8-811c409f2f13',
+#   route: '/api/chat',
+#   inputLength: 10544,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: 'd0ccd47d-1272-4268-9573-faeba2df516e',
+#   route: '/api/chat',
+#   inputLength: 10544,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 1,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: '0834bacf-113c-46ef-a5b9-1a271e6a7239',
+#   route: '/api/chat',
+#   inputLength: 10545,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: 'c4b1eb17-39f3-4b90-b451-3da7239f1a2a',
+#   route: '/api/chat',
+#   inputLength: 10546,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: 'b17a5372-ee7e-470f-b0b1-0dbd8e152b2e',
+#   route: '/api/chat',
+#   inputLength: 10547,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: 'de7b4a6b-5c1b-4f94-90c9-e4fd69153941',
+#   route: '/api/chat',
+#   inputLength: 10548,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: 'd109ffa6-f99e-4f63-be39-009b1451d3ac',
+#   route: '/api/chat',
+#   inputLength: 10548,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: '93f3de68-0e3d-4f81-8d08-a7a63a402c8b',
+#   route: '/api/chat',
+#   inputLength: 10548,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: 'f9a2fe84-04d2-4092-8edd-6d8d73ce6b2a',
+#   route: '/api/chat',
+#   inputLength: 10548,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 1,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: '0cd0976b-d0e8-43dc-bd54-08873bb714d5',
+#   route: '/api/chat',
+#   inputLength: 10548,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: 'bdb2ebeb-e396-438d-85ec-5137a60e6b88',
+#   route: '/api/chat',
+#   inputLength: 10548,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: 'e50474d6-b99d-4588-a2b4-62b039e7e3fa',
+#   route: '/api/chat',
+#   inputLength: 10548,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 0,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# [chat-upstream] {
+#   event: 'gemini_stream_completed',
+#   requestId: '253563d7-4932-449c-aca5-bcaf13e4d70a',
+#   route: '/api/chat',
+#   inputLength: 10548,
+#   model: 'gemini-2.5-flash-lite',
+#   durationMs: 1,
+#   attempts: 0,
+#   upstreamStatus: null,
+#   errorCode: 'OK'
+# }
+# Subtest: concurrent identical chat requests invoke the AI provider once
+ok 49 - concurrent identical chat requests invoke the AI provider once
+  ---
+  duration_ms: 965.58117
+  type: 'test'
+  ...
+# (node:21673) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/chat/local-storage.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: daily storage shows only current-day conversations and messages
+ok 50 - daily storage shows only current-day conversations and messages
+  ---
+  duration_ms: 8.556109
+  type: 'test'
+  ...
+# Subtest: dashboard preview returns the latest two individual messages
+ok 51 - dashboard preview returns the latest two individual messages
+  ---
+  duration_ms: 0.623468
+  type: 'test'
+  ...
+# Subtest: daily usage counts completed user prompts only
+ok 52 - daily usage counts completed user prompts only
+  ---
+  duration_ms: 0.205819
+  type: 'test'
+  ...
+# Subtest: Gemini context excludes failed messages and retains long completed assistant replies
+ok 53 - Gemini context excludes failed messages and retains long completed assistant replies
+  ---
+  duration_ms: 0.430614
+  type: 'test'
+  ...
+# Subtest: deleting a conversation removes its local messages
+ok 54 - deleting a conversation removes its local messages
+  ---
+  duration_ms: 1.227827
+  type: 'test'
+  ...
+# Subtest: every public table created by migrations has RLS enabled
+ok 55 - every public table created by migrations has RLS enabled
+  ---
+  duration_ms: 161.732682
+  type: 'test'
+  ...
+# [diamond-flip-origin] {
+#   diagnosticId: 'd22c0c01-0573-4b30-a2e0-154c95b07b72',
+#   hasOrigin: true,
+#   hasHost: false
+# }
+# [diamond-flip-origin] {
+#   diagnosticId: '7fa75fc9-4156-425f-89bf-c344a35358e7',
+#   hasOrigin: true,
+#   hasHost: false
+# }
+# Subtest: financial API derives identity, rejects malformed inputs and preserves accepted settlement failures
+ok 56 - financial API derives identity, rejects malformed inputs and preserves accepted settlement failures
+  ---
+  duration_ms: 69.568058
+  type: 'test'
+  ...
+# Subtest: exact wager recovery is authenticated, owner-filtered, and idempotently completes accepted flips
+ok 57 - exact wager recovery is authenticated, owner-filtered, and idempotently completes accepted flips
+  ---
+  duration_ms: 10.103792
+  type: 'test'
+  ...
+# Subtest: direct participation cannot override a backend terms rejection with frontend acceptance flags
+ok 58 - direct participation cannot override a backend terms rejection with frontend acceptance flags
+  ---
+  duration_ms: 10.22943
+  type: 'test'
+  ...
+# Subtest: claims require a server quote and ignore forged gross, fee, net and owner fields
+ok 59 - claims require a server quote and ignore forged gross, fee, net and owner fields
+  ---
+  duration_ms: 12.371883
+  type: 'test'
+  ...
+# Subtest: terms acceptance rejects untrusted origins, requires auth, and is safe to retry for the same user/version
+ok 60 - terms acceptance rejects untrusted origins, requires auth, and is safe to retry for the same user/version
+  ---
+  duration_ms: 5.538637
+  type: 'test'
+  ...
+# Subtest: terms acceptance reports stale versions and database errors without claiming success
+ok 61 - terms acceptance reports stale versions and database errors without claiming success
+  ---
+  duration_ms: 9.96438
+  type: 'test'
+  ...
+# Subtest: preference saves forward explicit OFF and ON for the authenticated user without defaulting away OFF
+ok 62 - preference saves forward explicit OFF and ON for the authenticated user without defaulting away OFF
+  ---
+  duration_ms: 3.049403
+  type: 'test'
+  ...
+# Subtest: admin launch changes enforce staff role and MFA before calling the database
+ok 63 - admin launch changes enforce staff role and MFA before calling the database
+  ---
+  duration_ms: 2.765898
+  type: 'test'
+  ...
+# Subtest: testing aliases and production use the same database availability state
+ok 64 - testing aliases and production use the same database availability state
+  ---
+  duration_ms: 3.051598
+  type: 'test'
+  ...
+# Subtest: remediation refuses revision-free admin and preference mutations and maps conflicts without retry
+ok 65 - remediation refuses revision-free admin and preference mutations and maps conflicts without retry
+  ---
+  duration_ms: 8.935636
+  type: 'test'
+  ...
+# Subtest: admin schema errors produce useful sanitized messages and safe diagnostics
+ok 66 - admin schema errors produce useful sanitized messages and safe diagnostics
+  ---
+  duration_ms: 7.435315
+  type: 'test'
+  ...
+# Subtest: scheduler processes obligations when disabled and fails visibly without exposing secrets
+ok 67 - scheduler processes obligations when disabled and fails visibly without exposing secrets
+  ---
+  duration_ms: 5.058035
+  type: 'test'
+  ...
+# Subtest: shared coin renders original Heads diamond and inverted Tails diamond with upright labels
+ok 68 - shared coin renders original Heads diamond and inverted Tails diamond with upright labels
+  ---
+  duration_ms: 3.316231
+  type: 'test'
+  ...
+# Subtest: preview alternates the shared faces and settled coin uses the server-confirmed outcome
+ok 69 - preview alternates the shared faces and settled coin uses the server-confirmed outcome
+  ---
+  duration_ms: 0.602697
+  type: 'test'
+  ...
+# (node:21682) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/diamond-flip/deployment.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: availability diagnostics verify shared Supabase configuration without exposing values
+ok 70 - availability diagnostics verify shared Supabase configuration without exposing values
+  ---
+  duration_ms: 9.238546
+  type: 'test'
+  ...
+# Subtest: missing keys or mismatched projects fail diagnostics closed without deployment allowlists
+ok 71 - missing keys or mismatched projects fail diagnostics closed without deployment allowlists
+  ---
+  duration_ms: 0.934827
+  type: 'test'
+  ...
+# (node:21692) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/diamond-flip/rules.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 10% fees and 1.8x winning payout remain exact with large integer wagers
+ok 72 - 10% fees and 1.8x winning payout remain exact with large integer wagers
+  ---
+  duration_ms: 3.335719
+  type: 'test'
+  ...
+# Subtest: approved wager examples reconcile wins and losses exactly
+ok 73 - approved wager examples reconcile wins and losses exactly
+  ---
+  duration_ms: 0.426804
+  type: 'test'
+  ...
+# Subtest: configurable fees round down consistently and conserve both outcomes
+ok 74 - configurable fees round down consistently and conserve both outcomes
+  ---
+  duration_ms: 1.959564
+  type: 'test'
+  ...
+# Subtest: cooldown uses elapsed 24 UTC hours across date, year, and DST boundaries
+ok 75 - cooldown uses elapsed 24 UTC hours across date, year, and DST boundaries
+  ---
+  duration_ms: 6.227146
+  type: 'test'
+  ...
+# Subtest: shared launch schedule is server-timed, readiness-gated and respects emergency pause
+ok 76 - shared launch schedule is server-timed, readiness-gated and respects emergency pause
+  ---
+  duration_ms: 0.432824
+  type: 'test'
+  ...
+# Subtest: independent HMAC evidence verifies both outcomes and detects tampering
+ok 77 - independent HMAC evidence verifies both outcomes and detects tampering
+  ---
+  duration_ms: 129.560321
+  type: 'test'
+  ...
+# (node:21715) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/diamond-flip/dates.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: DF-01 original receipt binds commitment, identity, request, protocol and exact payout
+ok 78 - DF-01 original receipt binds commitment, identity, request, protocol and exact payout
+  ---
+  duration_ms: 109.166692
+  type: 'test'
+  ...
+# Subtest: DF-02 trader floor pricing and approved 10-diamond increments remain unchanged
+ok 79 - DF-02 trader floor pricing and approved 10-diamond increments remain unchanged
+  ---
+  duration_ms: 0.807575
+  type: 'test'
+  ...
+# Subtest: DF-03 intended-field patches do not include saved state or unrelated fees
+ok 80 - DF-03 intended-field patches do not include saved state or unrelated fees
+  ---
+  duration_ms: 1.610856
+  type: 'test'
+  ...
+# Subtest: DF-04 PostgreSQL timezone offsets, microseconds and exact eligibility boundary
+ok 81 - DF-04 PostgreSQL timezone offsets, microseconds and exact eligibility boundary
+  ---
+  duration_ms: 1.94416
+  type: 'test'
+  ...
+# Subtest: DF-04 actual pending-withdrawal markup survives invalid and PostgreSQL dates
+ok 82 - DF-04 actual pending-withdrawal markup survives invalid and PostgreSQL dates
+  ---
+  duration_ms: 97.416439
+  type: 'test'
+  ...
+# Subtest: DF-10 shared coin renders an inverted diamond group, upright text and correct landing
+ok 83 - DF-10 shared coin renders an inverted diamond group, upright text and correct landing
+  ---
+  duration_ms: 3.024527
+  type: 'test'
+  ...
+# Subtest: DF-11 financial dialog renders named modal and busy semantics
+ok 84 - DF-11 financial dialog renders named modal and busy semantics
+  ---
+  duration_ms: 1.252449
+  type: 'test'
+  ...
+# Subtest: DF-11 actual focus handlers contain Tab, block busy Escape, restore initiating focus
+ok 85 - DF-11 actual focus handlers contain Tab, block busy Escape, restore initiating focus
+  ---
+  duration_ms: 0.80805
+  type: 'test'
+  ...
+# Subtest: DF-09 deadline abort and caller cancellation are bounded and do not start a second request
+ok 86 - DF-09 deadline abort and caller cancellation are bounded and do not start a second request
+  ---
+  duration_ms: 18.845539
+  type: 'test'
+  ...
+# [supabase-auth-diagnostic] {
+#   event: 'user_token_validation_failed',
+#   correlationId: 'synthetic-correlation',
+#   operation: 'deadline-test',
+#   configuredProjectRef: null,
+#   tokenAlgorithm: null,
+#   tokenKeyId: null,
+#   tokenRole: null,
+#   tokenProjectRef: null,
+#   tokenIssuerHost: null,
+#   sessionFingerprint: null,
+#   tokenExpired: null,
+#   status: null,
+#   authCode: 'AUTH_NETWORK_ERROR',
+#   apiKeyKind: 'anon'
+# }
+# Subtest: DF-09 actual Auth and RPC adapters apply their operation deadlines
+ok 87 - DF-09 actual Auth and RPC adapters apply their operation deadlines
+  ---
+  duration_ms: 135.094369
+  type: 'test'
+  ...
+# Subtest: game and liquidity are separate routed views with global statistics on the game view
+ok 88 - game and liquidity are separate routed views with global statistics on the game view
+  ---
+  duration_ms: 6.176276
+  type: 'test'
+  ...
+# Subtest: first-time terms acceptance is an unchecked modal and never resumes a wager or deposit automatically
+ok 89 - first-time terms acceptance is an unchecked modal and never resumes a wager or deposit automatically
+  ---
+  duration_ms: 8.230335
+  type: 'test'
+  ...
+# Subtest: mobile layout uses fluid widths and stacks liquidity actions without hiding overflow
+ok 90 - mobile layout uses fluid widths and stacks liquidity actions without hiding overflow
+  ---
+  duration_ms: 0.360723
+  type: 'test'
+  ...
+# Subtest: Earn More keeps its existing cards and uses a compact animated coin for Diamond Flip
+ok 91 - Earn More keeps its existing cards and uses a compact animated coin for Diamond Flip
+  ---
+  duration_ms: 0.426384
+  type: 'test'
+  ...
+# Subtest: normal flip processing is separate from recovery and only unresolved status enables recovery controls
+ok 92 - normal flip processing is separate from recovery and only unresolved status enables recovery controls
+  ---
+  duration_ms: 1.075557
+  type: 'test'
+  ...
+# (node:21745) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: returns available plus reserved wallet balance even when a supplemental activity table is missing
+ok 93 - returns available plus reserved wallet balance even when a supplemental activity table is missing
+  ---
+  duration_ms: 68.20061
+  type: 'test'
+  ...
+# Subtest: admin adjustments credit the same wallet balance and completed withdrawals burn reserved diamonds
+ok 94 - admin adjustments credit the same wallet balance and completed withdrawals burn reserved diamonds
+  ---
+  duration_ms: 1.035257
+  type: 'test'
+  ...
+# (node:21758) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/earn-more/notifications.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: activity-level strategy shows at most one unread item and new rounds are fresh
+ok 95 - activity-level strategy shows at most one unread item and new rounds are fresh
+  ---
+  duration_ms: 1.964355
+  type: 'test'
+  ...
+# Subtest: item-level strategy counts unread available task versions individually
+ok 96 - item-level strategy counts unread available task versions individually
+  ---
+  duration_ms: 0.42599
+  type: 'test'
+  ...
+# Subtest: notification persistence is user-scoped, idempotent and only marks currently open rounds
+ok 97 - notification persistence is user-scoped, idempotent and only marks currently open rounds
+  ---
+  duration_ms: 15.154004
+  type: 'test'
+  ...
+# Subtest: dashboard dot and activity badges use the shared server summary; landing view does not mark read
+not ok 98 - dashboard dot and activity badges use the shared server summary; landing view does not mark read
+  ---
+  duration_ms: 5.922382
+  type: 'test'
+  location: '/home/kinqs/Aiearn/tests/earn-more-notifications.test.mjs:66:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input was expected to not match the regular expression /method: 'PATCH'/. Input:
+    
+    "if (view === 'landing') void loadSocialTasks().catch(() => {}); }, [loadSocialTasks, view]);\n" +
+      '  const load = useCallback(async () => {\n' +
+      '    if (loadInFlight.current) return loadInFlight.current;\n' +
+      '    const request = (async () => {\n' +
+      '      try {\n' +
+      "        const result = await api('/api/earn-more') as Data;\n" +
+      "        if (!result || !Array.isArray(result.activities)) throw new Error('The activity list response was invalid.');\n" +
+      '        setData(result);\n' +
+      "        if (!activitiesLoaded.current) setError('');\n" +
+      '        activitiesLoaded.current = true;\n' +
+      "        setActivityLoadError('');\n" +
+      '        setServerOffset(Date.parse(result.serverTime) - Date.now());\n' +
+      '      } catch (cause) {\n' +
+      "        if (!activitiesLoaded.current) setActivityLoadError(cause instanceof Error ? cause.message : 'Activities are temporarily unavailable.');\n" +
+      '        throw cause;\n' +
+      '      }\n' +
+      '    })();\n' +
+      '    loadInFlight.current = request;\n' +
+      '    try { await request; }\n' +
+      '    finally { if (loadInFlight.current === request) loadInFlight.current = null; }\n' +
+      '  }, []);\n' +
+      '  const loadHistory = useCallback(async (page = 0) => {\n' +
+      '    const cursor = page > 0 ? historyCursors.current[page - 1] : null;\n' +
+      "    if (page > 0 && !cursor) throw new Error('History page is no longer available. Refresh and try again.');\n" +
+      "    const result = await api(`/api/earn-more/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`) as { entries: Entry[]; hasMore: boolean; nextCursor: string | null };\n" +
+      '    if (page === 0) historyCursors.current = [];\n' +
+      '    if (result.nextCursor) historyCursors.current[page] = result.nextCursor;\n' +
+      '    else historyCursors.current.length = page;\n' +
+      '    setEntries((prior) => page ? [...prior, ...result.entries] : result.entries);\n' +
+      '    setHistoryPage(page);\n' +
+      '    setHistoryMore(result.hasMore);\n' +
+      '  }, []);\n' +
+      '  const loadResults = useCallback(async (page = 0, roundId?: string) => {\n' +
+      '    const query = new URLSearchParams({ page: String(page) });\n' +
+      "    if (roundId) query.set('roundId', roundId);\n" +
+      '    const result = await api(`/api/earn-more/results?${query.toString()}`) as { results: Result[]; hasNext: boolean };\n' +
+      '    setResults(result.results);\n' +
+      '    setResultsPage(page);\n' +
+      '    setResultsHasNext(result.hasNext);\n' +
+      '    setExpandedResult(null);\n' +
+      '  }, []);\n' +
+      '  const loadResultWinners = useCallback(async (roundId: string, page = 0) => {\n' +
+      '    const cursor = page > 0 ? winnerCursors.current[roundId]?.[page - 1] : null;\n' +
+      "    if (page > 0 && !cursor) throw new Error('Winner page is no longer available. Refresh the result and try again.');\n" +
+      '    const query = new URLSearchParams({ page: String(page) });\n' +
+      "    if (cursor) query.set('cursor', cursor);\n" +
+      '    const result = await api(`/api/earn-more/results/${roundId}/winners?${query.toString()}`) as WinnerPage;\n' +
+      '    if (page === 0) winnerCursors.current[roundId] = [];\n' +
+      '    if (result.nextCursor) winnerCursors.current[roundId][page] = result.nextCursor;\n' +
+      '    else winnerCursors.current[roundId].length = page;\n' +
+      '    setResultWinners((prior) => ({ ...prior, [`${roundId}:${page}`]: result }));\n' +
+      '  }, []);\n' +
+      '\n' +
+      '  useEffect(() => {\n' +
+      "    if (view !== 'game') {\n" +
+      '      requestedResultId.current = null;\n' +
+      '      deepLinkedResultOpened.current = null;\n' +
+      '      return;\n' +
+      '    }\n' +
+      "    const requested = new URLSearchParams(window.location.search).get('roundId');\n" +
+      '    requestedResultId.current = requested && predictionRoundIdPattern.test(requested) ? requested : null;\n' +
+      '    void loadResults(0, requestedResultId.current ?? undefined).catch((cause) => setError(cause.message));\n' +
+      '  }, [loadResults, view]);\n' +
+      '\n' +
+      '  useEffect(() => {\n' +
+      '    const roundId = requestedResultId.current;\n' +
+      "    if (view !== 'game' || !roundId || !results.some((result) => result.id === roundId)) return;\n" +
+      '    setExpandedResult(roundId);\n' +
+      '    if (deepLinkedResultOpened.current !== roundId) {\n' +
+      '      deepLinkedResultOpened.current = roundId;\n' +
+      '      void loadResultWinners(roundId).catch((cause) => setError(cause.message));\n' +
+      '    }\n' +
+      "    requestAnimationFrame(() => document.getElementById(`prediction-result-${roundId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));\n" +
+      '  }, [loadResultWinners, results, view]);\n' +
+      '\n' +
+      '  const visibleRoundId = data?.round?.id;\n' +
+      '  useEffect(() => { setAccepted(false); }, [data?.terms?.version]);\n' +
+      '  const visibleRoundStatus = data?.round?.status;\n' +
+      '  const latestResultId = data?.recentRound?.id;\n' +
+      '  useEffect(() => {\n' +
+      "    const refresh = () => { if (document.visibilityState === 'visible') void load().catch((cause) => setError(cause.message)); };\n" +
+      '    refresh();\n' +
+      "    if (view === 'history') void loadHistory().catch(() => {});\n" +
+      "    if (view === 'history') return;\n" +
+      '    const timer = window.setInterval(refresh, 10_000);\n' +
+      "    document.addEventListener('visibilitychange', refresh);\n" +
+      "    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };\n" +
+      '  }, [load, loadHistory, loadResults, view]);\n' +
+      '  useEffect(() => {\n' +
+      "    if (view !== 'game') {\n" +
+      '      predictionActivityViewed.current = null;\n' +
+      '      return;\n' +
+      '    }\n' +
+      '    const roundId = data?.round?.id;\n' +
+      "    if (!data || !roundId || data.round?.status !== 'open' || predictionActivityViewed.current === roundId) return;\n" +
+      '    // A retry is restricted to the round currently rendered, so a failed old\n' +
+      "    // acknowledgement cannot clear a later round's unread opportunity.\n" +
+      "    void api('/api/earn-more/notifications', {\n" +
+      "      method: 'PATCH', body: JSON.stringify({ activityId: 'predict_number', roundIds: [roundId] }),\n" +
+      '    }).then(() => {\n' +
+      '      predictionActivityViewed.current = roundId;\n' +
+      '      announceEarnMoreNotificationChange();\n' +
+      "    }).catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to update activity status'));\n" +
+      '  }, [data, data?.round?.id, data?.round?.status, view]);\n' +
+      '  useEffect(() => {\n' +
+      '    '
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: |-
+    if (view === 'landing') void loadSocialTasks().catch(() => {}); }, [loadSocialTasks, view]);
+      const load = useCallback(async () => {
+        if (loadInFlight.current) return loadInFlight.current;
+        const request = (async () => {
+          try {
+            const result = await api('/api/earn-more') as Data;
+            if (!result || !Array.isArray(result.activities)) throw new Error('The activity list response was invalid.');
+            setData(result);
+            if (!activitiesLoaded.current) setError('');
+            activitiesLoaded.current = true;
+            setActivityLoadError('');
+            setServerOffset(Date.parse(result.serverTime) - Date.now());
+          } catch (cause) {
+            if (!activitiesLoaded.current) setActivityLoadError(cause instanceof Error ? cause.message : 'Activities are temporarily unavailable.');
+            throw cause;
+          }
+        })();
+        loadInFlight.current = request;
+        try { await request; }
+        finally { if (loadInFlight.current === request) loadInFlight.current = null; }
+      }, []);
+      const loadHistory = useCallback(async (page = 0) => {
+        const cursor = page > 0 ? historyCursors.current[page - 1] : null;
+        if (page > 0 && !cursor) throw new Error('History page is no longer available. Refresh and try again.');
+        const result = await api(`/api/earn-more/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`) as { entries: Entry[]; hasMore: boolean; nextCursor: string | null };
+        if (page === 0) historyCursors.current = [];
+        if (result.nextCursor) historyCursors.current[page] = result.nextCursor;
+        else historyCursors.current.length = page;
+        setEntries((prior) => page ? [...prior, ...result.entries] : result.entries);
+        setHistoryPage(page);
+        setHistoryMore(result.hasMore);
+      }, []);
+      const loadResults = useCallback(async (page = 0, roundId?: string) => {
+        const query = new URLSearchParams({ page: String(page) });
+        if (roundId) query.set('roundId', roundId);
+        const result = await api(`/api/earn-more/results?${query.toString()}`) as { results: Result[]; hasNext: boolean };
+        setResults(result.results);
+        setResultsPage(page);
+        setResultsHasNext(result.hasNext);
+        setExpandedResult(null);
+      }, []);
+      const loadResultWinners = useCallback(async (roundId: string, page = 0) => {
+        const cursor = page > 0 ? winnerCursors.current[roundId]?.[page - 1] : null;
+        if (page > 0 && !cursor) throw new Error('Winner page is no longer available. Refresh the result and try again.');
+        const query = new URLSearchParams({ page: String(page) });
+        if (cursor) query.set('cursor', cursor);
+        const result = await api(`/api/earn-more/results/${roundId}/winners?${query.toString()}`) as WinnerPage;
+        if (page === 0) winnerCursors.current[roundId] = [];
+        if (result.nextCursor) winnerCursors.current[roundId][page] = result.nextCursor;
+        else winnerCursors.current[roundId].length = page;
+        setResultWinners((prior) => ({ ...prior, [`${roundId}:${page}`]: result }));
+      }, []);
+    
+      useEffect(() => {
+        if (view !== 'game') {
+          requestedResultId.current = null;
+          deepLinkedResultOpened.current = null;
+          return;
+        }
+        const requested = new URLSearchParams(window.location.search).get('roundId');
+        requestedResultId.current = requested && predictionRoundIdPattern.test(requested) ? requested : null;
+        void loadResults(0, requestedResultId.current ?? undefined).catch((cause) => setError(cause.message));
+      }, [loadResults, view]);
+    
+      useEffect(() => {
+        const roundId = requestedResultId.current;
+        if (view !== 'game' || !roundId || !results.some((result) => result.id === roundId)) return;
+        setExpandedResult(roundId);
+        if (deepLinkedResultOpened.current !== roundId) {
+          deepLinkedResultOpened.current = roundId;
+          void loadResultWinners(roundId).catch((cause) => setError(cause.message));
+        }
+        requestAnimationFrame(() => document.getElementById(`prediction-result-${roundId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      }, [loadResultWinners, results, view]);
+    
+      const visibleRoundId = data?.round?.id;
+      useEffect(() => { setAccepted(false); }, [data?.terms?.version]);
+      const visibleRoundStatus = data?.round?.status;
+      const latestResultId = data?.recentRound?.id;
+      useEffect(() => {
+        const refresh = () => { if (document.visibilityState === 'visible') void load().catch((cause) => setError(cause.message)); };
+        refresh();
+        if (view === 'history') void loadHistory().catch(() => {});
+        if (view === 'history') return;
+        const timer = window.setInterval(refresh, 10_000);
+        document.addEventListener('visibilitychange', refresh);
+        return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+      }, [load, loadHistory, loadResults, view]);
+      useEffect(() => {
+        if (view !== 'game') {
+          predictionActivityViewed.current = null;
+          return;
+        }
+        const roundId = data?.round?.id;
+        if (!data || !roundId || data.round?.status !== 'open' || predictionActivityViewed.current === roundId) return;
+        // A retry is restricted to the round currently rendered, so a failed old
+        // acknowledgement cannot clear a later round's unread opportunity.
+        void api('/api/earn-more/notifications', {
+          method: 'PATCH', body: JSON.stringify({ activityId: 'predict_number', roundIds: [roundId] }),
+        }).then(() => {
+          predictionActivityViewed.current = roundId;
+          announceEarnMoreNotificationChange();
+        }).catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to update activity status'));
+      }, [data, data?.round?.id, data?.round?.status, view]);
+      useEffect(() => {
+        
+  operator: 'doesNotMatch'
+  stack: |-
+    TestContext.<anonymous> (file:///home/kinqs/Aiearn/tests/earn-more-notifications.test.mjs:81:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: scheduler authentication rejects missing, malformed, wrong, and short credentials
+ok 99 - scheduler authentication rejects missing, malformed, wrong, and short credentials
+  ---
+  duration_ms: 50.887813
+  type: 'test'
+  ...
+# {"job":"send-emails","status":200}
+# {"job":"expire-subscriptions","status":200}
+# Subtest: valid dedicated scheduler credential is accepted
+ok 100 - valid dedicated scheduler credential is accepted
+  ---
+  duration_ms: 2.919293
+  type: 'test'
+  ...
+# Subtest: scheduled Netlify invocations use a public project key plus the dedicated secret, never a service-role key
+ok 101 - scheduled Netlify invocations use a public project key plus the dedicated secret, never a service-role key
+  ---
+  duration_ms: 7.525976
+  type: 'test'
+  ...
+# Subtest: Edge gateway JWT verification is disabled only for handlers that enforce the dedicated secret
+ok 102 - Edge gateway JWT verification is disabled only for handlers that enforce the dedicated secret
+  ---
+  duration_ms: 2.040907
+  type: 'test'
+  ...
+# Subtest: duplicate sender runs claim disjoint rows and use a stable Resend idempotency key
+ok 103 - duplicate sender runs claim disjoint rows and use a stable Resend idempotency key
+  ---
+  duration_ms: 0.45719
+  type: 'test'
+  ...
+# Subtest: email retries use bounded exponential delay and stop after the existing attempt limit
+ok 104 - email retries use bounded exponential delay and stop after the existing attempt limit
+  ---
+  duration_ms: 0.41486
+  type: 'test'
+  ...
+# Subtest: email schema is private and includes durable delivery, consent, and version history
+ok 105 - email schema is private and includes durable delivery, consent, and version history
+  ---
+  duration_ms: 2.000533
+  type: 'test'
+  ...
+# Subtest: verified financial and security events enqueue all requested transactional templates
+ok 106 - verified financial and security events enqueue all requested transactional templates
+  ---
+  duration_ms: 0.549584
+  type: 'test'
+  ...
+# Subtest: marketing sends enforce consent and use idempotent provider delivery
+ok 107 - marketing sends enforce consent and use idempotent provider delivery
+  ---
+  duration_ms: 0.362943
+  type: 'test'
+  ...
+# Subtest: verified-user email is limited to predefined operational notices
+ok 108 - verified-user email is limited to predefined operational notices
+  ---
+  duration_ms: 0.283059
+  type: 'test'
+  ...
+# Subtest: provider webhook verifies signatures and deduplicates event IDs
+ok 109 - provider webhook verifies signatures and deduplicates event IDs
+  ---
+  duration_ms: 0.262917
+  type: 'test'
+  ...
+# Subtest: email unsubscribe and dashboard links use NEXT_PUBLIC_APP_URL
+ok 110 - email unsubscribe and dashboard links use NEXT_PUBLIC_APP_URL
+  ---
+  duration_ms: 0.754466
+  type: 'test'
+  ...
+# Subtest: financial POST handlers deny suspended, blocked, and maintenance accounts before side effects
+ok 111 - financial POST handlers deny suspended, blocked, and maintenance accounts before side effects
+  ---
+  duration_ms: 32.670377
+  type: 'test'
+  ...
+# (node:21798) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/subscriptions/free-chat-upgrade.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: available Free reward slots never promote an exhausted allowance
+ok 112 - available Free reward slots never promote an exhausted allowance
+  ---
+  duration_ms: 3.141376
+  type: 'test'
+  ...
+# Subtest: daily exhaustion uses the authoritative active limit and usage
+ok 113 - daily exhaustion uses the authoritative active limit and usage
+  ---
+  duration_ms: 1.382699
+  type: 'test'
+  ...
+# Subtest: rolling cap takes precedence over daily exhaustion and does not invent a reset
+ok 114 - rolling cap takes precedence over daily exhaustion and does not invent a reset
+  ---
+  duration_ms: 0.32684
+  type: 'test'
+  ...
+# Subtest: starter subscriber is excluded even with an exhausted inherited Free bucket
+ok 115 - starter subscriber is excluded even with an exhausted inherited Free bucket
+  ---
+  duration_ms: 0.317347
+  type: 'test'
+  ...
+# Subtest: basic subscriber is excluded even with an exhausted inherited Free bucket
+ok 116 - basic subscriber is excluded even with an exhausted inherited Free bucket
+  ---
+  duration_ms: 0.20961
+  type: 'test'
+  ...
+# Subtest: pro subscriber is excluded even with an exhausted inherited Free bucket
+ok 117 - pro subscriber is excluded even with an exhausted inherited Free bucket
+  ---
+  duration_ms: 0.222669
+  type: 'test'
+  ...
+# Subtest: business subscriber is excluded even with an exhausted inherited Free bucket
+ok 118 - business subscriber is excluded even with an exhausted inherited Free bucket
+  ---
+  duration_ms: 0.291229
+  type: 'test'
+  ...
+# Subtest: elite subscriber is excluded even with an exhausted inherited Free bucket
+ok 119 - elite subscriber is excluded even with an exhausted inherited Free bucket
+  ---
+  duration_ms: 0.176577
+  type: 'test'
+  ...
+# Subtest: three active paid subscriptions never see the Free-only promotion
+ok 120 - three active paid subscriptions never see the Free-only promotion
+  ---
+  duration_ms: 0.675132
+  type: 'test'
+  ...
+# Subtest: logged out, loading, failed and missing entitlement snapshots remain hidden
+ok 121 - logged out, loading, failed and missing entitlement snapshots remain hidden
+  ---
+  duration_ms: 0.778515
+  type: 'test'
+  ...
+# Subtest: evidence belongs to the signed-in account and expires at its deadline
+ok 122 - evidence belongs to the signed-in account and expires at its deadline
+  ---
+  duration_ms: 0.314157
+  type: 'test'
+  ...
+# Subtest: malformed or incomplete authoritative eligibility cannot trigger the promotion
+ok 123 - malformed or incomplete authoritative eligibility cannot trigger the promotion
+  ---
+  duration_ms: 0.387666
+  type: 'test'
+  ...
+# Subtest: last chat, authoritative reset, upgrade, subscription expiry and halving transition
+ok 124 - last chat, authoritative reset, upgrade, subscription expiry and halving transition
+  ---
+  duration_ms: 0.19739
+  type: 'test'
+  ...
+# Subtest: pre-activation legacy RPC distinguishes the rolling cap through its authoritative Free rate
+ok 125 - pre-activation legacy RPC distinguishes the rolling cap through its authoritative Free rate
+  ---
+  duration_ms: 0.193778
+  type: 'test'
+  ...
+# Subtest: freshness deadlines use server time and existing reset, policy, reservation and subscription timestamps
+ok 126 - freshness deadlines use server time and existing reset, policy, reservation and subscription timestamps
+  ---
+  duration_ms: 0.477168
+  type: 'test'
+  ...
+# Subtest: both component variants render one transient card, exact usage, existing button styles and distinct labels
+ok 127 - both component variants render one transient card, exact usage, existing button styles and distinct labels
+  ---
+  duration_ms: 12.348058
+  type: 'test'
+  ...
+# Subtest: rolling cards never promise daily or midnight reset, and do not fabricate eligibility dates
+ok 128 - rolling cards never promise daily or midnight reset, and do not fabricate eligibility dates
+  ---
+  duration_ms: 2.634256
+  type: 'test'
+  ...
+# (node:21808) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/plans/reward-policy.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: UTC date validation rejects rollover dates, local times, past dates and insufficient lead time
+ok 129 - UTC date validation rejects rollover dates, local times, past dates and insufficient lead time
+  ---
+  duration_ms: 3.909917
+  type: 'test'
+  ...
+# Subtest: policy selection changes exactly at midnight and excludes cancelled versions
+ok 130 - policy selection changes exactly at midnight and excludes cancelled versions
+  ---
+  duration_ms: 0.461245
+  type: 'test'
+  ...
+# Subtest: every tier loses exactly one shared Free reduction and paid allocation remains interleaved
+ok 131 - every tier loses exactly one shared Free reduction and paid allocation remains interleaved
+  ---
+  duration_ms: 14.802829
+  type: 'test'
+  ...
+# Subtest: malformed, duplicate, fractional, zero, overflow and inconsistent reward configurations are rejected
+ok 132 - malformed, duplicate, fractional, zero, overflow and inconsistent reward configurations are rejected
+  ---
+  duration_ms: 0.532106
+  type: 'test'
+  ...
+# Subtest: admin API requires authorization, explicit confirmation and complete validated publication input
+ok 133 - admin API requires authorization, explicit confirmation and complete validated publication input
+  ---
+  duration_ms: 65.882324
+  type: 'test'
+  ...
+# Subtest: existing hourly maintenance authenticates requests and reports audit failures for safe retry
+ok 134 - existing hourly maintenance authenticates requests and reports audit failures for safe retry
+  ---
+  duration_ms: 39.929739
+  type: 'test'
+  ...
+# (node:21809) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/earn-more/game-terms.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: entry checks each game independently and does not submit participation requests
+ok 135 - entry checks each game independently and does not submit participation requests
+  ---
+  duration_ms: 3.849427
+  type: 'test'
+  ...
+# Subtest: predict_number acceptance posts only explicit terms consent and rechecks current server state
+ok 136 - predict_number acceptance posts only explicit terms consent and rechecks current server state
+  ---
+  duration_ms: 0.899756
+  type: 'test'
+  ...
+# Subtest: diamond_flip acceptance posts only explicit terms consent and rechecks current server state
+ok 137 - diamond_flip acceptance posts only explicit terms consent and rechecks current server state
+  ---
+  duration_ms: 0.424987
+  type: 'test'
+  ...
+# Subtest: a newly published version remains unaccepted even after saving the previous version
+ok 138 - a newly published version remains unaccepted even after saving the previous version
+  ---
+  duration_ms: 0.410474
+  type: 'test'
+  ...
+# Subtest: missing terms and authentication or save failures never report acceptance
+ok 139 - missing terms and authentication or save failures never report acceptance
+  ---
+  duration_ms: 1.823539
+  type: 'test'
+  ...
+# Subtest: card modal requires an unchecked checkbox, navigates only on server acceptance and cancels without an API call
+ok 140 - card modal requires an unchecked checkbox, navigates only on server acceptance and cancels without an API call
+  ---
+  duration_ms: 3.344612
+  type: 'test'
+  ...
+# Subtest: decorative rotation has no financial actions and retains the existing card slot
+ok 141 - decorative rotation has no financial actions and retains the existing card slot
+  ---
+  duration_ms: 7.088716
+  type: 'test'
+  ...
+# (node:21824) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/chat/gemini-fetch.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: retries a 429 within the bounded delay and honors Retry-After
+ok 142 - retries a 429 within the bounded delay and honors Retry-After
+  ---
+  duration_ms: 50.109951
+  type: 'test'
+  ...
+# Subtest: retries a transient 503 with jitter, but never retries client or access errors
+ok 143 - retries a transient 503 with jitter, but never retries client or access errors
+  ---
+  duration_ms: 3.477094
+  type: 'test'
+  ...
+# Subtest: respects long Retry-After and caps total attempts
+ok 144 - respects long Retry-After and caps total attempts
+  ---
+  duration_ms: 3.602337
+  type: 'test'
+  ...
+# Subtest: stops promptly when the caller aborts during a retry delay
+ok 145 - stops promptly when the caller aborts during a retry delay
+  ---
+  duration_ms: 7.765153
+  type: 'test'
+  ...
+# Subtest: webhook returns retryable 503 on temporary persistence failure and accepts a later retry
+ok 146 - webhook returns retryable 503 on temporary persistence failure and accepts a later retry
+  ---
+  duration_ms: 25.837047
+  type: 'test'
+  ...
+# Subtest: lifetime leaderboard uses canonical earning events and excludes wallet balances and withdrawal burns
+ok 147 - lifetime leaderboard uses canonical earning events and excludes wallet balances and withdrawal burns
+  ---
+  duration_ms: 2.7914
+  type: 'test'
+  ...
+# Subtest: API fetches one extra row to determine whether a page has a successor
+ok 148 - API fetches one extra row to determine whether a page has a successor
+  ---
+  duration_ms: 0.978588
+  type: 'test'
+  ...
+# Subtest: leaderboard uses server hasMore and retains a continuous server rank across pages
+ok 149 - leaderboard uses server hasMore and retains a continuous server rank across pages
+  ---
+  duration_ms: 0.357605
+  type: 'test'
+  ...
+# Subtest: 65 users paginate into stable 20, 20, 20, 5 pages with private fields excluded
+ok 150 - 65 users paginate into stable 20, 20, 20, 5 pages with private fields excluded
+  ---
+  duration_ms: 103.528574
+  type: 'test'
+  ...
+# Subtest: time filters, empty results, and invalid offsets remain bounded
+ok 151 - time filters, empty results, and invalid offsets remain bounded
+  ---
+  duration_ms: 5.03578
+  type: 'test'
+  ...
+# (node:21857) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/leaderboard/privacy.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: short public usernames are mostly or entirely masked
+ok 152 - short public usernames are mostly or entirely masked
+  ---
+  duration_ms: 3.09334
+  type: 'test'
+  ...
+# Subtest: long public usernames retain only two leading and trailing characters
+ok 153 - long public usernames retain only two leading and trailing characters
+  ---
+  duration_ms: 0.24919
+  type: 'test'
+  ...
+# Subtest: Settings starts off, loads saved consent, and updates only after a successful server response
+ok 154 - Settings starts off, loads saved consent, and updates only after a successful server response
+  ---
+  duration_ms: 9.341647
+  type: 'test'
+  ...
+# Subtest: only verified accounts can enable consent and consent transitions keep timestamps and audit history
+ok 155 - only verified accounts can enable consent and consent transitions keep timestamps and audit history
+  ---
+  duration_ms: 0.35542
+  type: 'test'
+  ...
+# Subtest: invitation option is opt-in, stored per campaign, previewed, and limited to fixed verified-user notices
+ok 156 - invitation option is opt-in, stored per campaign, previewed, and limited to fixed verified-user notices
+  ---
+  duration_ms: 0.29991
+  type: 'test'
+  ...
+# Subtest: email management is in the super-admin tab row, renders the existing panel, and scrolls on mobile
+ok 157 - email management is in the super-admin tab row, renders the existing panel, and scrolls on mobile
+  ---
+  duration_ms: 0.439223
+  type: 'test'
+  ...
+# Subtest: invitation links use random opaque single-purpose tokens without recipient data in the URL
+ok 158 - invitation links use random opaque single-purpose tokens without recipient data in the URL
+  ---
+  duration_ms: 0.731183
+  type: 'test'
+  ...
+# Subtest: GET invitation page is non-mutating; POST confirmation is expiring, atomic, and single use
+ok 159 - GET invitation page is non-mutating; POST confirmation is expiring, atomic, and single use
+  ---
+  duration_ms: 0.352619
+  type: 'test'
+  ...
+# Subtest: consent action forms enforce same-origin requests while preserving provider one-click unsubscribe
+ok 160 - consent action forms enforce same-origin requests while preserving provider one-click unsubscribe
+  ---
+  duration_ms: 0.978046
+  type: 'test'
+  ...
+# Subtest: invitation page uses the requested consent copy and success state
+ok 161 - invitation page uses the requested consent copy and success state
+  ---
+  duration_ms: 0.509016
+  type: 'test'
+  ...
+# Subtest: tampered, expired, reused, already-subscribed, unverified, and suppressed invitation states are handled
+ok 162 - tampered, expired, reused, already-subscribed, unverified, and suppressed invitation states are handled
+  ---
+  duration_ms: 0.55117
+  type: 'test'
+  ...
+# Subtest: confirmation attempts are rate-limited without storing raw IP addresses
+ok 163 - confirmation attempts are rate-limited without storing raw IP addresses
+  ---
+  duration_ms: 0.747085
+  type: 'test'
+  ...
+# Subtest: unsubscribe GET does not revoke consent; explicit POST and RFC one-click POST do
+ok 164 - unsubscribe GET does not revoke consent; explicit POST and RFC one-click POST do
+  ---
+  duration_ms: 0.459364
+  type: 'test'
+  ...
+# Subtest: unsubscribe tokens are opaque, recipient-bound, idempotent, and preserve existing suppression
+ok 165 - unsubscribe tokens are opaque, recipient-bound, idempotent, and preserve existing suppression
+  ---
+  duration_ms: 0.190982
+  type: 'test'
+  ...
+# Subtest: resubscription requires a fresh explicit action and remains blocked by hard suppression
+ok 166 - resubscription requires a fresh explicit action and remains blocked by hard suppression
+  ---
+  duration_ms: 4.409407
+  type: 'test'
+  ...
+# Subtest: analytics are server aggregates with current opt-in, unsubscribe history, unique 30-day users, and eligible audience
+ok 167 - analytics are server aggregates with current opt-in, unsubscribe history, unique 30-day users, and eligible audience
+  ---
+  duration_ms: 0.715024
+  type: 'test'
+  ...
+# Subtest: analytics API is Super Admin and MFA gated; campaign audience remains consent, verification, and suppression filtered
+ok 168 - analytics API is Super Admin and MFA gated; campaign audience remains consent, verification, and suppression filtered
+  ---
+  duration_ms: 0.236218
+  type: 'test'
+  ...
+# Subtest: transactional delivery remains separate from marketing consent checks
+ok 169 - transactional delivery remains separate from marketing consent checks
+  ---
+  duration_ms: 0.213481
+  type: 'test'
+  ...
+# (node:21881) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/plans/reward-policy.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: all six effective policies win over the activation sentinel
+ok 170 - all six effective policies win over the activation sentinel
+  ---
+  duration_ms: 1.598572
+  type: 'test'
+  ...
+# Subtest: genuine future policies are scheduled while current card values remain active
+ok 171 - genuine future policies are scheduled while current card values remain active
+  ---
+  duration_ms: 0.466819
+  type: 'test'
+  ...
+# Subtest: Free is added once to each paid plan and referral limits come from catalog rows
+ok 172 - Free is added once to each paid plan and referral limits come from catalog rows
+  ---
+  duration_ms: 2.256631
+  type: 'test'
+  ...
+# (node:21889) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/payments/config.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: payment readiness accepts trimmed true and the configured official USDC ATA
+ok 173 - payment readiness accepts trimmed true and the configured official USDC ATA
+  ---
+  duration_ms: 13.953149
+  type: 'test'
+  ...
+# Subtest: readiness diagnostics name missing configuration without exposing values
+ok 174 - readiness diagnostics name missing configuration without exposing values
+  ---
+  duration_ms: 0.988771
+  type: 'test'
+  ...
+# Subtest: a configured but invalid explicit RPC URL does not silently fall back to the Helius key
+ok 175 - a configured but invalid explicit RPC URL does not silently fall back to the Helius key
+  ---
+  duration_ms: 10.604975
+  type: 'test'
+  ...
+# Subtest: diagnoses wrong network, mint, and missing webhook secret
+ok 176 - diagnoses wrong network, mint, and missing webhook secret
+  ---
+  duration_ms: 0.590274
+  type: 'test'
+  ...
+# Subtest: diagnoses an ATA that does not match the configured receiving wallet
+ok 177 - diagnoses an ATA that does not match the configured receiving wallet
+  ---
+  duration_ms: 3.649195
+  type: 'test'
+  ...
+# Subtest: diagnostic logs contain only route and reason codes
+ok 178 - diagnostic logs contain only route and reason codes
+  ---
+  duration_ms: 2.4584
+  type: 'test'
+  ...
+# (node:21902) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/payments/verification.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: accepts only an exact positive finalized USDC token balance increase
+ok 179 - accepts only an exact positive finalized USDC token balance increase
+  ---
+  duration_ms: 4.725522
+  type: 'test'
+  ...
+# Subtest: rejects wrong mint and wrong destination token account
+ok 180 - rejects wrong mint and wrong destination token account
+  ---
+  duration_ms: 0.685047
+  type: 'test'
+  ...
+# Subtest: sums multiple balance entries for the receiving account as one net amount
+ok 181 - sums multiple balance entries for the receiving account as one net amount
+  ---
+  duration_ms: 0.391875
+  type: 'test'
+  ...
+# Subtest: resolves recipient token accounts loaded through address lookup tables
+ok 182 - resolves recipient token accounts loaded through address lookup tables
+  ---
+  duration_ms: 0.443398
+  type: 'test'
+  ...
+# Subtest: rejects malformed decimals, malformed amounts and a recipient without a token-balance entry
+ok 183 - rejects malformed decimals, malformed amounts and a recipient without a token-balance entry
+  ---
+  duration_ms: 0.636893
+  type: 'test'
+  ...
+# Subtest: rejects failed, unfinalized, missing, fake-signature, and non-positive transactions
+ok 184 - rejects failed, unfinalized, missing, fake-signature, and non-positive transactions
+  ---
+  duration_ms: 0.530131
+  type: 'test'
+  ...
+# Subtest: matches a single exact quote inside the blockchain-time window
+ok 185 - matches a single exact quote inside the blockchain-time window
+  ---
+  duration_ms: 0.568427
+  type: 'test'
+  ...
+# Subtest: routes underpayment and overpayment to unmatched review
+ok 186 - routes underpayment and overpayment to unmatched review
+  ---
+  duration_ms: 0.410265
+  type: 'test'
+  ...
+# Subtest: routes late, ambiguous, and missing blockchain time to manual review
+ok 187 - routes late, ambiguous, and missing blockchain time to manual review
+  ---
+  duration_ms: 1.141475
+  type: 'test'
+  ...
+# Subtest: completed verified withdrawals are backfilled idempotently for every account
+ok 188 - completed verified withdrawals are backfilled idempotently for every account
+  ---
+  duration_ms: 3.099949
+  type: 'test'
+  ...
+# Subtest: public totals aggregate every verified payout event independently of name visibility
+ok 189 - public totals aggregate every verified payout event independently of name visibility
+  ---
+  duration_ms: 0.590701
+  type: 'test'
+  ...
+# Subtest: subscription revenue counts only approved payments and is returned only for Super Admin
+ok 190 - subscription revenue counts only approved payments and is returned only for Super Admin
+  ---
+  duration_ms: 0.489449
+  type: 'test'
+  ...
+# Subtest: claim-all endpoint and RPC remain user-scoped and atomically credit all completed wins once
+ok 191 - claim-all endpoint and RPC remain user-scoped and atomically credit all completed wins once
+  ---
+  duration_ms: 29.090623
+  type: 'test'
+  ...
+# (node:21922) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/earn-more/verify.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: number button options come from the stored round, including legacy 0–9
+ok 192 - number button options come from the stored round, including legacy 0–9
+  ---
+  duration_ms: 2.30538
+  type: 'test'
+  ...
+# Subtest: round lifecycle labels delayed activation, entry closure, settlement, and completion accurately
+ok 193 - round lifecycle labels delayed activation, entry closure, settlement, and completion accurately
+  ---
+  duration_ms: 0.639706
+  type: 'test'
+  ...
+# Subtest: recent winner grouping combines repeat winning entries and masks usernames
+ok 194 - recent winner grouping combines repeat winning entries and masks usernames
+  ---
+  duration_ms: 0.668034
+  type: 'test'
+  ...
+# Subtest: responsive number grid renders one selectable button per stored option
+ok 195 - responsive number grid renders one selectable button per stored option
+  ---
+  duration_ms: 11.617114
+  type: 'test'
+  ...
+# Subtest: committed draw verifies across configured counts and legacy range
+ok 196 - committed draw verifies across configured counts and legacy range
+  ---
+  duration_ms: 77.260775
+  type: 'test'
+  ...
+# Subtest: the deterministic unbiased draw can select every permitted option
+ok 197 - the deterministic unbiased draw can select every permitted option
+  ---
+  duration_ms: 87.263935
+  type: 'test'
+  ...
+# Subtest: changed seed, commitment, counter, or result fails verification
+ok 198 - changed seed, commitment, counter, or result fails verification
+  ---
+  duration_ms: 12.257439
+  type: 'test'
+  ...
+# Subtest: scheduler still ticks when participation is disabled and tells SQL to keep it disabled
+not ok 199 - scheduler still ticks when participation is disabled and tells SQL to keep it disabled
+  ---
+  duration_ms: 78.992979
+  type: 'test'
+  location: '/home/kinqs/Aiearn/tests/prediction-remediation.test.mjs:6:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + {}
+    - {
+    -   p_allow_new_participation: false
+    - }
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    p_allow_new_participation: false
+  actual:
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/kinqs/Aiearn/tests/prediction-remediation.test.mjs:17:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: scheduler makes settlement failures visible as failed invocations
+ok 200 - scheduler makes settlement failures visible as failed invocations
+  ---
+  duration_ms: 3.031601
+  type: 'test'
+  ...
+# Subtest: scheduler treats database RPC errors as unsuccessful runs without logging response details
+ok 201 - scheduler treats database RPC errors as unsuccessful runs without logging response details
+  ---
+  duration_ms: 1.246721
+  type: 'test'
+  ...
+# Subtest: prediction remediation contracts bound public data and use authoritative counts
+ok 202 - prediction remediation contracts bound public data and use authoritative counts
+  ---
+  duration_ms: 17.731765
+  type: 'test'
+  ...
+# Subtest: Predict Number acceptance requires authentication and explicit consent and uses its own authenticated RPC
+ok 203 - Predict Number acceptance requires authentication and explicit consent and uses its own authenticated RPC
+  ---
+  duration_ms: 28.334666
+  type: 'test'
+  ...
+# Subtest: direct Predict Number participation surfaces backend terms rejection and ignores forged acceptance fields
+ok 204 - direct Predict Number participation surfaces backend terms rejection and ignores forged acceptance fields
+  ---
+  duration_ms: 1.798804
+  type: 'test'
+  ...
+# Subtest: winner notifications are based on a committed credit and are database-idempotent
+ok 205 - winner notifications are based on a committed credit and are database-idempotent
+  ---
+  duration_ms: 29.579091
+  type: 'test'
+  ...
+# Subtest: notification center remains user-scoped and winning notifications deep-link to a completed round
+ok 206 - notification center remains user-scoped and winning notifications deep-link to a completed round
+  ---
+  duration_ms: 6.446419
+  type: 'test'
+  ...
+# Subtest: signup cleanup keeps one profile writer and preserves unrelated auth.users triggers
+ok 207 - signup cleanup keeps one profile writer and preserves unrelated auth.users triggers
+  ---
+  duration_ms: 5.353427
+  type: 'test'
+  ...
+# Subtest: chat reward wallet creation is keyed to the authenticated account id
+ok 208 - chat reward wallet creation is keyed to the authenticated account id
+  ---
+  duration_ms: 0.727637
+  type: 'test'
+  ...
+# Public diamond totals accounting and leaderboard contract checks passed.
+# Subtest: tests/public-diamond-totals.test.mjs
+ok 50 - tests/public-diamond-totals.test.mjs
+  ---
+  duration_ms: 154.48341
+  type: 'test'
+  ...
+# (node:21978) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/redemption/pricing.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: initial rate converts the specified examples in integer USDC base units
+ok 210 - initial rate converts the specified examples in integer USDC base units
+  ---
+  duration_ms: 22.89773
+  type: 'test'
+  ...
+# Subtest: a quote calculation keeps its accepted rate snapshot
+ok 211 - a quote calculation keeps its accepted rate snapshot
+  ---
+  duration_ms: 0.28082
+  type: 'test'
+  ...
+# Subtest: reservation holds diamonds without burning and rejects overdraws
+ok 212 - reservation holds diamonds without burning and rejects overdraws
+  ---
+  duration_ms: 1.712989
+  type: 'test'
+  ...
+# Subtest: successful payout burns once from reserved diamonds
+ok 213 - successful payout burns once from reserved diamonds
+  ---
+  duration_ms: 0.352817
+  type: 'test'
+  ...
+# Subtest: supply accounting keeps reserved diamonds outstanding until burn
+ok 214 - supply accounting keeps reserved diamonds outstanding until burn
+  ---
+  duration_ms: 0.418039
+  type: 'test'
+  ...
+# Subtest: withdrawal math returns the required exact gross, fee, and net amounts
+ok 215 - withdrawal math returns the required exact gross, fee, and net amounts
+  ---
+  duration_ms: 0.438842
+  type: 'test'
+  ...
+# Subtest: minimum and accumulated UTC daily limits are checked against full requested diamonds
+ok 216 - minimum and accumulated UTC daily limits are checked against full requested diamonds
+  ---
+  duration_ms: 0.408013
+  type: 'test'
+  ...
+# Subtest: failed and refunded requests remain included in the caller-provided daily submitted total
+ok 217 - failed and refunded requests remain included in the caller-provided daily submitted total
+  ---
+  duration_ms: 0.168106
+  type: 'test'
+  ...
+# Subtest: wallet validation rejects malformed and program-derived destinations before making RPC calls
+ok 218 - wallet validation rejects malformed and program-derived destinations before making RPC calls
+  ---
+  duration_ms: 56.583383
+  type: 'test'
+  ...
+# Subtest: finalized payout verification requires the exact mint, ATA owner, amount, authority, and signature
+ok 219 - finalized payout verification requires the exact mint, ATA owner, amount, authority, and signature
+  ---
+  duration_ms: 6.65371
+  type: 'test'
+  ...
+# Subtest: manual payout accepts exact finalized transfer into an ATA created in the payout transaction
+ok 220 - manual payout accepts exact finalized transfer into an ATA created in the payout transaction
+  ---
+  duration_ms: 5.127413
+  type: 'test'
+  ...
+# Subtest: historic directly paid referral ledger rows are already claimed
+ok 221 - historic directly paid referral ledger rows are already claimed
+  ---
+  duration_ms: 1.369019
+  type: 'test'
+  ...
+# Subtest: claim RPC authorizes the signed-in verified user and locks only their eligible ledger rows
+ok 222 - claim RPC authorizes the signed-in verified user and locks only their eligible ledger rows
+  ---
+  duration_ms: 8.47952
+  type: 'test'
+  ...
+# Subtest: claim endpoint uses authenticated requests and accepts no client supplied claim amount
+ok 223 - claim endpoint uses authenticated requests and accepts no client supplied claim amount
+  ---
+  duration_ms: 0.502717
+  type: 'test'
+  ...
+# Subtest: claim restrictions are enforced in the client-callable RPC and API
+ok 224 - claim restrictions are enforced in the client-callable RPC and API
+  ---
+  duration_ms: 7.683849
+  type: 'test'
+  ...
+# Subtest: referral UI separates pending, claimable, and previously claimed rewards
+ok 225 - referral UI separates pending, claimable, and previously claimed rewards
+  ---
+  duration_ms: 2.407055
+  type: 'test'
+  ...
+# Subtest: subscription plan UI omits gross and maximum diamond projections
+ok 226 - subscription plan UI omits gross and maximum diamond projections
+  ---
+  duration_ms: 0.506561
+  type: 'test'
+  ...
+# Subtest: admin header offers a user dashboard link while admin navigation remains available
+ok 227 - admin header offers a user dashboard link while admin navigation remains available
+  ---
+  duration_ms: 0.559356
+  type: 'test'
+  ...
+# Subtest: settlement date is the preceding UTC calendar date
+ok 228 - settlement date is the preceding UTC calendar date
+  ---
+  duration_ms: 2.693129
+  type: 'test'
+  ...
+# Subtest: settlement RPC uses server credentials and returns only date and count
+ok 229 - settlement RPC uses server credentials and returns only date and count
+  ---
+  duration_ms: 4.38496
+  type: 'test'
+  ...
+# Subtest: transient RPC failures retry with bounded backoff and keep the UTC date fixed
+ok 230 - transient RPC failures retry with bounded backoff and keep the UTC date fixed
+  ---
+  duration_ms: 1.42625
+  type: 'test'
+  ...
+# Subtest: non-transient authorization failures stop immediately and do not expose the key
+ok 231 - non-transient authorization failures stop immediately and do not expose the key
+  ---
+  duration_ms: 5.382529
+  type: 'test'
+  ...
+# Subtest: missing server credentials fail closed
+ok 232 - missing server credentials fail closed
+  ---
+  duration_ms: 1.393927
+  type: 'test'
+  ...
+# (node:22000) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/referrals/core.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: referral codes are random-looking, format-valid, and normalized case-insensitively
+ok 233 - referral codes are random-looking, format-valid, and normalized case-insensitively
+  ---
+  duration_ms: 18.659096
+  type: 'test'
+  ...
+# Subtest: referral links use the provided origin and register path
+ok 234 - referral links use the provided origin and register path
+  ---
+  duration_ms: 0.908644
+  type: 'test'
+  ...
+# Subtest: Free, Starter, and Basic use their exact direct referral limits
+ok 235 - Free, Starter, and Basic use their exact direct referral limits
+  ---
+  duration_ms: 0.530758
+  type: 'test'
+  ...
+# Subtest: active subscription limits use the highest tier and do not add allowances
+ok 236 - active subscription limits use the highest tier and do not add allowances
+  ---
+  duration_ms: 0.318768
+  type: 'test'
+  ...
+# Subtest: expired tiers lower new-referral capacity without deleting existing referrals
+ok 237 - expired tiers lower new-referral capacity without deleting existing referrals
+  ---
+  duration_ms: 0.417462
+  type: 'test'
+  ...
+# Subtest: exact 10 percent commissions use integer tenths without per-chat rounding
+ok 238 - exact 10 percent commissions use integer tenths without per-chat rounding
+  ---
+  duration_ms: 1.640179
+  type: 'test'
+  ...
+# Subtest: free eligible chats and stacked paid chats each contribute to referral settlement
+ok 239 - free eligible chats and stacked paid chats each contribute to referral settlement
+  ---
+  duration_ms: 2.240354
+  type: 'test'
+  ...
+# Subtest: daily settlement boundary is the previous completed UTC date
+ok 240 - daily settlement boundary is the previous completed UTC date
+  ---
+  duration_ms: 0.786049
+  type: 'test'
+  ...
+# (node:22007) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/security/request-origin.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: accepts exact production and staging origins against the real request Host
+ok 241 - accepts exact production and staging origins against the real request Host
+  ---
+  duration_ms: 55.97307
+  type: 'test'
+  ...
+# Subtest: accepts an exact deployment-prime origin and the configured first-party alias
+ok 242 - accepts an exact deployment-prime origin and the configured first-party alias
+  ---
+  duration_ms: 0.942464
+  type: 'test'
+  ...
+# Subtest: allows the two exact first-party hosts while requiring the actual Host to match
+ok 243 - allows the two exact first-party hosts while requiring the actual Host to match
+  ---
+  duration_ms: 8.538092
+  type: 'test'
+  ...
+# Subtest: default middleware configuration reads an alias origin from its explicit deployment environment keys
+ok 244 - default middleware configuration reads an alias origin from its explicit deployment environment keys
+  ---
+  duration_ms: 0.725464
+  type: 'test'
+  ...
+# Subtest: rejects unauthorized origins, wrong ports, opaque, malformed, and insecure production origins
+ok 245 - rejects unauthorized origins, wrong ports, opaque, malformed, and insecure production origins
+  ---
+  duration_ms: 0.488495
+  type: 'test'
+  ...
+# Subtest: rejects a Host mismatch and does not trust forwarded-host spoofing
+ok 246 - rejects a Host mismatch and does not trust forwarded-host spoofing
+  ---
+  duration_ms: 0.23274
+  type: 'test'
+  ...
+# Subtest: missing Origin remains permitted for bearer clients, but cross-site fetch metadata is rejected
+ok 247 - missing Origin remains permitted for bearer clients, but cross-site fetch metadata is rejected
+  ---
+  duration_ms: 0.362279
+  type: 'test'
+  ...
+# Subtest: local development allows same-origin HTTP only on loopback
+ok 248 - local development allows same-origin HTTP only on loopback
+  ---
+  duration_ms: 0.294929
+  type: 'test'
+  ...
+# (node:22032) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/subscriptions/reward-display.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: all active tiers and stacked buckets describe variable rewards instead of a fabricated zero rate
+ok 249 - all active tiers and stacked buckets describe variable rewards instead of a fabricated zero rate
+  ---
+  duration_ms: 5.002452
+  type: 'test'
+  ...
+# Subtest: remaining-budget allocation restores arbitrary released amounts without changing no-release economics
+ok 250 - remaining-budget allocation restores arbitrary released amounts without changing no-release economics
+  ---
+  duration_ms: 625.395885
+  type: 'test'
+  ...
+# [supabase-auth-diagnostic] {
+#   event: 'user_token_validation_failed',
+#   correlationId: '00b5874d-4600-4d28-8890-b71682e5dfec',
+#   operation: 'api:/api/admin/plans',
+#   configuredProjectRef: 'fixture',
+#   tokenAlgorithm: null,
+#   tokenKeyId: null,
+#   tokenRole: 'authenticated',
+#   tokenProjectRef: null,
+#   tokenIssuerHost: null,
+#   sessionFingerprint: null,
+#   tokenExpired: false,
+#   status: 401,
+#   authCode: 'bad_jwt',
+#   apiKeyKind: 'anon'
+# }
+# [supabase-auth-diagnostic] {
+#   event: 'user_token_validation_failed',
+#   correlationId: '765b0e30-28c8-4ac7-bc0c-5336ab7ad576',
+#   operation: 'api:/api/admin/plans',
+#   configuredProjectRef: 'fixture',
+#   tokenAlgorithm: null,
+#   tokenKeyId: null,
+#   tokenRole: 'authenticated',
+#   tokenProjectRef: null,
+#   tokenIssuerHost: null,
+#   sessionFingerprint: null,
+#   tokenExpired: false,
+#   status: 401,
+#   authCode: 'bad_jwt',
+#   apiKeyKind: 'anon'
+# }
+# [supabase-auth-diagnostic] {
+#   event: 'user_token_validation_failed',
+#   correlationId: 'a5c96684-d340-4aaa-98f0-4c475929ae0b',
+#   operation: 'api:/api/admin/plans',
+#   configuredProjectRef: 'fixture',
+#   tokenAlgorithm: null,
+#   tokenKeyId: null,
+#   tokenRole: 'authenticated',
+#   tokenProjectRef: null,
+#   tokenIssuerHost: null,
+#   sessionFingerprint: null,
+#   tokenExpired: false,
+#   status: 401,
+#   authCode: 'bad_jwt',
+#   apiKeyKind: 'anon'
+# }
+# [supabase-auth-diagnostic] {
+#   event: 'user_token_validation_failed',
+#   correlationId: '58b77281-4809-4385-b4c0-d07c2249ed36',
+#   operation: 'api:/api/admin/plans',
+#   configuredProjectRef: 'fixture',
+#   tokenAlgorithm: null,
+#   tokenKeyId: null,
+#   tokenRole: 'authenticated',
+#   tokenProjectRef: null,
+#   tokenIssuerHost: null,
+#   sessionFingerprint: null,
+#   tokenExpired: false,
+#   status: 401,
+#   authCode: 'bad_jwt',
+#   apiKeyKind: 'anon'
+# }
+# Subtest: all economic mutations require verified Super Admin MFA and forward the actual bearer to PostgreSQL
+ok 251 - all economic mutations require verified Super Admin MFA and forward the actual bearer to PostgreSQL
+  ---
+  duration_ms: 43.017076
+  type: 'test'
+  ...
+# PASS direct public document: anonymous
+# PASS direct public document: cookie
+# PASS direct public document: authorization
+# PASS repeated navigation/refresh
+# PASS private anonymous GET rejected: /api/diamonds 401
+# PASS private anonymous GET rejected: /api/profile/settings 401
+# PASS private anonymous GET rejected: /api/admin/overview 403
+# PASS private anonymous GET rejected: /api/diamond-flip 401
+# PASS private anonymous GET rejected: /api/referrals 401
+# PASS private anonymous GET rejected: /api/notifications 401
+# PASS public aggregate response: 200 verified
+# PASS reporting mutation unsupported: 403
+# Subtest: tests/roadmap-http.test.mjs
+ok 58 - tests/roadmap-http.test.mjs
+  ---
+  duration_ms: 803.832736
+  type: 'test'
+  ...
+# PASS production/branch public read allowlist, stale private bearer rejection and branch noindex
+# (node:22051) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/security/request-origin.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: tests/roadmap-middleware.test.mjs
+ok 59 - tests/roadmap-middleware.test.mjs
+  ---
+  duration_ms: 958.405666
+  type: 'test'
+  ...
+# (node:22054) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/roadmap/supply.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: six topics partition all original blocks exactly once, in original order
+ok 254 - six topics partition all original blocks exactly once, in original order
+  ---
+  duration_ms: 1.28133
+  type: 'test'
+  ...
+# Subtest: article differs only in the user-approved Total Supply definition
+ok 255 - article differs only in the user-approved Total Supply definition
+  ---
+  duration_ms: 7.15794
+  type: 'test'
+  ...
+# Subtest: all shareable topic hashes resolve; unrelated anchors remain separate
+ok 256 - all shareable topic hashes resolve; unrelated anchors remain separate
+  ---
+  duration_ms: 0.257943
+  type: 'test'
+  ...
+# Subtest: topic component renders six labelled panels with only Overview visible
+ok 257 - topic component renders six labelled panels with only Overview visible
+  ---
+  duration_ms: 32.434322
+  type: 'test'
+  ...
+# Subtest: topic navigation registers history sync, focus and all tab keyboard controls
+ok 258 - topic navigation registers history sync, focus and all tab keyboard controls
+  ---
+  duration_ms: 4.669367
+  type: 'test'
+  ...
+# Subtest: server reuses a service-only reporting RPC and allowlists public output
+ok 259 - server reuses a service-only reporting RPC and allowlists public output
+  ---
+  duration_ms: 14.291306
+  type: 'test'
+  ...
+# Subtest: server diagnostics distinguish missing RPC and permission failure safely
+ok 260 - server diagnostics distinguish missing RPC and permission failure safely
+  ---
+  duration_ms: 1.095101
+  type: 'test'
+  ...
+# Subtest: missing config performs no network request and logs only a fixed code
+ok 261 - missing config performs no network request and logs only a fixed code
+  ---
+  duration_ms: 0.198838
+  type: 'test'
+  ...
+# Subtest: server catches invalid JSON and timeout without raw errors
+ok 262 - server catches invalid JSON and timeout without raw errors
+  ---
+  duration_ms: 0.785521
+  type: 'test'
+  ...
+# Subtest: server rejects mismatched financial identities
+ok 263 - server rejects mismatched financial identities
+  ---
+  duration_ms: 0.551446
+  type: 'test'
+  ...
+# Subtest: all legitimate zero values survive server and client validation
+ok 264 - all legitimate zero values survive server and client validation
+  ---
+  duration_ms: 11.273926
+  type: 'test'
+  ...
+# Subtest: independent fixture accounts for segregated obligations without shares/exposure duplication
+ok 265 - independent fixture accounts for segregated obligations without shares/exposure duplication
+  ---
+  duration_ms: 1.052126
+  type: 'test'
+  ...
+# Subtest: client omits credentials, bypasses browser error cache and accepts valid response
+ok 266 - client omits credentials, bypasses browser error cache and accepts valid response
+  ---
+  duration_ms: 0.492209
+  type: 'test'
+  ...
+# Subtest: client HTTP errors and explicit reconciliation errors leave loading path
+ok 267 - client HTTP errors and explicit reconciliation errors leave loading path
+  ---
+  duration_ms: 0.679242
+  type: 'test'
+  ...
+# Subtest: HTML deployment fallback and malformed JSON reject instead of remaining pending
+ok 268 - HTML deployment fallback and malformed JSON reject instead of remaining pending
+  ---
+  duration_ms: 0.963515
+  type: 'test'
+  ...
+# Subtest: fetch and body-read stalls are bounded by the full request deadline
+ok 269 - fetch and body-read stalls are bounded by the full request deadline
+  ---
+  duration_ms: 11.026641
+  type: 'test'
+  ...
+# Subtest: abort cancels pending work, and a subsequent retry can succeed
+ok 270 - abort cancels pending work, and a subsequent retry can succeed
+  ---
+  duration_ms: 0.697209
+  type: 'test'
+  ...
+# Subtest: client rejects inconsistent or malformed verified values
+ok 271 - client rejects inconsistent or malformed verified values
+  ---
+  duration_ms: 0.198936
+  type: 'test'
+  ...
+# Subtest: refresh strategy is visibility aware and throttled; no account APIs
+ok 272 - refresh strategy is visibility aware and throttled; no account APIs
+  ---
+  duration_ms: 1.142648
+  type: 'test'
+  ...
+# Subtest: public GET returns verified aggregates or a non-cacheable failure, without authentication
+ok 273 - public GET returns verified aggregates or a non-cacheable failure, without authentication
+  ---
+  duration_ms: 7.528632
+  type: 'test'
+  ...
+# Subtest: fully burned supply remains in Total Supply while circulating and locked are zero
+ok 274 - fully burned supply remains in Total Supply while circulating and locked are zero
+  ---
+  duration_ms: 0.524112
+  type: 'test'
+  ...
+# (node:22077) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/roadmap/supply.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: publishes reconciled aggregates and strips private/internal fields
+ok 275 - publishes reconciled aggregates and strips private/internal fields
+  ---
+  duration_ms: 20.435063
+  type: 'test'
+  ...
+# Subtest: preserves exact values beyond safe JS integers
+ok 276 - preserves exact values beyond safe JS integers
+  ---
+  duration_ms: 0.484954
+  type: 'test'
+  ...
+# Subtest: rejects negative, fractional, malformed and missing totals
+ok 277 - rejects negative, fractional, malformed and missing totals
+  ---
+  duration_ms: 0.423675
+  type: 'test'
+  ...
+# Subtest: does not clamp mismatched supply or trust a verified label
+ok 278 - does not clamp mismatched supply or trust a verified label
+  ---
+  duration_ms: 0.242388
+  type: 'test'
+  ...
+# Subtest: unavailable and unreconciled responses expose no values
+ok 279 - unavailable and unreconciled responses expose no values
+  ---
+  duration_ms: 0.593667
+  type: 'test'
+  ...
+# Subtest: reservations and completed burns preserve lifetime minted total supply
+ok 280 - reservations and completed burns preserve lifetime minted total supply
+  ---
+  duration_ms: 0.359304
+  type: 'test'
+  ...
+# Subtest: unclaimed rewards move between buckets without minting
+ok 281 - unclaimed rewards move between buckets without minting
+  ---
+  duration_ms: 0.197707
+  type: 'test'
+  ...
+# Subtest: approved article and timeline contain all sections without forbidden economics
+ok 282 - approved article and timeline contain all sections without forbidden economics
+  ---
+  duration_ms: 2.035318
+  type: 'test'
+  ...
+# Subtest: public document bypasses account component before private hooks mount
+ok 283 - public document bypasses account component before private hooks mount
+  ---
+  duration_ms: 4.925046
+  type: 'test'
+  ...
+# Subtest: endpoint has bounded cached reads, no auth requirement and no mutation handlers
+ok 284 - endpoint has bounded cached reads, no auth requirement and no mutation handlers
+  ---
+  duration_ms: 1.95672
+  type: 'test'
+  ...
+# Subtest: SQL uses disjoint asset buckets and validates actual balances
+ok 285 - SQL uses disjoint asset buckets and validates actual balances
+  ---
+  duration_ms: 0.588028
+  type: 'test'
+  ...
+# Subtest: article precedes timeline, statistics and contacts; canonical is production
+ok 286 - article precedes timeline, statistics and contacts; canonical is production
+  ---
+  duration_ms: 0.530578
+  type: 'test'
+  ...
+# Subtest: public total includes burned supply from the reconciled database snapshot
+ok 287 - public total includes burned supply from the reconciled database snapshot
+  ---
+  duration_ms: 0.231486
+  type: 'test'
+  ...
+# Subtest: completed burns reduce outstanding accounts without reducing lifetime Total Supply
+ok 288 - completed burns reduce outstanding accounts without reducing lifetime Total Supply
+  ---
+  duration_ms: 0.151953
+  type: 'test'
+  ...
+# (node:22084) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/social-tasks/x-post.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: X status URLs normalize supported hosts and share queries
+ok 289 - X status URLs normalize supported hosts and share queries
+  ---
+  duration_ms: 2.912244
+  type: 'test'
+  ...
+# Subtest: share links without a username are accepted
+ok 290 - share links without a username are accepted
+  ---
+  duration_ms: 0.538043
+  type: 'test'
+  ...
+# Subtest: profile, spoofed, non-HTTPS and non-status links are rejected
+ok 291 - profile, spoofed, non-HTTPS and non-status links are rejected
+  ---
+  duration_ms: 0.618639
+  type: 'test'
+  ...
+# Subtest: database enforces one submission, unique post, immutable evidence and atomic review
+ok 292 - database enforces one submission, unique post, immutable evidence and atomic review
+  ---
+  duration_ms: 35.534354
+  type: 'test'
+  ...
+# Subtest: social admin route requires verified Super Admin and MFA for writes
+ok 293 - social admin route requires verified Super Admin and MFA for writes
+  ---
+  duration_ms: 12.40243
+  type: 'test'
+  ...
+# (node:22094) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/subscriptions/entitlements.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Basic plus Elite stacks to 150 chats and 7 eligible diamonds per chat
+ok 294 - Basic plus Elite stacks to 150 chats and 7 eligible diamonds per chat
+  ---
+  duration_ms: 6.348697
+  type: 'test'
+  ...
+# Subtest: Starter plus Basic plus Elite stacks to 169 chats and 8 diamonds
+ok 295 - Starter plus Basic plus Elite stacks to 169 chats and 8 diamonds
+  ---
+  duration_ms: 0.436833
+  type: 'test'
+  ...
+# Subtest: Pro plus Business plus Elite stacks to 246 chats and 12 diamonds
+ok 296 - Pro plus Business plus Elite stacks to 246 chats and 12 diamonds
+  ---
+  duration_ms: 0.28441
+  type: 'test'
+  ...
+# Subtest: one chat creates one contribution per eligible subscription and one total
+ok 297 - one chat creates one contribution per eligible subscription and one total
+  ---
+  duration_ms: 1.457807
+  type: 'test'
+  ...
+# Subtest: exhausted Basic stops contributing while Elite continues
+ok 298 - exhausted Basic stops contributing while Elite continues
+  ---
+  duration_ms: 0.304066
+  type: 'test'
+  ...
+# Subtest: expiration removes only the expired subscription allowance and rate
+ok 299 - expiration removes only the expired subscription allowance and rate
+  ---
+  duration_ms: 0.193071
+  type: 'test'
+  ...
+# Subtest: each cap is independent and a final partial contribution is allowed
+ok 300 - each cap is independent and a final partial contribution is allowed
+  ---
+  duration_ms: 0.402212
+  type: 'test'
+  ...
+# Subtest: each subscription stops paying once its own UTC daily diamond allowance is exhausted
+ok 301 - each subscription stops paying once its own UTC daily diamond allowance is exhausted
+  ---
+  duration_ms: 0.24579
+  type: 'test'
+  ...
+# Subtest: the same chat and subscription contribution is idempotent
+ok 302 - the same chat and subscription contribution is idempotent
+  ---
+  duration_ms: 0.433561
+  type: 'test'
+  ...
+# Subtest: duplicate tiers and more than three active plans are rejected
+ok 303 - duplicate tiers and more than three active plans are rejected
+  ---
+  duration_ms: 1.047185
+  type: 'test'
+  ...
+# Subtest: no active paid plan uses the free fallback without reviving expired plans
+ok 304 - no active paid plan uses the free fallback without reviving expired plans
+  ---
+  duration_ms: 0.368667
+  type: 'test'
+  ...
+# Subtest: all six database-shaped plan rows display and enforce the same reward values
+ok 305 - all six database-shaped plan rows display and enforce the same reward values
+  ---
+  duration_ms: 2.645108
+  type: 'test'
+  ...
+# (node:22108) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/kinqs/Aiearn/src/lib/subscriptions/reward-allocation.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /home/kinqs/Aiearn/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: single paid bucket distributions match approved incremental budgets
+ok 306 - single paid bucket distributions match approved incremental budgets
+  ---
+  duration_ms: 3.624385
+  type: 'test'
+  ...
+# Subtest: Free and active paid buckets are interleaved without double-using a chat slot
+ok 307 - Free and active paid buckets are interleaved without double-using a chat slot
+  ---
+  duration_ms: 10.682736
+  type: 'test'
+  ...
+# Subtest: slot selection honors daily and monthly remaining caps
+ok 308 - slot selection honors daily and monthly remaining caps
+  ---
+  duration_ms: 0.713999
+  type: 'test'
+  ...
+# Subtest: same inputs produce identical deterministic schedules
+ok 309 - same inputs produce identical deterministic schedules
+  ---
+  duration_ms: 2.805302
+  type: 'test'
+  ...
+# Subtest: invalid bucket values are rejected
+ok 310 - invalid bucket values are rejected
+  ---
+  duration_ms: 1.480497
+  type: 'test'
+  ...
+# Subtest: initial reward policy stays inert until an audited UTC activation is scheduled
+ok 311 - initial reward policy stays inert until an audited UTC activation is scheduled
+  ---
+  duration_ms: 6.931598
+  type: 'test'
+  ...
+# Subtest: approved reward policy values and exact monthly caps are present
+ok 312 - approved reward policy values and exact monthly caps are present
+  ---
+  duration_ms: 0.608867
+  type: 'test'
+  ...
+# Subtest: paid 30-day caps add only outstanding reservations to earned totals
+ok 313 - paid 30-day caps add only outstanding reservations to earned totals
+  ---
+  duration_ms: 1.136976
+  type: 'test'
+  ...
+# Subtest: pre-cutover Free chats completed across cutover remain in rolling cap history
+ok 314 - pre-cutover Free chats completed across cutover remain in rolling cap history
+  ---
+  duration_ms: 0.390557
+  type: 'test'
+  ...
+# Subtest: open payment intents backfill only from an exact captured price or block deployment
+ok 315 - open payment intents backfill only from an exact captured price or block deployment
+  ---
+  duration_ms: 0.474835
+  type: 'test'
+  ...
+# Subtest: new completed chat has one allocation and a unique live daily slot
+ok 316 - new completed chat has one allocation and a unique live daily slot
+  ---
+  duration_ms: 0.596235
+  type: 'test'
+  ...
+# Subtest: legacy credit and referral paths are restricted to pre-cutover requests
+ok 317 - legacy credit and referral paths are restricted to pre-cutover requests
+  ---
+  duration_ms: 0.371763
+  type: 'test'
+  ...
+# Subtest: approval preserves captured purchase version and serializes the three-plan check
+ok 318 - approval preserves captured purchase version and serializes the three-plan check
+  ---
+  duration_ms: 0.845687
+  type: 'test'
+  ...
+# Subtest: request correlation ids are accepted only in UUID form
+ok 319 - request correlation ids are accepted only in UUID form
+  ---
+  duration_ms: 14.371146
+  type: 'test'
+  ...
+# Subtest: route diagnostics name the API endpoint without retaining record ids
+ok 320 - route diagnostics name the API endpoint without retaining record ids
+  ---
+  duration_ms: 0.308642
+  type: 'test'
+  ...
+# Subtest: user validation uses the public API key and preserves the bearer user token
+ok 321 - user validation uses the public API key and preserves the bearer user token
+  ---
+  duration_ms: 3.050499
+  type: 'test'
+  ...
+# Subtest: a configured browser/server project mismatch fails closed without sending a token
+ok 322 - a configured browser/server project mismatch fails closed without sending a token
+  ---
+  duration_ms: 0.604641
+  type: 'test'
+  ...
+# Subtest: a user JWT issued for another Supabase project fails closed before Auth validation
+ok 323 - a user JWT issued for another Supabase project fails closed before Auth validation
+  ---
+  duration_ms: 0.679414
+  type: 'test'
+  ...
+# Subtest: bad_jwt diagnostics include only safe metadata and a correlation id
+ok 324 - bad_jwt diagnostics include only safe metadata and a correlation id
+  ---
+  duration_ms: 2.918953
+  type: 'test'
+  ...
+# Subtest: simultaneous user validations remain isolated per bearer token
+ok 325 - simultaneous user validations remain isolated per bearer token
+  ---
+  duration_ms: 5.818803
+  type: 'test'
+  ...
+# Subtest: terms are required and recorded at signup only, with no login or account-time gate
+ok 326 - terms are required and recorded at signup only, with no login or account-time gate
+  ---
+  duration_ms: 6.761056
+  type: 'test'
+  ...
+# Subtest: verifies ES256 signature against the matching public JWKS key without exposing session claims
+ok 327 - verifies ES256 signature against the matching public JWKS key without exposing session claims
+  ---
+  duration_ms: 24.796185
+  type: 'test'
+  ...
+1..327
+# tests 327
+# suites 0
+# pass 325
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2691.153429

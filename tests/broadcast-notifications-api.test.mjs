@@ -42,6 +42,7 @@ test('broadcast API requires Super Admin MFA, confirms count, and forwards idemp
   let role = 'super_admin'; const rpcCalls = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    if (url.pathname === '/rest/v1/rpc/platform_wallet_is_treasury') return Response.json(false);
     if (url.pathname === '/auth/v1/user') return Response.json({ id: adminId, email: 'admin@example.test', email_confirmed_at: '2026-10-01T00:00:00Z' });
     if (url.pathname === '/rest/v1/admin_staff_roles') return Response.json([{ role }]);
     if (url.pathname === '/rest/v1/rpc/admin_user_is_restricted') return Response.json(false);
@@ -78,7 +79,8 @@ test('notification feed combines private items and snapshotted broadcasts; reads
   const originalFetch = globalThis.fetch; const requests = [];
   t.after(() => { globalThis.fetch = originalFetch; Module._resolveFilename = originalResolve; Module._load = originalLoad; require.extensions['.ts'] = originalTsLoader; });
   globalThis.fetch = async (input, init = {}) => {
-    const url = new URL(String(input)); requests.push({ url, init });
+    const url = new URL(String(input));
+    if (url.pathname === '/rest/v1/rpc/platform_wallet_is_treasury') return Response.json(false); requests.push({ url, init });
     if (url.pathname === '/auth/v1/user') return Response.json({ id: userId });
     if (url.pathname.includes('/account_settings')) return Response.json([{ product_notifications: true }]);
     if (url.pathname.includes('/user_notifications')) return Response.json([{ id: '44444444-4444-4444-8444-444444444444', title: 'Private', message: 'For you', created_at: '2026-11-01T00:00:00Z', read_at: null }]);

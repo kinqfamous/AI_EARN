@@ -1,0 +1,12 @@
+PASS: 320px light landing order, games, creation, quote confirmation and no overflow
+PASS: 320px dark landing order, games, creation, quote confirmation and no overflow
+PASS: 390px light landing order, games, creation, quote confirmation and no overflow
+PASS: 390px dark landing order, games, creation, quote confirmation and no overflow
+PASS: 768px light landing order, games, creation, quote confirmation and no overflow
+PASS: 768px dark landing order, games, creation, quote confirmation and no overflow
+PASS: 1280px light landing order, games, creation, quote confirmation and no overflow
+PASS: 1280px dark landing order, games, creation, quote confirmation and no overflow
+PASS: join, lightweight evidence, pending review and earned claim after expiry
+PASS: 320px community admin and reusable Quest builder
+PASS: 1280px community admin and reusable Quest builder
+PASS: legacy X lifecycle reuses its existing admin MFA challenge

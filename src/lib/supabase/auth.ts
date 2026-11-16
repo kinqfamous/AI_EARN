@@ -25,6 +25,24 @@ export function getTurnstileSiteKeyHint() {
 }
 export const supabaseAuthConfigured = () => Boolean(config().url && config().key);
 
+const trustedAuthOrigins = new Set([
+  'https://aiearn.chat',
+  'https://testing--aiearnchat.netlify.app',
+]);
+
+function isTrustedAuthOrigin(origin: string) {
+  if (trustedAuthOrigins.has(origin)) return true;
+  try { const url = new URL(origin); return url.protocol === 'http:' && !url.username && !url.password && ['localhost', '127.0.0.1'].includes(url.hostname); }
+  catch { return false; }
+}
+
+export function getAuthCallbackUrl(path = '/auth/callback', origin = window.location.origin) {
+  if (!isTrustedAuthOrigin(origin) || !['/auth/callback', '/auth/confirm'].includes(path)) {
+    throw new Error('This site cannot complete authentication right now. Please contact support.');
+  }
+  return `${origin}${path}`;
+}
+
 type AuthListener = (session: Session | null, event: string) => void;
 let client: SupabaseClient | null = null;
 let initialized = false;
@@ -283,20 +301,29 @@ function authErrorMessage(error: { message?: string; status?: number; code?: str
   return 'The authentication request could not be completed. Please try again later.';
 }
 
+export class SupabaseAuthError extends Error {
+  readonly code: string | undefined;
+  readonly operation: string;
+  constructor(message: string, code: string | undefined, operation: string) { super(message); this.code = code; this.operation = operation; this.name = 'SupabaseAuthError'; }
+}
+
 function unwrap<T extends { error: { message?: string; status?: number; code?: string } | null }>(result: T, operation: string) {
-  if (result.error) throw new Error(authErrorMessage(result.error, operation));
+  if (result.error) throw new SupabaseAuthError(authErrorMessage(result.error, operation), result.error.code, operation);
   return result;
 }
 
-export async function registerEmail(email: string, password: string, username: string, captchaToken: string, emailRedirectTo = `${window.location.origin}/auth/callback`, referralCode = '') {
+export async function registerEmail(email: string, password: string, username: string, captchaToken: string, emailRedirectTo = getAuthCallbackUrl(), referralCode = '') {
   if (!captchaToken) throw new Error('Complete the security check before creating your account.');
+  let redirect: URL;
+  try { redirect = new URL(emailRedirectTo); } catch { throw new Error('This site cannot complete authentication right now. Please contact support.'); }
+  if (!isTrustedAuthOrigin(redirect.origin) || redirect.username || redirect.password || !['/auth/callback', '/auth/confirm'].includes(redirect.pathname) || redirect.search || redirect.hash) throw new Error('This site cannot complete authentication right now. Please contact support.');
   localStorage.setItem(rememberPreferenceKey, 'true');
   await initializeAuthSession();
   const metadata: Record<string, string> = { username, terms_version: CURRENT_TERMS_VERSION, terms_accepted: 'true' };
   if (referralCode.trim()) metadata.referral_code = referralCode.trim().toUpperCase();
   const result = unwrap(await getSupabaseBrowserClient().auth.signUp({
     email, password,
-    options: { emailRedirectTo, data: metadata, captchaToken },
+    options: { emailRedirectTo: redirect.toString(), data: metadata, captchaToken },
   }), 'signup');
   if (result.data.session) currentSession = result.data.session;
   if (result.data.session) {
@@ -308,6 +335,26 @@ export async function registerEmail(email: string, password: string, username: s
     user: result.data.user,
     session: result.data.session,
   };
+}
+
+export async function resendSignupConfirmation(email: string, captchaToken: string) {
+  if (!captchaToken) throw new Error('Complete the security check before requesting another verification email.');
+  const result = unwrap(await getSupabaseBrowserClient().auth.resend({
+    type: 'signup', email: email.trim(),
+    options: { emailRedirectTo: getAuthCallbackUrl('/auth/confirm'), captchaToken },
+  }), 'signup_resend');
+  return result.data;
+}
+
+export async function verifySignupTokenHash(tokenHash: string) {
+  if (!tokenHash || tokenHash.length > 512 || !/^[a-zA-Z0-9_-]+$/.test(tokenHash)) {
+    throw new Error('This verification link is invalid or expired. Request a fresh email to try again.');
+  }
+  const result = unwrap(await getSupabaseBrowserClient().auth.verifyOtp({ token_hash: tokenHash, type: 'email' }), 'email_confirmation');
+  const user = result.data.user;
+  if (!user?.email_confirmed_at) throw new Error('Email verification could not be confirmed. Request a fresh email to try again.');
+  if (result.data.session) currentSession = result.data.session;
+  return { user, session: result.data.session };
 }
 
 export async function loginEmail(email: string, password: string, captchaToken: string, remember = true) {

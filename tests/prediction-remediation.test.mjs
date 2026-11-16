@@ -9,12 +9,13 @@ test('scheduler still ticks when participation is disabled and tells SQL to keep
   process.env.PREDICTION_GAME_ENABLED = 'false';
   process.env.SUPABASE_URL = 'http://local.supabase.test';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'local-only';
-  let requestBody;
-  globalThis.fetch = async (_url, init) => { requestBody = JSON.parse(init.body); return Response.json({ processed: 1, failed: 0 }); };
+  const requests = [];
+  globalThis.fetch = async (url, init) => { requests.push({ url: String(url), body: JSON.parse(init.body) }); return Response.json({ processed: 1, failed: 0 }); };
   console.log = () => {};
   const response = await scheduled();
   assert.equal(response.status, 200);
-  assert.deepEqual(requestBody, { p_allow_new_participation: false });
+  assert.deepEqual(requests.find(r => r.url.endsWith('/prediction_tick')).body, { p_allow_new_participation: false });
+  assert.deepEqual(requests.find(r => r.url.endsWith('/prediction_notify_claimed_winners')).body, {});
 });
 
 test('scheduler makes settlement failures visible as failed invocations', async (t) => {

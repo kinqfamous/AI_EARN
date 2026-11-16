@@ -1,0 +1,10 @@
+{
+  "deployedSourceSha256": "f9cb2324e98bdd2a7ee44fc8a913f6145dae508cfcd97c1e3936b50397cbcc22",
+  "fixtureMissingKey": "NEXT_PUBLIC_APP_URL",
+  "edgeStatus": 503,
+  "edgeBody": {
+    "error": "EMAIL_CONFIGURATION_MISSING"
+  },
+  "queueOrProviderCalls": 0,
+  "relayFailureCode": "EMAIL_SCHEDULER_REQUEST_FAILED_503"
+}

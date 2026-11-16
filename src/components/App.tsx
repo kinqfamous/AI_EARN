@@ -3,27 +3,31 @@
 import { FreeChatUpgradePrompt } from '@/components/FreeChatUpgradePrompt';
 import { entitlementValidUntil, getFreeChatUpgrade, type AuthoritativeChatEntitlements, type EntitlementLoadState, type FreeChatUpgrade } from '@/lib/subscriptions/free-chat-upgrade';
 import { rewardReplyLabel, rewardBudgetLabel } from '@/lib/subscriptions/reward-display';
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Home, MessageCircle, Download, Upload, Gift, Crown, Settings, UserRound, Sparkles, Wallet, Diamond, ArrowUpRight, ArrowDownToLine, Copy, Send, ChevronRight, Eye, EyeOff, Plus, Clock3, RefreshCw, X, Menu, ShieldCheck, CheckCircle2, LockKeyhole, CalendarDays, Users, Trophy, LogOut, Info, CircleHelp, ChevronDown, Gamepad2 } from 'lucide-react';
+import { Home, MessageCircle, Download, Upload, Gift, Crown, Settings, UserRound, Sparkles, Wallet, Diamond, ArrowUpRight, ArrowDownToLine, Copy, Send, ChevronRight, Eye, EyeOff, Plus, Clock3, RefreshCw, X, Menu, ShieldCheck, CheckCircle2, LockKeyhole, CalendarDays, Users, Trophy, LogOut, Info, CircleHelp, ChevronDown, Gamepad2, Map as MapIcon } from 'lucide-react';
 import { routes, type MembershipPlan, type PlanId, type PublicSubscriptionPromotion } from '@/lib/config';
 import { THEME_STORAGE_KEY, persistThemePreference } from '@/lib/theme';
 import { DiamondLoader } from '@/components/DiamondLoader';
+import { readJson } from '@/lib/client/read-request';
+import { coordinateHeartbeat } from '@/lib/client/heartbeat';
 import { WithdrawalPage } from '@/components/WithdrawalPage';
 import { ManagementPage } from '@/components/admin/ManagementPage';
 import { AdminNavBadge } from '@/components/admin/AdminNavBadge';
 import { useAdminNavigationNotifications } from '@/hooks/useAdminNavigationNotifications';
 import { DiamondFlipPage } from '@/components/diamond-flip/DiamondFlipPage';
 import { EarnMorePage } from '@/components/EarnMorePage';
+import { CampaignPage } from '@/components/campaigns/CampaignPage';
 import { SocialTaskPage } from '@/components/SocialTaskPage';
 import { useDailyChat } from '@/hooks/useDailyChat';
 import type { EntitlementSummary } from '@/lib/subscriptions/entitlements';
 import { LeaderboardPage } from '@/components/LeaderboardPage';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useEarnMoreNotifications } from '@/lib/earn-more/useNotifications';
-import { clearAuthSession, exchangeCallbackCode, getAccessToken, getAuthIssuedAt, getAuthSession, getSupabaseProjectReference, getTurnstileSiteKeyHint, initializeAuthSession, loginEmail, logout, refreshAuthSession, registerEmail, requestPasswordReset, subscribeAuthState, supabaseAuthConfigured, updatePassword } from '@/lib/supabase/auth';
+import { clearAuthSession, exchangeCallbackCode, getAuthCallbackUrl, getAccessToken, getAuthIssuedAt, getAuthSession, getSupabaseProjectReference, getTurnstileSiteKeyHint, initializeAuthSession, loginEmail, logout, refreshAuthSession, registerEmail, requestPasswordReset, resendSignupConfirmation, subscribeAuthState, supabaseAuthConfigured, SupabaseAuthError, updatePassword, verifySignupTokenHash } from '@/lib/supabase/auth';
+import { emailFormatError, passwordFormatError, signupFieldForAuthError, usernameFormatError, validateSignupFields, type SignupField } from '@/lib/supabase/registration-validation';
 import { TurnstileWidget, type TurnstileWidgetStatus } from '@/components/TurnstileWidget';
 
 type Activity = { id: string; when: string; type: string; diamonds: number; status: string; date: string };
@@ -38,6 +42,9 @@ function formatTotalDiamonds(value: string): string {
 }
 const iconMap: Record<string, ReactNode> = { home: <Home/>, chat: <MessageCircle/>, download: <Download/>, upload: <Upload/>, gift: <Gift/>, users: <Users/>, crown: <Crown/>, settings: <Settings/>, trophy: <Trophy/> };
 const utcDay = (date = new Date()) => date.toISOString().slice(0, 10);
+// These less frequent destinations each caused an otherwise unused SSR prefetch.
+// Chat, primary wallet, plans and home keep Next.js's normal prefetch behavior.
+const deferredPrefetchRoutes = new Set(['/withdraw', '/rewards', '/referrals', '/leaderboard', '/settings']);
 function startupLoadingMessage(pathname: string): string {
   if (pathname === '/dashboard') return 'Loading dashboard';
   if (pathname === '/chat') return 'Loading conversations';
@@ -50,15 +57,22 @@ function startupLoadingMessage(pathname: string): string {
   if (pathname.startsWith('/admin') || pathname.startsWith('/moderator')) return 'Loading dashboard';
   return 'Loading AI EARN';
 }
-const navTitle = (path: string) => ({ '/admin': 'Admin overview', '/moderator': 'Moderator operations', '/admin/users': 'User directory', '/moderator/users': 'User directory', '/admin/team': 'Team management', '/admin/withdrawals': 'Withdrawal administration', '/moderator/withdrawals': 'Withdrawal administration', '/admin/payments': 'Payment review', '/moderator/payments': 'Payment review', '/admin/notifications': 'User notifications', '/admin/email': 'Email management', '/admin/maintenance': 'Maintenance mode', '/admin/prediction': 'Prediction game', '/admin/social-tasks': 'Social Tasks', '/admin/diamond-flip': 'Diamond Flip management', '/earn-more/diamond-flip': 'Diamond Flip', '/earn-more/diamond-flip/liquidity': 'My Liquidity', '/earn-more': 'Earn More', '/earn-more/predict-number': 'Predict Number', '/earn-more/my-predictions': 'My Predictions', '/earn-more/social/x_follow_promote': 'Follow & Promote AI EARN' } as Record<string, string>)[path] ?? routes.find((item) => path === item.href || (item.href !== '/dashboard' && path.startsWith(item.href)))?.label ?? 'Dashboard';
+const navTitle = (path: string) => path.startsWith('/earn-more/campaigns/') ? 'Tasks & Quests' : ({ '/admin': 'Admin overview', '/moderator': 'Moderator operations', '/admin/users': 'User directory', '/moderator/users': 'User directory', '/admin/team': 'Team management', '/admin/withdrawals': 'Withdrawal administration', '/moderator/withdrawals': 'Withdrawal administration', '/admin/payments': 'Payment review', '/moderator/payments': 'Payment review', '/admin/notifications': 'User notifications', '/admin/email': 'Email management', '/admin/maintenance': 'Maintenance mode', '/admin/prediction': 'Prediction game', '/admin/social-tasks': 'AI EARN Tasks & Quests', '/admin/community-tasks': 'Community Tasks', '/moderator/community-tasks': 'Task Reviews', '/admin/diamond-flip': 'Diamond Flip management', '/earn-more/diamond-flip': 'Diamond Flip', '/earn-more/diamond-flip/liquidity': 'My Liquidity', '/earn-more': 'Earn More', '/earn-more/predict-number': 'Predict Number', '/earn-more/my-predictions': 'My Predictions', '/earn-more/social/x_follow_promote': 'Follow & Promote AI EARN' } as Record<string, string>)[path] ?? routes.find((item) => path === item.href || (item.href !== '/dashboard' && path.startsWith(item.href)))?.label ?? 'Dashboard';
 async function loadAccountUsername(token: string, setName: (name: string) => void) { try { const response = await fetch('/api/leaderboard/me', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }); if (response.ok) { const data = await response.json() as { username?: string }; if (data.username) setName(data.username); } } catch { /* Keep the current display name; account data can be retried later. */ } }
 
 function Brand() { return <div className="brand"><div className="brandmark brand-logo"><Image src="/branding/ai-earn-logo.png" width={40} height={40} alt="AI EARN logo" onLoad={(e) => { const fallback = e.currentTarget.nextElementSibling as HTMLElement | null; if (fallback) fallback.style.display = 'none'; }} onError={(e) => { e.currentTarget.style.display = 'none'; }}/><Sparkles className="brand-fallback"/></div><span>AI EARN</span></div>; }
 function Button({ children, onClick, kind = 'default', className = '', type = 'button', disabled, style, ariaLabel }: { children: ReactNode; onClick?: () => void; kind?: 'default' | 'primary'; className?: string; type?: 'button' | 'submit'; disabled?: boolean; style?: CSSProperties; ariaLabel?: string }) { return <button type={type} onClick={onClick} disabled={disabled} className={`btn ${kind === 'primary' ? 'btn-primary' : ''} ${className}`} style={style} aria-label={ariaLabel}>{children}</button>; }
-function Field({ label, placeholder, type = 'text', value, onChange, help, disabled }: { label: string; placeholder?: string; type?: string; value?: string; onChange?: (value: string) => void; help?: string; disabled?: boolean }) { return <div className="field"><label>{label}</label><input className="input" type={type} placeholder={placeholder} value={value} disabled={disabled} onChange={(event) => onChange?.(event.target.value)}/>{help && <small>{help}</small>}</div>; }
+function Field({ label, placeholder, type = 'text', value, onChange, help, disabled, id, inputRef, error, onBlur, autoComplete }: { label: string; placeholder?: string; type?: string; value?: string; onChange?: (value: string) => void; help?: string; disabled?: boolean; id?: string; inputRef?: RefObject<HTMLInputElement>; error?: string; onBlur?: () => void; autoComplete?: string }) { return <div className="field"><label htmlFor={id}>{label}</label><input id={id} ref={inputRef} className="input" type={type} placeholder={placeholder} value={value} disabled={disabled} autoComplete={autoComplete} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : help ? `${id}-help` : undefined} onBlur={onBlur} onChange={(event) => onChange?.(event.target.value)}/>{error ? <small id={`${id}-error`} className="field-error" role="alert">{error}</small> : help && <small id={id ? `${id}-help` : undefined} className="field-help">{help}</small>}</div>; }
 function Badge({ children, good = false }: { children: ReactNode; good?: boolean }) { return <span className={`status ${good ? 'success' : ''}`}>{children}</span>; }
 
+
 export function App() {
+  const pathname = usePathname();
+  // Public documents never mount account hooks, session recovery or private route gates.
+  return ['/roadmap', '/treasury'].includes(pathname) ? null : <AccountApp/>;
+}
+
+function AccountApp() {
   const pathname = usePathname() || '/register';
   const router = useRouter();
   const pathnameRef = useRef(pathname);
@@ -112,11 +126,11 @@ export function App() {
   const [subscriptionHistory, setSubscriptionHistory] = useState<Array<{ id: string; planId: string; status: string; activatedAt: string; expiresAt: string }>>([]);
   const diamondRefreshInFlightRef = useRef(new Map<string, { promise: Promise<void>; refreshAgain: boolean }>());
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2600); };
-  const refreshDiamondBalance = useCallback(async () => {
+  const refreshDiamondBalance = useCallback(async (afterMutation = false) => {
     const userId = getAuthSession()?.user?.id;
     if (!userId) { setEntitlementLoad(null); return; }
     const existing = diamondRefreshInFlightRef.current.get(userId);
-    if (existing) { existing.refreshAgain = true; return existing.promise; }
+    if (existing) { existing.refreshAgain ||= afterMutation; return existing.promise; }
     const entry = { promise: Promise.resolve(), refreshAgain: false };
     const request = (async () => {
     do {
@@ -126,7 +140,7 @@ export function App() {
     const token = session?.access_token ?? getAccessToken();
     if (!token || getAuthSession()?.user?.id !== userId) return;
     try {
-      const response = await fetch('/api/diamonds', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+      const response = await fetch('/api/diamonds', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: AbortSignal.timeout(15_000) });
       if (getAuthSession()?.user?.id !== userId) return;
       if (response.status === 401) {
         // An API 401 can also come from a temporary backend/auth outage. Keep
@@ -181,14 +195,7 @@ export function App() {
     setPlansLoading(true);
     setPlansError('');
     try {
-      const response = await fetch('/api/plans', { cache: 'no-store' });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({})) as { code?: unknown };
-        const code = typeof data.code === 'string' ? data.code : 'PLAN_CATALOG_REQUEST_FAILED';
-        console.error('[plans] Catalog request failed.', { status: response.status, code });
-        throw new Error(`${code} (HTTP ${response.status})`);
-      }
-      const data = await response.json() as { plans?: MembershipPlan[]; promotions?: PublicSubscriptionPromotion[]; rewardPolicy?: { serverTime: string; effectiveAt: string | null } };
+      const data = await readJson<{ plans?: MembershipPlan[]; promotions?: PublicSubscriptionPromotion[]; rewardPolicy?: { serverTime: string; effectiveAt: string | null } }>('/api/plans');
       const nextPlans = data.plans ?? [];
       if (!Array.isArray(nextPlans) || nextPlans.length === 0) throw new Error('PLAN_CATALOG_INVALID_RESPONSE');
       setPlans(nextPlans);
@@ -200,8 +207,6 @@ export function App() {
         : nextPlans.find((item) => item.monthlyPriceUsdc > 0 && item.enabled)?.id ?? current);
     } catch (error) {
       console.error('[plans] Catalog could not be loaded.', error);
-      setPlans([]);
-      setPromotions([]);
       setPlansAvailable(false);
       setPlansError(error instanceof Error ? error.message : 'PLAN_CATALOG_REQUEST_FAILED');
     } finally {
@@ -209,8 +214,10 @@ export function App() {
     }
   }, []);
   useEffect(() => { void loadPlans(); }, [loadPlans]);
+  const auth = ['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password'].includes(pathname);
+  const maintenancePollingAllowed = !auth && !pathname.startsWith('/admin') && !pathname.startsWith('/moderator');
   const chat = useDailyChat((userMessageId, completedDay, credited) => {
-    void refreshDiamondBalance();
+    void refreshDiamondBalance(true);
     if (credited > 0) {
       // The streaming endpoint only sends this after the database transaction
       // has committed. Update today's card immediately; the wallet API below
@@ -221,14 +228,14 @@ export function App() {
       }, ...current.filter((item) => item.id !== `chat-${userMessageId}`)]);
       notify(`+${credited} ${credited === 1 ? 'diamond' : 'diamonds'} added`);
     }
-  }, () => { void refreshDiamondBalance(); });
+  }, () => { void refreshDiamondBalance(true); }, authReady && !auth && Boolean(authenticatedUserId));
   const freeChatUpgrade = !chat.isGenerating ? getFreeChatUpgrade(entitlements, entitlementLoad, authenticatedUserId) : null;
   const dailyChats = serverDailyChats ?? chat.dailyChats;
   const remainingChats = entitlements.remainingRewardSlots ?? Math.max(0, entitlements.dailyChatLimit - dailyChats);
   const limitReached = remainingChats <= 0;
   const todayEarned = activity.filter((item) => item.date === chat.utcDate).reduce((sum, item) => sum + item.diamonds, 0);
   const title = navTitle(pathname);
-  const auth = ['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/reset-password'].includes(pathname);
+
 
   useEffect(() => {
     if (!authReady || auth || !getAccessToken()) return;
@@ -241,9 +248,12 @@ export function App() {
       if (!token) { active = false; window.clearInterval(interval); return; }
       if (Date.now() - lastSentAt < 40_000) return;
       lastSentAt = Date.now();
-      void fetch('/api/activity/heartbeat', {
+      void coordinateHeartbeat(getAuthSession()!.user.id, async () => {
+      if (!active) return;
+      const response = await fetch('/api/activity/heartbeat', {
         method: 'POST', headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', credentials: 'same-origin',
-      }).then((response) => {
+        signal: AbortSignal.timeout(15_000),
+      });
         if (response.status === 401) { active = false; window.clearInterval(interval); }
       }).catch(() => {});
     };
@@ -269,7 +279,7 @@ export function App() {
       window.removeEventListener('touchstart', engage);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [auth, authReady, pathname]);
+  }, [auth, authReady, authenticatedUserId]);
 
   useEffect(() => {
     let active = true;
@@ -282,7 +292,7 @@ export function App() {
         setAccountEmail('');
         setManagementRole(null);
         setBootstrapAvailable(false);
-        if (!['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/reset-password'].includes(pathnameRef.current)) {
+        if (!['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password'].includes(pathnameRef.current)) {
           router.replace('/login?reason=session_expired');
         }
       }
@@ -325,20 +335,21 @@ export function App() {
       return;
     }
     void refreshDiamondBalance();
-    const refreshWhenVisible = () => { setEntitlementLoad(null); if (document.visibilityState === 'visible') { void refreshDiamondBalance(); void loadPlans(); } };
+    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') { setEntitlementLoad(null); void refreshDiamondBalance(); void loadPlans(); } };
+    const walletChanged = () => { setEntitlementLoad(null); if (document.visibilityState === 'visible') void refreshDiamondBalance(true); };
     window.addEventListener('focus', refreshWhenVisible);
-    window.addEventListener('diamond-wallet-changed', refreshWhenVisible);
+    window.addEventListener('diamond-wallet-changed', walletChanged);
     document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
       window.removeEventListener('focus', refreshWhenVisible);
-      window.removeEventListener('diamond-wallet-changed', refreshWhenVisible);
+      window.removeEventListener('diamond-wallet-changed', walletChanged);
       document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
-  }, [auth, authReady, authenticatedUserId, pathname, refreshDiamondBalance, loadPlans]);
+  }, [auth, authReady, authenticatedUserId, refreshDiamondBalance, loadPlans]);
 
   useEffect(() => {
     if (!authReady) return;
-    if (['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/reset-password'].includes(pathname)) return;
+    if (['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password'].includes(pathname)) return;
     const token = getAccessToken();
     if (!token) {
       setManagementRole(null); setBootstrapAvailable(false);
@@ -362,20 +373,19 @@ export function App() {
   }, [authReady, pathname, router]);
 
   useEffect(() => {
-    if (auth || pathname.startsWith('/admin') || pathname.startsWith('/moderator')) return;
+    if (!maintenancePollingAllowed) return;
     let active = true;
     let checking = false;
     const check = async () => {
       if (!active || checking || document.visibilityState !== 'visible') return;
       checking = true;
       try {
-        const response = await fetch('/api/maintenance', { cache: 'no-store' });
-        const data = await response.json() as { enabled?: boolean; message?: string };
+        const data = await readJson<{ enabled?: boolean; message?: string }>('/api/maintenance');
         if (!active) return;
         if (data.enabled) {
           if (data.message) setMaintenanceMessage(data.message);
-          if (pathname !== '/maintenance') router.replace('/maintenance');
-        } else if (pathname === '/maintenance') router.replace('/dashboard');
+          if (pathnameRef.current !== '/maintenance') router.replace('/maintenance');
+        } else if (pathnameRef.current === '/maintenance') router.replace('/dashboard');
       } catch { /* The protected operation APIs independently fail closed on maintenance state. */ }
       finally { checking = false; }
     };
@@ -385,7 +395,7 @@ export function App() {
     window.addEventListener('focus', refreshWhenVisible);
     document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', refreshWhenVisible); document.removeEventListener('visibilitychange', refreshWhenVisible); };
-  }, [auth, pathname, router]);
+  }, [maintenancePollingAllowed, router]);
 
   // One deadline timer, refreshed by existing focus/subscription events; no polling loop.
   useEffect(() => {
@@ -405,7 +415,7 @@ export function App() {
   useEffect(() => {
     if (!authReady) return;
     const cutoff = Number(process.env.NEXT_PUBLIC_AUTH_FRESH_LOGIN_AFTER || 0);
-    if (!cutoff || ['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/reset-password'].includes(pathname)) return;
+    if (!cutoff || ['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password'].includes(pathname)) return;
     if (!getAccessToken()) return;
     const issuedAt = getAuthIssuedAt();
     if (issuedAt === null || issuedAt < cutoff) {
@@ -431,12 +441,34 @@ export function App() {
 
   useEffect(() => {
     if (!authReady) return;
-    if (pathname !== '/auth/callback') return;
-    const code = new URLSearchParams(window.location.search).get('code');
-    if (!code) { notify('This confirmation link is invalid or expired. Please request a new one.'); router.push('/login'); return; }
-    if (callbackHandledRef.current === code) return;
-    callbackHandledRef.current = code;
-    void exchangeCallbackCode(code).then(async (session) => { if (session.user?.email) setAccountEmail(session.user.email); if (session.user?.user_metadata?.username) setUsername(session.user.user_metadata.username); else await loadAccountUsername(session.access_token, setUsername); const referralCode = session.user?.user_metadata?.referral_code; if (referralCode) await fetch('/api/referrals/attribute', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ referralCode }) }).catch(() => {}); const next = new URLSearchParams(window.location.search).get('next'); router.push(next === '/reset-password' ? next : '/dashboard'); notify(next === '/reset-password' ? 'Reset your password to finish.' : 'Email confirmed. You are now signed in.'); }).catch((error) => { notify(error instanceof Error ? error.message : 'Sign-in link could not be verified.'); router.push('/login'); });
+    if (pathname !== '/auth/callback' && pathname !== '/auth/confirm') return;
+    const params = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const tokenHash = pathname === '/auth/confirm' ? (hashParams.get('token_hash') || params.get('token_hash')) : null;
+    const code = params.get('code');
+    const providerError = params.has('error') || params.has('error_code');
+    const credential = tokenHash || code;
+    const confirmationType = hashParams.get('type') || params.get('type');
+    if (!credential || providerError || (pathname === '/auth/confirm' && confirmationType !== 'email' && confirmationType !== 'signup')) {
+      router.replace(pathname === '/auth/callback' && params.get('next') === '/reset-password' ? '/forgot-password?error=expired' : '/verify-email?error=invalid'); return;
+    }
+    if (callbackHandledRef.current === credential) return;
+    callbackHandledRef.current = credential;
+    if (tokenHash) window.history.replaceState(window.history.state, '', '/auth/confirm');
+    const verification = tokenHash ? verifySignupTokenHash(tokenHash) : exchangeCallbackCode(code!);
+    void verification.then(async (result) => {
+      const session = ('session' in result ? result.session : result) ?? getAuthSession();
+      const user = 'user' in result ? result.user : session?.user;
+      if (user?.email) setAccountEmail(user.email);
+      if (user?.user_metadata?.username) setUsername(user.user_metadata.username);
+      if (!session) { router.replace('/verify-email?verified=1'); return; }
+      else if (!user?.user_metadata?.username) await loadAccountUsername(session.access_token, setUsername);
+      const referralCode = user?.user_metadata?.referral_code;
+      if (referralCode) await fetch('/api/referrals/attribute', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ referralCode }) }).catch(() => {});
+      const next = params.get('next');
+      router.replace(next === '/reset-password' && pathname === '/auth/callback' ? next : '/dashboard');
+      notify(pathname === '/auth/confirm' ? 'Email Verified Successfully. You are now signed in.' : next === '/reset-password' ? 'Reset your password to finish.' : 'Email confirmed. You are now signed in.');
+    }).catch(() => { router.replace(pathname === '/auth/callback' && params.get('next') === '/reset-password' ? '/forgot-password?error=expired' : '/verify-email?error=expired'); });
   }, [authReady, pathname, router]);
 
   useEffect(() => {
@@ -472,7 +504,7 @@ export function App() {
     }
     notify(copied ? 'Copied to clipboard.' : 'Could not copy. Select and copy the value manually.');
   };
-  if (!authReady && !auth) return <DiamondLoader message={startupLoadingMessage(pathname)} accessibleLabel="AI EARN is restoring your session"/>;
+  if (!authReady && !auth) return <DiamondLoader message={startupLoadingMessage(pathname)} accessibleLabel={startupLoadingMessage(pathname)}/>;
   if (auth) return <AuthPage path={pathname} goto={goto} setUsername={setUsername} setAccountEmail={setAccountEmail} notify={notify} showPass={showPass} setShowPass={setShowPass} linkedReferralCode={linkedReferralCode}/>;
 
   const managementPath = pathname.startsWith('/admin') || pathname.startsWith('/moderator');
@@ -485,26 +517,27 @@ export function App() {
     setManagementRole('super_admin'); setBootstrapAvailable(false);
   };
   const managementLinks = managementRole === 'super_admin'
-    ? [['Overview', '/admin'], ['Users', '/admin/users'], ['Team Management', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance'], ['Prediction game', '/admin/prediction'], ['Diamond Flip', '/admin/diamond-flip'], ['Social Tasks', '/admin/social-tasks']]
+    ? [['Overview', '/admin'], ['Users', '/admin/users'], ['Team Management', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance'], ['Prediction game', '/admin/prediction'], ['Diamond Flip', '/admin/diamond-flip'], ['AI EARN Tasks & Quests', '/admin/social-tasks'], ['Community Tasks', '/admin/community-tasks']]
     : managementRole === 'moderator'
-      ? [['Operations Overview', '/moderator'], ['Users', '/moderator/users'], ['Withdrawals', '/moderator/withdrawals'], ['Payments', '/moderator/payments']]
+      ? [['Operations Overview', '/moderator'], ['Users', '/moderator/users'], ['Withdrawals', '/moderator/withdrawals'], ['Payments', '/moderator/payments'], ['Task Reviews', '/moderator/community-tasks']]
       : [];
-  return <div className={`shell ${darkMode ? 'dark-mode' : ''}`}><aside className="sidebar"><Brand/><nav className="nav">{managementPath ? <>{managementLinks.map(([label, href]) => <Link key={href} href={href} className={pathname === href ? 'active' : ''}><ShieldCheck/>{label}<AdminNavBadge href={href} counts={adminNotificationCounts}/></Link>)}<Link href="/dashboard"><Home/>User Home</Link></> : <>{routes.map((item) => <Link key={item.href} href={item.href} className={pathname === item.href ? 'active' : ''}>{iconMap[item.icon]}{item.label}</Link>)}{managementRole === 'super_admin' && <Link href="/admin"><ShieldCheck/>Admin Panel</Link>}{managementRole === 'moderator' && <Link href="/moderator"><ShieldCheck/>Moderator Panel</Link>}{bootstrapAvailable && <Link href="/admin"><ShieldCheck/>Initialize Admin</Link>}</>}</nav><div className="side-bottom">{!managementPath && <div className="side-note"><b>Active paid plans: {entitlements.activeSubscriptionCount}/3</b>{entitlements.policyActive ? 'Free is included once.' : 'Current purchase terms apply.'} Potential today: {entitlements.dailyDiamondPotential} ◆.<Link className="subtle-link" href="/premium" style={{ display: 'block', marginTop: 8 }}>Compare plans <ChevronRight size={13}/></Link></div>}<button className="nav" style={{ display: 'flex', width: '100%' }} onClick={() => { void logout().finally(() => { setAccountEmail(''); goto('/login'); }); }}><Settings/>Log out</button></div></aside>
+  return <div className={`shell ${darkMode ? 'dark-mode' : ''}`}><aside className="sidebar"><Brand/><nav className="nav">{managementPath ? <>{managementLinks.map(([label, href]) => <Link key={href} href={href} className={pathname === href ? 'active' : ''}><ShieldCheck/>{label}<AdminNavBadge href={href} counts={adminNotificationCounts}/></Link>)}<Link href="/dashboard"><Home/>User Home</Link></> : <>{routes.map((item) => <Link key={item.href} href={item.href} prefetch={deferredPrefetchRoutes.has(item.href) ? false : undefined} className={pathname === item.href ? 'active' : ''}>{iconMap[item.icon]}{item.label}</Link>)}{managementRole === 'super_admin' && <Link href="/admin"><ShieldCheck/>Admin Panel</Link>}{managementRole === 'moderator' && <Link href="/moderator"><ShieldCheck/>Moderator Panel</Link>}{bootstrapAvailable && <Link href="/admin"><ShieldCheck/>Initialize Admin</Link>}</>}</nav><div className="side-bottom">{!managementPath && <div className="side-note"><b>Active paid plans: {entitlements.activeSubscriptionCount}/3</b>{entitlements.policyActive ? 'Free is included once.' : 'Current purchase terms apply.'} Potential today: {entitlements.dailyDiamondPotential} ◆.<Link className="subtle-link" href="/premium" style={{ display: 'block', marginTop: 8 }}>Compare plans <ChevronRight size={13}/></Link></div>}<button className="nav" style={{ display: 'flex', width: '100%' }} onClick={() => { void logout().finally(() => { setAccountEmail(''); goto('/login'); }); }}><Settings/>Log out</button></div></aside>
     <main className={`main ${pathname === '/chat' ? 'main-chat' : ''} ${managementPath ? 'main-management' : ''}`}><header className="topbar"><h1>{title}</h1><div className="top-actions">{managementPath && <Link className="admin-user-home" href="/dashboard"><Home size={16}/>User Home</Link>}<NotificationBell/><span className="userlabel">@{username}</span><button type="button" className="avatar topbar-profile-button" aria-label="Open your profile" title="Open your profile" onClick={() => goto('/settings')}><UserRound size={18}/></button></div></header>
       <div className={`content ${pathname === '/chat' ? 'content-chat' : ''}`}>
         {['/dashboard', '/', '/premium'].includes(pathname) && <FreeRewardNotice entitlements={entitlements}/>}
         {managementPath && <ManagementPage path={pathname} role={managementRole} bootstrapAvailable={bootstrapAvailable && pathname === '/admin'} onBootstrap={bootstrap} notificationCounts={adminNotificationCounts}/>}
         {(pathname === '/dashboard' || pathname === '/') && <Dashboard upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} dailyChats={dailyChats} remainingChats={remainingChats} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={activity} chat={chat}/>}
+        {pathname.startsWith('/earn-more/campaigns/') && <CampaignPage path={pathname}/>}
         {pathname.startsWith('/earn-more/social/') && <SocialTaskPage taskId={pathname.split('/')[3] ?? ''}/>}
         {pathname === '/earn-more/diamond-flip' && <DiamondFlipPage view="game"/>}
         {pathname === '/earn-more/diamond-flip/liquidity' && <DiamondFlipPage view="liquidity"/>}
-        {pathname.startsWith('/earn-more') && !pathname.startsWith('/earn-more/diamond-flip') && !pathname.startsWith('/earn-more/social/') && <EarnMorePage view={pathname === '/earn-more/my-predictions' ? 'history' : pathname === '/earn-more/predict-number' ? 'game' : 'landing'}/>}
+        {pathname.startsWith('/earn-more') && !pathname.startsWith('/earn-more/diamond-flip') && !pathname.startsWith('/earn-more/social/') && !pathname.startsWith('/earn-more/campaigns/') && <EarnMorePage view={pathname === '/earn-more/my-predictions' ? 'history' : pathname === '/earn-more/predict-number' ? 'game' : 'landing'}/>}
         {pathname === '/chat' && <Chat upgradePrompt={freeChatUpgrade} chat={chat} diamonds={diamonds} dailyChats={dailyChats} input={chatInput} setInput={setChatInput} send={recordChat} entitlements={entitlements} remainingChats={remainingChats} limitReached={limitReached} history={mobileHistory} setHistory={setMobileHistory} notify={notify} goto={goto}/>}
         {pathname === '/deposit' && <Deposit plans={plans} plansAvailable={plansAvailable} plansLoading={plansLoading} plansError={plansError} retryPlans={loadPlans} selectedPlan={selectedPlan} setSelectedPlan={setSelectedPlan} status={depositStatus} setStatus={setDepositStatus} notify={notify} copy={copy} goto={goto}/>}
         {pathname === '/withdraw' && <WithdrawalPage/>}
         {pathname === '/premium' && <MembershipPage plans={plans} promotions={promotions} plansAvailable={plansAvailable} plansLoading={plansLoading} plansError={plansError} retryPlans={loadPlans} entitlements={entitlements} subscriptions={subscriptionHistory} setSelectedPlan={setSelectedPlan} goto={goto}/>}
         {pathname === '/rewards' && <Rewards diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} activity={activity} goto={goto}/>}
-        {pathname === '/referrals' && <ReferralPage accessToken={typeof window !== 'undefined' ? getAccessToken() ?? undefined : undefined} refreshDiamondBalance={refreshDiamondBalance}/>}
+        {pathname === '/referrals' && <ReferralPage accessToken={typeof window !== 'undefined' ? getAccessToken() ?? undefined : undefined} refreshDiamondBalance={() => refreshDiamondBalance(true)}/>}
         {pathname === '/leaderboard' && <><div className="mobile-shortcuts ranks-shortcut"><Button kind="primary" onClick={() => goto('/rewards')}><Diamond size={17}/> Diamond rewards</Button></div><LeaderboardPage/></>}
         {pathname === '/settings' && <><SettingsPage username={username} email={accountEmail} setUsername={setUsername} wallet={wallet} setWallet={setWallet} notify={notify} accessToken={typeof window !== 'undefined' ? getAccessToken() : null} managementRole={managementRole} goto={goto} darkMode={darkMode} setDarkMode={setDarkMode}/><PayoutVisibilitySetting accessToken={typeof window !== 'undefined' ? getAccessToken() : null} notify={notify}/><AboutFaqSections/><section className="card" style={{ marginTop: 18 }}><h3 className="section-title">Account</h3><p className="help" style={{ margin: '10px 0 16px' }}>Sign out of your AI EARN account on this device.</p><Button onClick={() => { void logout().finally(() => { setAccountEmail(''); goto('/login'); }); }}><LogOut size={16}/> Log out</Button></section></>}
         {!managementPath && !['/dashboard', '/', '/chat', '/deposit', '/withdraw', '/premium', '/rewards', '/referrals', '/leaderboard', '/settings'].includes(pathname) && !pathname.startsWith('/earn-more') && <Dashboard upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} dailyChats={dailyChats} remainingChats={remainingChats} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={activity} chat={chat}/>}
@@ -513,7 +546,7 @@ export function App() {
   </div>;
 }
 
-function MobileNav({ pathname, managementRole }: { pathname: string; managementRole: 'super_admin' | 'moderator' | null }) { const items = [['Home', '/dashboard', Home], ['Chat', '/chat', MessageCircle], ['Wallet', '/deposit', Wallet], ['Plans', '/premium', Crown], ['Ranks', '/leaderboard', Trophy], ['Settings', '/settings', Settings]] as Array<[string, string, typeof Home]>; if (managementRole) items.push([managementRole === 'super_admin' ? 'Admin' : 'Moderator', managementRole === 'super_admin' ? '/admin' : '/moderator', ShieldCheck]); return <nav className={`mobile-nav ${managementRole ? 'mobile-nav-staff' : ''}`}>{items.map(([label, href, Icon]) => <Link key={href} href={href} className={pathname === href ? 'active' : ''}><Icon/>{label}</Link>)}</nav>; }
+function MobileNav({ pathname, managementRole }: { pathname: string; managementRole: 'super_admin' | 'moderator' | null }) { const items = [['Home', '/dashboard', Home], ['Chat', '/chat', MessageCircle], ['Wallet', '/deposit', Wallet], ['Plans', '/premium', Crown], ['Ranks', '/leaderboard', Trophy], ['Settings', '/settings', Settings]] as Array<[string, string, typeof Home]>; if (managementRole) items.push([managementRole === 'super_admin' ? 'Admin' : 'Moderator', managementRole === 'super_admin' ? '/admin' : '/moderator', ShieldCheck]); return <nav className={`mobile-nav ${managementRole ? 'mobile-nav-staff' : ''}`}>{items.map(([label, href, Icon]) => <Link key={href} href={href} prefetch={deferredPrefetchRoutes.has(href) ? false : undefined} className={pathname === href ? 'active' : ''}><Icon/>{label}</Link>)}</nav>; }
 
 function Dashboard({ upgradePrompt, username, entitlements, diamonds, diamondBalanceLoaded, diamondBalanceUnavailable, todayEarned, dailyChats, remainingChats, input, setInput, send, goto, activity, chat }: { upgradePrompt: FreeChatUpgrade | null; username: string; entitlements: EntitlementSummary; diamonds: string; diamondBalanceLoaded: boolean; diamondBalanceUnavailable: boolean; todayEarned: number; dailyChats: number; remainingChats: number; input: string; setInput: (s: string) => void; send: () => void; goto: (s: string) => void; activity: Activity[]; chat: ReturnType<typeof useDailyChat> }) {
   const earnMoreNotifications = useEarnMoreNotifications();
@@ -529,7 +562,7 @@ function Dashboard({ upgradePrompt, username, entitlements, diamonds, diamondBal
     <div className="three"><div className="mini-card"><small>Active subscriptions</small><b>{entitlements.activeSubscriptionCount} active</b></div><div className="mini-card"><small>Combined daily chats</small><b>{entitlements.dailyChatLimit}</b></div><div className="mini-card"><small>{rewardBudgetLabel(entitlements.policyActive)}</small><b>{entitlements.dailyDiamondPotential.toLocaleString()} ◆ max</b><small>Subject to daily and rolling caps. Rewards vary by eligible chat; the remaining budget is shown above.</small></div></div>
     <div className="actions"><Button kind="primary" onClick={() => goto('/deposit')}><ArrowDownToLine/> Subscribe with USDC</Button><Button onClick={() => goto('/withdraw')}><ArrowUpRight/> Diamond wallet</Button></div>
     <div className="section-row"><h3 className="section-title">AI Chat</h3><Link href="/chat" className="subtle-link">View Full Chat <ChevronRight size={14}/></Link></div><div className="card chat-card"><div className="assistant-head" style={{ flexWrap: 'wrap' }}><div className="assistant-icon"><Sparkles/></div><div><strong>AI EARN Assistant</strong><small>AI EARN chat · daily history resets at 00:00 UTC</small></div><span style={{ marginLeft: 'auto' }}><Badge>{rewardReplyLabel(entitlements)}</Badge></span></div><div className="dashboard-chat-preview">{chat.latestTwo.length ? chat.latestTwo.map((message) => <div key={message.id} className={`preview-line ${message.role === 'user' ? 'from-user' : ''}`}><strong>{message.role === 'user' ? 'You' : 'AI EARN'}</strong><span>{message.content || (message.status === 'streaming' ? 'Thinking…' : 'Waiting for response…')}</span></div>) : <div className="bubble">Start a conversation. Your latest two messages will appear here.</div>}</div><FreeChatUpgradePrompt prompt={upgradePrompt} variant="home" goto={goto}/>{chat.error && <div className="error" role="alert" style={{ marginBottom: 10 }}>{chat.error} <Link href="/chat" className="subtle-link">Open full chat to retry</Link></div>}<div className="chat-input"><input className="input" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send(); }} placeholder={sendDisabled ? 'Chat unavailable while generating or at daily limit' : 'Message AI EARN...'} disabled={sendDisabled}/><button className="send" onClick={send} aria-label="Send message" disabled={sendDisabled || !input.trim()}><Send size={17}/></button></div></div>
-    <div className="section-row"><h3 className="section-title">Recent diamond activity</h3><Link href="/rewards" className="subtle-link">View rewards <ChevronRight size={14}/></Link></div><DailyActivityTable activity={activity}/><p className="footer-note">Chat history is saved to your AI EARN account. Confirmed diamond activity is recorded in your account wallet.</p>
+    <div className="section-row"><h3 className="section-title">Recent diamond activity</h3><Link href="/rewards" prefetch={false} className="subtle-link">View rewards <ChevronRight size={14}/></Link></div><DailyActivityTable activity={activity}/><p className="footer-note">Chat history is saved to your AI EARN account. Confirmed diamond activity is recorded in your account wallet.</p>
   </>;
 }
 
@@ -647,15 +680,23 @@ function Deposit({ plans, plansAvailable, plansLoading, plansError, retryPlans, 
   const chosen = paidPlans.find((item) => item.id === selectedPlan) ?? paidPlans[0] ?? null;
   useEffect(() => {
     const id = typeof intent?.id === 'string' ? intent.id : '';
-    if (!id) return;
+    if (!id || ['approved','rejected','expired','cancelled'].includes(String(intent?.status))) return;
+    let inFlight = false;
+    const controller = new AbortController();
     const refresh = async () => {
+      if (inFlight || document.visibilityState !== 'visible') return;
+      inFlight = true;
+      try {
       const token = getAccessToken(); if (!token) return;
-      const response = await fetch(`/api/payments/${id}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-      const data = await response.json(); if (response.ok && data.intent) setIntent(data.intent);
+      const response = await fetch(`/api/payments/${id}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) });
+      const data = await response.json(); if (!controller.signal.aborted && response.ok && data.intent) setIntent(data.intent);
+      } catch { /* Keep the current intent; manual status checks remain available. */ }
+      finally { inFlight = false; }
     };
     const timer = window.setInterval(() => void refresh(), 10000);
-    void refresh(); return () => window.clearInterval(timer);
-  }, [intent?.id]);
+    document.addEventListener('visibilitychange', refresh);
+    void refresh(); return () => { window.clearInterval(timer); controller.abort(); document.removeEventListener('visibilitychange', refresh); };
+  }, [intent?.id, intent?.status]);
   useEffect(() => {
     if (!intent?.expires_at) return;
     const timer = window.setInterval(() => setClockMs(Date.now()), 1000);
@@ -919,7 +960,7 @@ function SettingsPage({ username, email, setUsername, wallet, setWallet, notify,
 
   return <><div className="pagehead"><h2>Settings</h2><p>Manage your profile and preferences.</p></div><div className="settings-layout">
     <div className="settings-column settings-column-left">
-    <section className="card mobile-shortcuts mobile-settings-shortcuts"><h3 className="section-title">Quick links</h3><Button onClick={() => goto('/referrals')}><Users size={16}/> Referrals</Button><a className="btn" href="https://x.com/AiearnChat" target="_blank" rel="noopener noreferrer">X: @AiearnChat</a><a className="btn" href="mailto:Aiearnchat@gmail.com">Aiearnchat@gmail.com</a>{managementRole === 'super_admin' && <Button onClick={() => goto('/admin')}><ShieldCheck size={16}/> Admin panel</Button>}{managementRole === 'moderator' && <Button onClick={() => goto('/moderator')}><ShieldCheck size={16}/> Moderator</Button>}</section>
+    <section className="card mobile-shortcuts mobile-settings-shortcuts"><h3 className="section-title">Quick links</h3><Button onClick={() => goto('/referrals')}><Users size={16}/> Referrals</Button><Button onClick={() => goto('/roadmap')}><MapIcon size={16}/> Roadmap</Button><a className="btn" href="https://x.com/AiearnChat" target="_blank" rel="noopener noreferrer">X: @AiearnChat</a><a className="btn" href="mailto:Aiearnchat@gmail.com">Aiearnchat@gmail.com</a>{managementRole === 'super_admin' && <Button onClick={() => goto('/admin')}><ShieldCheck size={16}/> Admin panel</Button>}{managementRole === 'moderator' && <Button onClick={() => goto('/moderator')}><ShieldCheck size={16}/> Moderator</Button>}</section>
     <section className="card appearance-card"><h3 className="section-title">Appearance</h3><label className="theme-setting"><span><b>Dark Mode</b><small>Choose the app color theme.</small></span><span className="theme-toggle"><input type="checkbox" role="switch" aria-label="Dark Mode" checked={darkMode} onChange={(event) => changeTheme(event.target.checked)}/><span className="theme-toggle-track" aria-hidden="true"/></span><strong className="theme-state" aria-live="polite">{darkMode ? 'ON' : 'OFF'}</strong></label></section>
     <section className="card form-card settings-wallet" style={{ maxWidth: 'none' }}><h3 className="section-title" style={{ marginBottom: 18 }}>Wallet</h3><div className="form"><Field label="Solana wallet address" placeholder="Add a wallet address" value={wallet} onChange={setWallet} help="Saved privately to your account. This does not connect or authorize a wallet."/><Button disabled={!settingsLoaded || settingsBusy || !accessToken || Boolean(settingsError)} onClick={() => void saveSettings('Wallet address saved to your account.')}>{settingsBusy ? 'Saving…' : 'Save wallet'}</Button></div><hr className="divider"/><h3 className="section-title">Email Preferences</h3><p className="help" style={{ marginTop: 10 }}>Account, security, payment, subscription, and withdrawal emails are always enabled.</p><label className="checkrow" style={{ marginTop: 15 }}><input type="checkbox" checked={marketingOptIn} disabled={!marketingPreferencesLoaded || !marketingPreferencesAvailable || settingsBusy || !accessToken} onChange={(event) => void saveMarketingPreference(event.target.checked)}/> Marketing &amp; Community Updates</label><p className="help" style={{ marginTop: 10 }}>Receive AI EARN product announcements, promotions, community rewards, special offers, and other marketing updates by email.</p><p className="help" style={{ marginTop: 5 }}>{!marketingPreferencesLoaded ? 'Loading your saved email preference…' : marketingOptIn && marketingConsentAt ? `Subscribed. Consent recorded ${new Date(marketingConsentAt).toLocaleDateString()}.` : marketingConsentAt ? `Not subscribed. Previous consent recorded ${new Date(marketingConsentAt).toLocaleDateString()}.` : 'Off until you choose to subscribe. You can opt out at any time.'}</p>{marketingPreferenceError && <div className="notice" role="alert">{marketingPreferenceError}</div>}<hr className="divider"/><h3 className="section-title">Preferences</h3><label className="checkrow" style={{ marginTop: 15 }}><input type="checkbox" checked={productNotifications} disabled={!settingsLoaded || settingsBusy || !accessToken} onChange={(e) => setProductNotifications(e.target.checked)}/> Product and reward notifications</label><p className="help" style={{ marginTop: 10 }}>Marketing consent is stored separately and is required for promotional campaigns.</p><hr className="divider"/><Button disabled={!settingsLoaded || settingsBusy || !accessToken || Boolean(settingsError)} onClick={() => void saveSettings('Preferences saved to your account.')}>{settingsBusy ? 'Saving…' : 'Save preferences'}</Button>{!accessToken && <small className="help">Sign in to manage account settings.</small>}{settingsError && <div className="notice" role="alert">{settingsError} Refresh the page before saving to avoid overwriting saved settings.</div>}</section>
     </div>
@@ -992,20 +1033,44 @@ function PayoutVisibilitySetting({ accessToken, notify }: { accessToken: string 
 
 function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, setShowPass, linkedReferralCode }: { path: string; goto: (s: string) => void; setUsername: (s: string) => void; setAccountEmail: (s: string) => void; notify: (s: string) => void; showPass: boolean; setShowPass: (s: boolean) => void; linkedReferralCode: string }) {
   const [username, setLocalUsername] = useState(''); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [confirm, setConfirm] = useState(''); const [terms, setTerms] = useState(false); const [showTerms, setShowTerms] = useState(false); const [rememberMe, setRememberMe] = useState(true); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resendOpen, setResendOpen] = useState(false);
+  const [verifiedNotice, setVerifiedNotice] = useState(false); const [verificationProblem, setVerificationProblem] = useState(false); const [recoveryNotice, setRecoveryNotice] = useState(false);
   const passwordInput = useRef<HTMLInputElement>(null); const confirmInput = useRef<HTMLInputElement>(null);
+  const usernameInput = useRef<HTMLInputElement>(null); const emailInput = useRef<HTMLInputElement>(null); const termsInput = useRef<HTMLInputElement>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<SignupField, string>>>({});
   const [usernameAvailability, setUsernameAvailability] = useState('');
   const [captchaToken, setCaptchaToken] = useState(''); const [captchaError, setCaptchaError] = useState(''); const [captchaReset, setCaptchaReset] = useState(0);
   const captchaProofRef = useRef<{ token: string; issuedAt: number } | null>(null);
   const captchaWidgetStatusRef = useRef<TurnstileWidgetStatus>('loading');
   const authAttemptInFlightRef = useRef(false);
+  const usernameAvailabilityRequestRef = useRef<AbortController | null>(null);
   const [referralCode, setReferralCode] = useState(linkedReferralCode);
   useEffect(() => { if (linkedReferralCode) setReferralCode(linkedReferralCode); }, [linkedReferralCode]);
-  const register = path === '/register'; const forgot = path === '/forgot-password'; const verify = path === '/verify-email'; const callback = path === '/auth/callback'; const reset = path === '/reset-password';
-  useEffect(() => { if (new URLSearchParams(window.location.search).get('reason') === 'session_expired') setError('Your session expired or needs fresh verification. Sign in again and complete the security check to continue.'); }, []);
-  useEffect(() => { setTerms(false); }, [path]);
+  const register = path === '/register'; const forgot = path === '/forgot-password'; const verify = path === '/verify-email'; const callback = path === '/auth/callback' || path === '/auth/confirm'; const reset = path === '/reset-password';
+  useEffect(() => {
+    if (verify || register) { const pending = sessionStorage.getItem('aiearn-pending-confirmation-email'); if (pending) setEmail(pending); }
+    if (verify) { const params = new URLSearchParams(window.location.search); setVerifiedNotice(params.get('verified') === '1'); setVerificationProblem(['expired', 'invalid'].includes(params.get('error') || '')); setRecoveryNotice(params.get('flow') === 'recovery'); setResendOpen(params.get('resend') === '1'); }
+    const until = Number(localStorage.getItem('aiearn-confirmation-resend-until') || 0);
+    setResendCooldown(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
+    const timer = window.setInterval(() => setResendCooldown(Math.max(0, Math.ceil((Number(localStorage.getItem('aiearn-confirmation-resend-until') || 0) - Date.now()) / 1000))), 1000);
+    return () => window.clearInterval(timer);
+  }, [verify, register]);
+  useEffect(() => { const params = new URLSearchParams(window.location.search); if (params.get('reason') === 'session_expired') setError('Your session expired or needs fresh verification. Sign in again and complete the security check to continue.'); if (params.get('error') === 'expired') setError('That password reset link is invalid or expired. Request a fresh reset email to continue.'); }, []);
+  useEffect(() => { setTerms(false); setFieldErrors({}); setError(''); }, [path]);
   useEffect(() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(''); setCaptchaReset((value) => value + 1); }, [path]);
   const setCaptchaWidgetStatus = (status: TurnstileWidgetStatus) => { captchaWidgetStatusRef.current = status; };
-  const beginCaptchaAttempt = (flow: 'signup' | 'password_login' | 'password_recovery') => {
+  const focusRegistrationField = (field: SignupField | 'captcha') => {
+    const target = field === 'username' ? usernameInput.current : field === 'email' ? emailInput.current : field === 'password' ? passwordInput.current : field === 'confirm' ? confirmInput.current : field === 'terms' ? termsInput.current : document.querySelector<HTMLElement>('.turnstile-widget');
+    if (!target) return;
+    window.requestAnimationFrame(() => { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); window.setTimeout(() => target.focus({ preventScroll: true }), 120); });
+  };
+  const setRegistrationFieldError = (field: SignupField, message: string) => setFieldErrors(current => ({ ...current, [field]: message || undefined }));
+  const changeUsername = (value: string) => { setLocalUsername(value); setUsernameAvailability(''); setRegistrationFieldError('username', value ? usernameFormatError(value) : ''); setError(''); };
+  const changeEmail = (value: string) => { setEmail(value); if (register) setRegistrationFieldError('email', value ? emailFormatError(value) : ''); setError(''); };
+  const changePassword = (value: string) => { setPassword(value); if (register) setRegistrationFieldError('password', value ? passwordFormatError(value) : ''); setRegistrationFieldError('confirm', value && value !== (confirmInput.current?.value ?? confirm) ? 'Passwords do not match.' : ''); setError(''); };
+  const changeConfirm = (value: string) => { setConfirm(value); if (register) setRegistrationFieldError('confirm', value === (passwordInput.current?.value ?? password) ? '' : 'Passwords do not match.'); setError(''); };
+  const beginCaptchaAttempt = (flow: 'signup' | 'password_login' | 'password_recovery' | 'signup_resend') => {
     const proof = captchaProofRef.current;
     const ageMs = proof ? Math.max(0, Date.now() - proof.issuedAt) : null;
     console.info('[auth-diagnostic]', {
@@ -1018,7 +1083,9 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
       captchaProofRef.current = null;
       setCaptchaToken('');
       setCaptchaReset((value) => value + 1);
-      setError(proof?.token ? 'The security check expired. Complete it again before continuing.' : 'Complete the security check before continuing.');
+      const message = proof?.token ? 'Security verification expired. Please try again.' : 'Please complete security verification.';
+      if (flow === 'signup' || flow === 'signup_resend') { setCaptchaError(message); focusRegistrationField('captcha'); }
+      else setError(message);
       return null;
     }
     authAttemptInFlightRef.current = true;
@@ -1032,7 +1099,19 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
     setCaptchaReset((value) => value + 1);
     authAttemptInFlightRef.current = false;
   };
-  useEffect(() => { if (!register || username.length < 3 || username.length > 20 || !/^[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)*$/.test(username) || !supabaseAuthConfigured()) { setUsernameAvailability(''); return; } setUsernameAvailability('Checking username…'); const timer = window.setTimeout(() => { void fetch(`/api/usernames/availability?username=${encodeURIComponent(username)}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(data => setUsernameAvailability(data ? (data.available ? 'Username available' : 'Username is already taken') : 'Username check unavailable')).catch(() => setUsernameAvailability('Username check unavailable')); }, 350); return () => window.clearTimeout(timer); }, [register, username]);
+  useEffect(() => {
+    usernameAvailabilityRequestRef.current?.abort();
+    if (!register || !username || usernameFormatError(username) || !supabaseAuthConfigured()) { setUsernameAvailability(''); return; }
+    const controller = new AbortController(); usernameAvailabilityRequestRef.current = controller;
+    setUsernameAvailability('Checking username…');
+    const timer = window.setTimeout(() => {
+      void fetch(`/api/usernames/availability?username=${encodeURIComponent(username)}`, { cache: 'no-store', signal: controller.signal })
+        .then(r => r.ok ? r.json() : null)
+        .then(data => { if (!controller.signal.aborted) setUsernameAvailability(data ? (data.available ? 'Username available' : 'Username is already taken') : 'Username check unavailable'); })
+        .catch(() => { if (!controller.signal.aborted) setUsernameAvailability('Username check unavailable'); });
+    }, 350);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [register, username]);
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setError('');
     if (authAttemptInFlightRef.current) return;
@@ -1044,15 +1123,32 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
       if (enteredPassword !== enteredConfirm) { setError('Passwords do not match. Re-enter both passwords, then try again.'); return; }
       authAttemptInFlightRef.current = true; setBusy(true); try { await updatePassword(enteredPassword); goto('/dashboard'); notify('Password updated successfully.'); } catch (e) { setError(e instanceof Error ? e.message : 'Password update failed.'); } finally { authAttemptInFlightRef.current = false; setBusy(false); } return;
     }
-    if (!email.includes('@')) { setError('Enter a valid email address.'); return; }
-    if (forgot) { const captchaForRequest = beginCaptchaAttempt('password_recovery'); if (!captchaForRequest) return; setBusy(true); try { await requestPasswordReset(email, captchaForRequest); goto('/verify-email'); notify('If the account exists, password reset instructions have been sent.'); } catch (e) { setError(e instanceof Error ? e.message : 'Password reset could not be requested.'); } finally { finishCaptchaAttempt(); setBusy(false); } return; }
-    if (register) {
-      if (!/^[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)*$/.test(username) || username.length < 3 || username.length > 20) { setError('Use 3–20 letters or numbers, with single underscores between words.'); return; }
-      if (enteredPassword.length < 8 || !/[A-Z]/.test(enteredPassword) || !/[a-z]/.test(enteredPassword) || !/[0-9]/.test(enteredPassword)) { setError('Use 8+ characters with uppercase, lowercase, and a number.'); return; }
-      if (enteredPassword !== enteredConfirm) { setError('Passwords do not match. Re-enter both passwords, then try again.'); return; } if (!terms) { setError('Please accept the Terms & Conditions before creating your account.'); return; }
-      const captchaForRequest = beginCaptchaAttempt('signup'); if (!captchaForRequest) return;
-      setBusy(true); try { const result = await registerEmail(email, enteredPassword, username, captchaForRequest, `${window.location.origin}/auth/callback`, referralCode); if (result.access_token) { setAccountEmail(email.trim()); setUsername(username); if (referralCode.trim()) await fetch('/api/referrals/attribute', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${result.access_token}` }, body: JSON.stringify({ referralCode }) }); goto('/dashboard'); notify('Account created and signed in.'); } else goto('/verify-email'); } catch (e) { setError(e instanceof Error ? e.message : 'Registration failed. Please retry.'); } finally { finishCaptchaAttempt(); setBusy(false); } return;
+    if (verify) {
+      const emailError = emailFormatError(email); if (emailError) { setRegistrationFieldError('email', emailError); focusRegistrationField('email'); return; }
+      if (resendCooldown > 0) return;
+      const captchaForRequest = beginCaptchaAttempt('signup_resend'); if (!captchaForRequest) return;
+      setBusy(true); setError(''); setCaptchaError('');
+      try { await resendSignupConfirmation(email, captchaForRequest); sessionStorage.setItem('aiearn-pending-confirmation-email', email.trim()); const until = Date.now() + 60_000; localStorage.setItem('aiearn-confirmation-resend-until', String(until)); setResendCooldown(60); setResendOpen(false); setError('If this email has an unverified account, a new confirmation email has been requested. Check your inbox and spam folder.'); }
+      catch (e) { const message = e instanceof Error ? e.message : 'The request could not be completed. Please wait and try again.'; if (/captcha|security check/i.test(message)) setCaptchaError('Security verification failed. Please try again.'); else setError(message); }
+      finally { finishCaptchaAttempt(); setBusy(false); } return;
     }
+    if (forgot) { const emailError = emailFormatError(email); if (emailError) { setError(emailError); focusRegistrationField('email'); return; } const captchaForRequest = beginCaptchaAttempt('password_recovery'); if (!captchaForRequest) return; setBusy(true); try { await requestPasswordReset(email, captchaForRequest); goto('/verify-email?flow=recovery'); notify('If the account exists, password reset instructions have been sent.'); } catch (e) { setError(e instanceof Error ? e.message : 'Password reset could not be requested.'); } finally { finishCaptchaAttempt(); setBusy(false); } return; }
+    if (register) {
+      const errors = validateSignupFields({ username, email, password: enteredPassword, confirm: enteredConfirm, termsAccepted: terms, usernameTaken: usernameAvailability === 'Username is already taken' });
+      setFieldErrors(errors);
+      const firstInvalid = (['username', 'email', 'password', 'confirm', 'terms'] as const).find(field => Boolean(errors[field]));
+      if (firstInvalid) { focusRegistrationField(firstInvalid); return; }
+      const captchaForRequest = beginCaptchaAttempt('signup'); if (!captchaForRequest) return;
+      setBusy(true); setError(''); setCaptchaError(''); try { const result = await registerEmail(email, enteredPassword, username, captchaForRequest, getAuthCallbackUrl('/auth/confirm'), referralCode); if (result.access_token) { setAccountEmail(email.trim()); setUsername(username); if (referralCode.trim()) await fetch('/api/referrals/attribute', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${result.access_token}` }, body: JSON.stringify({ referralCode }) }); goto('/dashboard'); notify('Account created and signed in.'); } else { sessionStorage.setItem('aiearn-pending-confirmation-email', email.trim()); setAccountEmail(email.trim()); goto('/verify-email'); } } catch (e) {
+        if (e instanceof SupabaseAuthError) {
+          const field = signupFieldForAuthError(e.code, e.message);
+          if (field) { setRegistrationFieldError(field, field === 'username' ? 'This username is unavailable. Try another.' : field === 'password' ? 'Password does not meet the required security rules.' : 'Enter a valid email address.'); focusRegistrationField(field); }
+          else if (e.code === 'captcha_failed' || /captcha|security check/i.test(e.message)) { setCaptchaError('Security verification failed. Please try again.'); focusRegistrationField('captcha'); }
+          else setError('Unable to complete registration. Check your details or try signing in.');
+        } else setError('Unable to complete registration. Check your details or try signing in.');
+      } finally { finishCaptchaAttempt(); setBusy(false); } return;
+    }
+    const loginEmailError = emailFormatError(email); if (loginEmailError) { setError(loginEmailError); focusRegistrationField('email'); return; }
     if (!enteredPassword) { setError('Enter your password.'); return; }
     const captchaForRequest = beginCaptchaAttempt('password_login'); if (!captchaForRequest) return;
     setBusy(true); try {
@@ -1064,7 +1160,57 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
       notify('Signed in successfully.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Login failed. Please retry.'); } finally { finishCaptchaAttempt(); setBusy(false); }
   };
-  return <main className="auth-screen"><section className="auth-card"><div className="auth-logo"><Brand/></div>{callback ? <><h1>Confirming your account</h1><p className="auth-sub">Verifying your secure sign-in link…</p><div className="notice">Keep this page open while confirmation completes.</div></> : verify ? <><h1>Check your inbox</h1><p className="auth-sub">If the address is valid, we sent you an email with your confirmation or password reset link.</p><div className="notice">Your account is not signed in until you complete the email link.</div><Button className="btn-wide" onClick={() => goto('/login')} style={{ marginTop: 18 }}>Return to log in</Button></> : <><h1>{reset ? 'Choose a new password' : forgot ? 'Reset your password' : register ? 'Create your account' : 'Welcome back'}</h1><p className="auth-sub">Chat with AI. Earn diamonds. Explore rewards.</p>{!forgot && <div className="tabs"><button className={register ? 'active' : ''} onClick={() => goto('/register')}>Sign Up</button><button className={!register ? 'active' : ''} onClick={() => goto('/login')}>Log In</button></div>}<form className="form" onSubmit={submit}>{register && <><Field label="Username" placeholder="Choose a username" value={username} onChange={setLocalUsername} help={usernameAvailability || '3–20 letters and numbers; single underscores allowed between words.'}/></>}{register && <Field label="Referral code (optional)" placeholder="Enter a friend’s code" value={referralCode} onChange={setReferralCode} help="Referral attribution will be saved after email confirmation."/>}{!reset && <Field label="Email address" placeholder="you@example.com" type="email" value={email} onChange={setEmail}/>}{!forgot && <div className="field"><label>Password</label><div style={{ position: 'relative' }}><input ref={passwordInput} className="input" style={{ paddingRight: 48 }} type={showPass ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={register || reset ? 'new-password' : 'current-password'} placeholder="Enter your password"/><button type="button" aria-label="Show or hide password" onClick={() => setShowPass(!showPass)} style={{ position: 'absolute', right: 12, top: 12, border: 0, background: 'none', color: '#888' }}>{showPass ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></div>}{(register || reset) && <div className="field"><label>Confirm password</label><input ref={confirmInput} className="input" type={showPass ? 'text' : 'password'} autoComplete="new-password" placeholder="Confirm your password" value={confirm} onChange={event => setConfirm(event.target.value)}/></div>}{register && <div className="signup-terms"><label className="checkrow"><input type="checkbox" checked={terms} required onChange={(event) => setTerms(event.target.checked)}/> I agree to the Terms &amp; Conditions.</label><button type="button" className="subtle-link terms-review" aria-haspopup="dialog" onClick={() => setShowTerms(true)}>Review Terms &amp; Conditions</button></div>}{!register && !forgot && !reset && <div className="checkrow" style={{ justifyContent: 'space-between' }}><label className="checkrow"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)}/> Keep me signed in on this device</label><a className="subtle-link" href="/forgot-password">Forgot password?</a></div>}{(!reset && !verify && !callback) && <><TurnstileWidget key={path} disabled={busy} resetKey={captchaReset} onRetry={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(''); setCaptchaReset((value) => value + 1); }} onToken={(token) => { if (authAttemptInFlightRef.current) return; captchaProofRef.current = { token, issuedAt: Date.now() }; setCaptchaToken(token); setCaptchaError(''); }} onExpired={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaReset((value) => value + 1); setCaptchaError('Verification expired. Complete the security check again.'); }} onError={(message) => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(message); }} onStatus={setCaptchaWidgetStatus}/>{captchaError && <div className="error" role="alert">{captchaError}</div>}</>}{error && <div className="error" role="alert">{error}</div>}<Button type="submit" kind="primary" className="btn-wide" disabled={busy || ((!reset && !verify && !callback) && !captchaToken)}>{busy ? 'Please wait…' : forgot ? 'Send reset instructions' : reset ? 'Update password' : register ? 'Create Account' : 'Log In'} <ChevronRight size={16}/></Button></form><p className="auth-foot">{reset ? <button className="subtle-link" onClick={() => goto('/login')}>Return to login</button> : forgot ? <button className="subtle-link" onClick={() => goto('/login')}>Back to log in</button> : register ? <>Already have an account? <a className="subtle-link" href="/login">Log in</a></> : <>New to AI EARN? <a className="subtle-link" href="/register">Create an account</a></>}</p><p className="footer-note">Need help? <a className="subtle-link" href="mailto:aiearnchat@gmail.com">aiearnchat@gmail.com</a></p></>}</section>{showTerms && <TermsDialog onClose={() => setShowTerms(false)}/>}</main>;
+  if (verify) return <VerificationPage
+    verified={verifiedNotice} expired={verificationProblem} recovery={recoveryNotice} resendOpen={resendOpen}
+    setResendOpen={setResendOpen} email={email} changeEmail={changeEmail} emailError={fieldErrors.email}
+    resendCooldown={resendCooldown} busy={busy} error={error} captchaError={captchaError} captchaToken={captchaToken} captchaReset={captchaReset} onLogin={() => goto('/login')}
+    onSubmit={submit} onRetry={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(''); setCaptchaReset(value => value + 1); }}
+    onToken={token => { if (authAttemptInFlightRef.current) return; captchaProofRef.current = { token, issuedAt: Date.now() }; setCaptchaToken(token); setCaptchaError(''); }}
+    onExpired={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaReset(value => value + 1); setCaptchaError('Security verification expired. Please try again.'); }}
+    onError={message => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(message); }} onStatus={setCaptchaWidgetStatus}
+  />;
+  return <main className="auth-screen"><section className={register ? "auth-card auth-register-card" : "auth-card"}><div className="auth-logo"><Brand/></div>{callback ? <><h1>Confirming your email</h1><p className="auth-sub">Verifying your secure confirmation link…</p><div className="notice" role="status">Keep this page open while confirmation completes.</div></> : <><h1>{reset ? 'Choose a new password' : forgot ? 'Reset your password' : register ? 'Create your account' : 'Welcome back'}</h1><p className="auth-sub">Chat with AI. Earn diamonds. Explore rewards.</p>{!forgot && <div className="tabs"><button className={register ? 'active' : ''} onClick={() => goto('/register')}>Sign Up</button><button className={!register ? 'active' : ''} onClick={() => goto('/login')}>Log In</button></div>}<form className="form" onSubmit={submit} noValidate={register}>{register && <><Field id="signup-username" inputRef={usernameInput} label="Username" placeholder="Choose a username" value={username} onChange={changeUsername} onBlur={() => setRegistrationFieldError('username', usernameFormatError(username))} error={fieldErrors.username || (usernameAvailability === 'Username is already taken' ? 'This username is already taken. Try another.' : '')} help={usernameAvailability || '3–20 letters and numbers; single underscores allowed between words.'}/></>}{register && <Field label="Referral code (optional)" placeholder="Enter a friend’s code" value={referralCode} onChange={setReferralCode} help="Referral attribution will be saved after email confirmation."/>}{!reset && <Field id="auth-email" inputRef={emailInput} label="Email address" placeholder="you@example.com" type="email" value={email} onChange={changeEmail} onBlur={() => { if (register) setRegistrationFieldError('email', emailFormatError(email)); }} error={register ? fieldErrors.email : undefined}/>}{!forgot && <div className="field"><label>Password</label><div style={{ position: 'relative' }}><input id="signup-password" ref={passwordInput} className="input" style={{ paddingRight: 48 }} type={showPass ? 'text' : 'password'} value={password} onChange={(event) => changePassword(event.target.value)} onBlur={() => { if (register) setRegistrationFieldError('password', passwordFormatError(password)); }} aria-invalid={register && fieldErrors.password ? true : undefined} aria-describedby={register && fieldErrors.password ? 'signup-password-error' : undefined} autoComplete={register || reset ? 'new-password' : 'current-password'} placeholder="Enter your password"/><button type="button" aria-label="Show or hide password" onClick={() => setShowPass(!showPass)} style={{ position: 'absolute', right: 12, top: 12, border: 0, background: 'none', color: '#888' }}>{showPass ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div>{register && fieldErrors.password && <small id="signup-password-error" className="field-error" role="alert">{fieldErrors.password}</small>}</div>}{(register || reset) && <div className="field"><label htmlFor="signup-confirm">Confirm password</label><input id="signup-confirm" ref={confirmInput} className="input" type={showPass ? 'text' : 'password'} autoComplete="new-password" placeholder="Confirm your password" value={confirm} onChange={event => changeConfirm(event.target.value)} onBlur={() => { if (register) setRegistrationFieldError('confirm', confirm === (passwordInput.current?.value ?? password) ? '' : 'Passwords do not match.'); }} aria-invalid={register && fieldErrors.confirm ? true : undefined} aria-describedby={register && fieldErrors.confirm ? 'signup-confirm-error' : undefined}/>{register && fieldErrors.confirm && <small id="signup-confirm-error" className="field-error" role="alert">{fieldErrors.confirm}</small>}</div>}{register && <div className="signup-terms"><label className="checkrow"><input ref={termsInput} type="checkbox" checked={terms} aria-invalid={fieldErrors.terms ? true : undefined} aria-describedby={fieldErrors.terms ? 'signup-terms-error' : undefined} onChange={(event) => { setTerms(event.target.checked); setRegistrationFieldError('terms', event.target.checked ? '' : fieldErrors.terms || ''); }}/> I agree to the Terms &amp; Conditions.</label>{fieldErrors.terms && <small id="signup-terms-error" className="field-error" role="alert">{fieldErrors.terms}</small>}<button type="button" className="subtle-link terms-review" aria-haspopup="dialog" onClick={() => setShowTerms(true)}>Review Terms &amp; Conditions</button></div>}{!register && !forgot && !reset && <div className="checkrow" style={{ justifyContent: 'space-between' }}><label className="checkrow"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)}/> Keep me signed in on this device</label><a className="subtle-link" href="/forgot-password">Forgot password?</a></div>}{(!reset && !verify && !callback) && <><TurnstileWidget key={path} disabled={busy} resetKey={captchaReset} onRetry={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(''); setCaptchaReset((value) => value + 1); }} onToken={(token) => { if (authAttemptInFlightRef.current) return; captchaProofRef.current = { token, issuedAt: Date.now() }; setCaptchaToken(token); setCaptchaError(''); }} onExpired={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaReset((value) => value + 1); setCaptchaError('Verification expired. Complete the security check again.'); }} onError={(message) => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(message); }} onStatus={setCaptchaWidgetStatus}/>{captchaError && <div className="error" role="alert">{captchaError}</div>}</>}{error && <div className="error" role="alert">{error}</div>}<Button type="submit" kind="primary" className="btn-wide" disabled={busy || (!register && ((!reset && !verify && !callback) && !captchaToken))}>{busy ? 'Please wait…' : forgot ? 'Send reset instructions' : reset ? 'Update password' : register ? 'Create Account' : 'Log In'} <ChevronRight size={16}/></Button></form><p className="auth-foot">{reset ? <button className="subtle-link" onClick={() => goto('/login')}>Return to login</button> : forgot ? <button className="subtle-link" onClick={() => goto('/login')}>Back to log in</button> : register ? <>Already have an account? <a className="subtle-link" href="/login">Log in</a></> : <>New to AI EARN? <a className="subtle-link" href="/register">Create an account</a></>}</p>{!register && !forgot && !reset && <p className="auth-foot"><a className="subtle-link" href="/verify-email?resend=1" onClick={() => { if (email) sessionStorage.setItem('aiearn-pending-confirmation-email', email.trim()); }}>Didn’t receive your verification email?</a></p>}<p className="footer-note">Need help? <a className="subtle-link" href="mailto:aiearnchat@gmail.com">aiearnchat@gmail.com</a></p></>}</section>{showTerms && <TermsDialog onClose={() => setShowTerms(false)}/>}</main>;
+}
+
+function VerificationPage({ verified, expired, recovery, resendOpen, setResendOpen, email, changeEmail, emailError, resendCooldown, busy, error, captchaError, captchaToken, captchaReset, onLogin, onSubmit, onRetry, onToken, onExpired, onError, onStatus }: {
+  verified: boolean; expired: boolean; recovery: boolean; resendOpen: boolean; setResendOpen: (open: boolean) => void;
+  email: string; changeEmail: (value: string) => void; emailError?: string; resendCooldown: number; busy: boolean;
+  error: string; captchaError: string; captchaToken: string; captchaReset: number; onLogin: () => void; onSubmit: (event: FormEvent) => void; onRetry: () => void;
+  onToken: (token: string) => void; onExpired: () => void; onError: (message: string) => void; onStatus: (status: TurnstileWidgetStatus) => void;
+}) {
+  const heading = verified ? 'Email Verified Successfully' : expired ? 'Verification Link Expired' : 'Check your inbox';
+  const description = verified
+    ? 'Your email address is confirmed. You can now sign in to AI EARN.'
+    : expired
+      ? 'This verification link is invalid, expired, or already used. Request a fresh email to finish verifying your account.'
+      : 'If the address is valid, we sent you an email with your confirmation or password reset link.';
+  const notice = verified
+    ? 'Your email has been verified. Continue to log in.'
+    : expired
+      ? 'Your verification link can no longer be used.'
+      : recovery
+        ? 'Open the email link to continue resetting your password.'
+        : 'Your account is not signed in until you complete the email link.';
+  return <main className="auth-verify-screen"><section className="auth-verify-content" aria-labelledby="verify-heading">
+    <div className="auth-logo"><Brand/></div>
+    <h1 id="verify-heading">{heading}</h1>
+    <p className="auth-sub">{description}</p>
+    <div className="notice auth-verify-notice" role="status">{notice}</div>
+    {error && <div className="notice auth-verify-feedback" role="status">{error}</div>}
+    <Button className="btn-wide auth-verify-login" kind={verified ? 'primary' : 'default'} onClick={onLogin}>{verified ? 'Continue to Login' : 'Return to log in'}</Button>
+    {!verified && !recovery && <>
+      <button type="button" className="subtle-link auth-resend-toggle" aria-expanded={resendOpen} onClick={() => setResendOpen(!resendOpen)}>
+        {resendOpen ? 'Cancel resend' : "Didn't receive the email? Resend verification"}
+      </button>
+      {resendCooldown > 0 && <small className="auth-resend-cooldown" role="status">You can request another email in {resendCooldown} seconds.</small>}
+      {resendOpen && <form className="auth-resend-panel" onSubmit={onSubmit} noValidate>
+        {email ? <p className="help auth-resend-address">A new link will be requested for <strong>{email}</strong>.</p> : <Field id="resend-email" label="Email address" placeholder="you@example.com" type="email" value={email} onChange={changeEmail} error={emailError}/>}
+        {resendCooldown === 0 && <TurnstileWidget disabled={busy} resetKey={captchaReset} onRetry={onRetry} onToken={onToken} onExpired={onExpired} onError={onError} onStatus={onStatus}/>}
+        {captchaError && <div className="error" role="alert">{captchaError}</div>}
+        <button className="subtle-link auth-resend-submit" type="submit" disabled={busy || resendCooldown > 0 || !captchaToken}>{busy ? 'Requesting…' : resendCooldown > 0 ? `Available in ${resendCooldown}s` : 'Send a new verification email'}</button>
+      </form>}
+    </>}
+  </section></main>;
 }
 
 function TermsText() {

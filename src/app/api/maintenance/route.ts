@@ -5,6 +5,7 @@ export async function GET() {
   try {
     const rows = await adminDb<Array<{ setting_value: { enabled?: boolean; message?: string } }>>('admin_platform_settings?select=setting_value&setting_key=eq.maintenance');
     const setting = rows[0]?.setting_value;
-    return Response.json({ enabled: setting?.enabled === true, message: typeof setting?.message === 'string' ? setting.message : 'AI EARN is under maintenance. Please check back soon.' }, { headers: { 'Cache-Control': 'no-store' } });
+    // Public display status only. Protected operations still read uncached state.
+    return Response.json({ enabled: setting?.enabled === true, message: typeof setting?.message === 'string' ? setting.message : 'AI EARN is under maintenance. Please check back soon.' }, { headers: { 'Cache-Control': 'no-store', 'Netlify-CDN-Cache-Control': 'public, s-maxage=10, must-revalidate' } });
   } catch { return Response.json({ code: 'MAINTENANCE_STATUS_UNAVAILABLE' }, { status: 503, headers: { 'Cache-Control': 'no-store' } }); }
 }

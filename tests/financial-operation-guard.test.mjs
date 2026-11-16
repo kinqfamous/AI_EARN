@@ -68,6 +68,7 @@ test('financial POST handlers deny suspended, blocked, and maintenance accounts 
   const unexpectedCalls = [];
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
+    if (url.pathname === '/rest/v1/rpc/platform_wallet_is_treasury') return Response.json(false);
     if (url.pathname === '/auth/v1/user') return Response.json({ id: userId, email: 'user@example.test', email_confirmed_at: '2026-10-30T00:00:00Z' });
     if (url.pathname === '/rest/v1/terms_acceptances') return Response.json([{ user_id: userId }]);
     if (url.pathname === '/rest/v1/rpc/admin_user_is_restricted') return Response.json(state === 'suspended' || state === 'blocked');

@@ -29,6 +29,7 @@ function loadTurnstile() {
 
 export function TurnstileWidget({ onToken, onError, onExpired, onStatus, onRetry, resetKey, disabled = false }: { onToken: (token: string) => void; onError: (message: string) => void; onExpired: () => void; onStatus?: (status: TurnstileWidgetStatus) => void; onRetry: () => void; resetKey: number; disabled?: boolean }) {
   const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<TurnstileWidgetStatus>('loading');
   const container = useRef<HTMLDivElement>(null);
   const callbacks = useRef({ onToken, onError, onExpired, onStatus });
   callbacks.current = { onToken, onError, onExpired, onStatus };
@@ -38,23 +39,24 @@ export function TurnstileWidget({ onToken, onError, onExpired, onStatus, onRetry
     let widgetId: string | undefined;
     let expiryTimer: number | undefined;
     setLoading(true);
+    setStatus('loading');
     callbacks.current.onStatus?.('loading');
     const fail = (message: string) => {
       if (cancelled) return;
       window.clearTimeout(expiryTimer);
       setLoading(false);
-      callbacks.current.onStatus?.('error'); callbacks.current.onError(message);
+      setStatus('error'); callbacks.current.onStatus?.('error'); callbacks.current.onError(message);
     };
     const expire = () => {
       if (cancelled) return;
       window.clearTimeout(expiryTimer);
-      callbacks.current.onStatus?.('expired'); callbacks.current.onExpired();
+      setStatus('expired'); callbacks.current.onStatus?.('expired'); callbacks.current.onExpired();
     };
     const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim();
     if (!siteKey) { fail('Security verification is not configured. Please try again later.'); return; }
     void loadTurnstile().then(() => {
       if (cancelled || !container.current || !window.turnstile) return;
-      callbacks.current.onStatus?.('ready');
+      setStatus('ready'); callbacks.current.onStatus?.('ready');
       widgetId = window.turnstile.render(container.current, {
         sitekey: siteKey,
         // Compact stays fully visible even on 320px phones; flexible requires 300px.
@@ -62,7 +64,7 @@ export function TurnstileWidget({ onToken, onError, onExpired, onStatus, onRetry
         callback: (token: string) => {
           if (cancelled) return;
           window.clearTimeout(expiryTimer);
-          callbacks.current.onStatus?.('verified'); callbacks.current.onToken(token);
+          setStatus('verified'); callbacks.current.onStatus?.('verified'); callbacks.current.onToken(token);
           // Leave 30 seconds for SDK initialization and transit to Supabase.
           expiryTimer = window.setTimeout(expire, 270_000);
         },
@@ -86,5 +88,5 @@ export function TurnstileWidget({ onToken, onError, onExpired, onStatus, onRetry
     };
   }, [resetKey]);
 
-  return <div className="field turnstile-field"><label id="turnstile-label">Security verification</label>{loading && <small role="status">Loading security verification…</small>}<div ref={container} aria-labelledby="turnstile-label" aria-live="polite"/><button type="button" className="subtle-link" disabled={disabled} onClick={onRetry}>Retry security check</button></div>;
+  return <div className="field turnstile-field"><label id="turnstile-label">Security verification</label>{loading && <small role="status">Loading security verification…</small>}<div id="turnstile-widget" className="turnstile-widget" ref={container} tabIndex={-1} aria-labelledby="turnstile-label" aria-live="polite"/>{(status === 'error' || status === 'expired') && <button type="button" className="subtle-link turnstile-retry" disabled={disabled} onClick={onRetry}>Retry security check</button>}</div>;
 }
