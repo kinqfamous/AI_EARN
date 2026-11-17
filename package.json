@@ -66,7 +66,16 @@
     "test:platform-wallet-db": "node scripts/test-platform-wallet-db.mjs",
     "test:platform-wallet-browser": "node tests/platform-wallet.browser.mjs",
     "test:treasury-security-db": "node scripts/test-treasury-security-db.mjs",
-    "test:treasury-security": "node --test tests/treasury-security-api.test.mjs"
+    "test:treasury-security": "node --test tests/treasury-security-api.test.mjs",
+    "test:knowledge": "node --experimental-strip-types tests/knowledge.test.mjs && node --experimental-strip-types tests/knowledge-api.test.mjs && node --experimental-strip-types tests/knowledge-public-plans.test.mjs",
+    "test:knowledge-db": "node scripts/test-knowledge-db.mjs",
+    "test:knowledge-browser": "node tests/knowledge.browser.mjs",
+    "test:knowledge-sync-db": "node scripts/test-knowledge-sync-db.mjs",
+    "test:knowledge-sync": "node --experimental-strip-types tests/knowledge-roadmap.test.mjs && node --experimental-strip-types tests/knowledge-release-api.test.mjs",
+    "test:knowledge-roadmap-browser": "node tests/knowledge-roadmap.browser.mjs",
+    "test:fraud": "node --experimental-strip-types --test tests/fraud-monitoring.test.mjs tests/fraud-api.test.mjs tests/fraud-user-access.test.mjs",
+    "test:fraud-db": "node scripts/test-fraud-monitoring-db.mjs",
+    "test:fraud-browser": "node tests/fraud.browser.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.32.0",

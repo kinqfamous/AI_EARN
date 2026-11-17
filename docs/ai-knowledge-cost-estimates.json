@@ -1,0 +1,62 @@
+{
+  "method": "Character count / 4 is an estimate, not Gemini tokenization. Dynamic settings are excluded from these static examples. No live input-token average or Netlify billed compute was measured.",
+  "originalSystemEstimatedTokens": 115,
+  "currentSystemEstimatedTokens": 171,
+  "maxKnowledgeChars": 3200,
+  "maxEstimatedKnowledgeTokens": 800,
+  "examples": [
+    {
+      "question": "What is AI EARN?",
+      "topics": [
+        "about"
+      ],
+      "staticContextChars": 820,
+      "estimatedStaticTokens": 205,
+      "dynamicDataExcluded": false
+    },
+    {
+      "question": "Am I earning diamonds by talking to you?",
+      "topics": [
+        "rewards"
+      ],
+      "staticContextChars": 885,
+      "estimatedStaticTokens": 222,
+      "dynamicDataExcluded": false
+    },
+    {
+      "question": "How can I earn more diamonds?",
+      "topics": [
+        "earn"
+      ],
+      "staticContextChars": 869,
+      "estimatedStaticTokens": 218,
+      "dynamicDataExcluded": false
+    },
+    {
+      "question": "How do referrals work?",
+      "topics": [
+        "referrals"
+      ],
+      "staticContextChars": 886,
+      "estimatedStaticTokens": 222,
+      "dynamicDataExcluded": true
+    },
+    {
+      "question": "Which plan gives more diamonds?",
+      "topics": [
+        "plans",
+        "rewards"
+      ],
+      "staticContextChars": 1458,
+      "estimatedStaticTokens": 365,
+      "dynamicDataExcluded": true
+    },
+    {
+      "question": "Explain photosynthesis.",
+      "topics": [],
+      "staticContextChars": 0,
+      "estimatedStaticTokens": 0,
+      "dynamicDataExcluded": false
+    }
+  ]
+}

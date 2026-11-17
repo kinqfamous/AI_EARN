@@ -77,7 +77,7 @@ test('SQL uses disjoint asset buckets and validates actual balances', () => {
 });
 test('article precedes timeline, statistics and contacts; canonical is production', () => {
   const page=read('../src/app/roadmap/page.tsx');
-  assert.ok(page.indexOf('<RoadmapTopics/>')<page.indexOf('<ol'));
+  assert.ok(page.indexOf('<RoadmapTopics topics={topics}/>')<page.indexOf('<ol'));
   assert.ok(page.indexOf('<ol')<page.indexOf('<SupplyDashboard/>'));
   assert.ok(page.indexOf('<SupplyDashboard/>')<page.indexOf('id="contact-title"'));
   assert.match(page,/canonical: 'https:\/\/aiearn.chat\/roadmap'/);

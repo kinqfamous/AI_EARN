@@ -1,0 +1,49 @@
+{
+  "method": "Characters / 4; not Gemini tokenization or measured Netlify billing.",
+  "maxKnowledgeChars": 3200,
+  "modelCallsForSynchronization": 0,
+  "newScheduledFunctions": 0,
+  "ordinaryExtraDatabaseRequests": 0,
+  "roadmapChatPublicRequests": 2,
+  "roadmapPagePublicRequests": 1,
+  "examples": [
+    {
+      "question": "What is AI EARN roadmap?",
+      "topics": [
+        "roadmap"
+      ],
+      "additionalContextChars": 1404,
+      "estimatedAdditionalTokens": 351
+    },
+    {
+      "question": "What is the Diamond Market?",
+      "topics": [
+        "roadmap"
+      ],
+      "additionalContextChars": 1000,
+      "estimatedAdditionalTokens": 250
+    },
+    {
+      "question": "AI EARN community NFT utilities",
+      "topics": [
+        "roadmap"
+      ],
+      "additionalContextChars": 801,
+      "estimatedAdditionalTokens": 201
+    },
+    {
+      "question": "AI EARN native token vision",
+      "topics": [
+        "roadmap"
+      ],
+      "additionalContextChars": 967,
+      "estimatedAdditionalTokens": 242
+    },
+    {
+      "question": "Explain photosynthesis.",
+      "topics": [],
+      "additionalContextChars": 0,
+      "estimatedAdditionalTokens": 0
+    }
+  ]
+}

@@ -1,0 +1,115 @@
+// Disposable PostgreSQL engine only. Never connects to a Supabase project.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const { PGlite } = await import(process.env.KNOWLEDGE_PGLITE_MODULE || '@electric-sql/pglite');
+const db = new PGlite();
+const q = v => `'${String(v).replaceAll("'", "''")}'`;
+const j = v => `${q(JSON.stringify(v))}::jsonb`;
+let checks = 0;
+const pass = s => { checks++; console.log('PASS:', s); };
+const run = async s => (await db.query(s)).rows;
+const admin = '11111111-1111-4111-8111-111111111111', moderator = '22222222-2222-4222-8222-222222222222', ordinary = '33333333-3333-4333-8333-333333333333';
+const claims = (sub = admin, aal = 'aal2') => ({role:'authenticated',sub,aal,exp:Math.floor(Date.now()/1000)+3600});
+async function role(name, token, statement) {
+  await db.exec(`set role ${name}; set request.jwt.claims=${q(JSON.stringify(token))};`);
+  try { return await run(statement); } finally { await db.exec('reset role; reset request.jwt.claims;'); }
+}
+const revision = async () => (await run('select revision::text as revision from ai_knowledge_revision'))[0].revision;
+const feature = (version = 1, extra = {}) => ({source_key:'orbit-notes',source_version:version,slug:'orbit-notes',title:'Orbit Notes',category:'about',summary:'Approved notes feature information.',source:'/earn-more',terms:['orbit notes'],lifecycle:'planned',public:true,...extra});
+const stage = (id, features, roadmap = null) => run(`select register_ai_knowledge_release(${q(id)},'202611160099',${j(features)},${roadmap ? j(roadmap) : 'null'})`);
+const applied = id => run(`select mark_ai_knowledge_release_applied(${q(id)})`);
+const approve = async (id, confirm = true, rev) => role('authenticated', claims(), `select admin_sync_ai_knowledge_release(${q(id)},${confirm},${q(rev ?? await revision())}) as result`);
+const rollback = async id => role('authenticated',claims(),`select admin_rollback_ai_knowledge_release(${q(id)},true,${q(await revision())})`);
+const lookup = async query => (await role('anon',{},`select public_ai_knowledge(array['about'],null,${q(query)}) as data`))[0].data;
+try {
+  for (const path of ['tests/sql/knowledge_bootstrap.sql','supabase/migrations/202611160003_public_ai_knowledge.sql','supabase/migrations/202611160004_public_knowledge_release_sync.sql']) await db.exec(readFileSync(path,'utf8'));
+  const originalRoadmap = (await role('anon',{},'select public_ai_roadmap() as data'))[0].data.document;
+  const bundledSource=readFileSync('src/lib/roadmap/content.ts','utf8');
+  assert.deepEqual(originalRoadmap.article,JSON.parse(bundledSource.slice(bundledSource.indexOf('= [')+2,bundledSource.indexOf('\n];')+2)));
+  assert.equal(originalRoadmap.version,1); assert.equal(originalRoadmap.milestones.length,5);
+  assert.equal(originalRoadmap.facts.find(f => f.key==='diamond-market').status,'planned');
+  assert.equal(originalRoadmap.facts.find(f => f.key==='community-nft').status,'planned');
+  assert.equal(originalRoadmap.facts.find(f => f.key==='on-chain-expansion').status,'planned');
+  assert.doesNotMatch(JSON.stringify(originalRoadmap),/airdrop|\d+\s*%/i);
+  pass('migration preserves existing public roadmap with explicitly planned Market, NFT and native-token facts');
+  for (const name of ['anon','authenticated','service_role']) {
+    for (const table of ['ai_knowledge_releases','ai_knowledge_sync_sources','ai_knowledge_sync_events','ai_roadmap_public','ai_roadmap_sync_history']) {
+      if (name==='service_role' && table==='ai_knowledge_releases') continue;
+      await assert.rejects(role(name,{},`select * from ${table}`),/permission denied/);
+    }
+    await assert.rejects(role(name,{},`select register_ai_knowledge_release('forbidden','202611160099','[]')`),/permission denied/);
+    await assert.rejects(role(name,{},`select mark_ai_knowledge_release_applied('forbidden')`),/permission denied/);
+    await assert.rejects(role(name,{},`select rollback_ai_knowledge_release_internal('forbidden')`),/permission denied/);
+  }
+  for (const token of [claims(moderator),claims(ordinary),claims(admin,'aal1'),{...claims(),exp:1}]) await assert.rejects(role('authenticated',token,"select admin_ai_knowledge_release_state()"),/Primary admin MFA required/);
+  pass('public roles cannot read release metadata, register migration state, roll back internally or bypass primary MFA');
+  await stage('notes-1',[feature(),feature(1,{source_key:'unapproved',slug:'unapproved',public:false,summary:'Unreleased feature metadata.'})]);
+  assert.equal(JSON.stringify(await lookup('AI EARN orbit notes')).includes('orbit-notes'),false);
+  await assert.rejects(approve('notes-1'),/Applied release required/);
+  await applied('notes-1'); await assert.rejects(approve('notes-1',false),/confirmation required/);
+  await assert.rejects(approve('notes-1',true,'1'),/revision conflict/);
+  await approve('notes-1');
+  let notes = (await lookup('AI EARN orbit notes')).entries[0];
+  assert.equal(notes.slug,'orbit-notes'); assert.match(notes.summary,/status: planned/);
+  assert.equal(JSON.stringify(await lookup('AI EARN unapproved')).includes('Unreleased feature metadata'),false);
+  assert.equal((await run("select count(*)::int n from ai_knowledge_entries where slug='unapproved'"))[0].n,0);
+  pass('only applied, explicitly public and primary-approved metadata becomes retrievable; pending/private metadata is excluded');
+  const before = await revision();
+  await stage('notes-1',[feature(),feature(1,{source_key:'unapproved',slug:'unapproved',public:false,summary:'Unreleased feature metadata.'})]);
+  assert.equal((await approve('notes-1',true,'0'))[0].result.state,'unchanged');
+  assert.equal(await revision(),before);
+  await assert.rejects(stage('notes-1',[feature(2)]),/Immutable release/);
+  pass('registration and synchronization retries are idempotent and source metadata is immutable');
+  await db.exec('begin');
+  await stage('failed',[feature(1,{source_key:'failed-feature',slug:'failed-feature'})]); await applied('failed');
+  await db.exec('rollback');
+  assert.equal((await run("select count(*)::int n from ai_knowledge_releases where release_id='failed'"))[0].n,0);
+  await assert.rejects(approve('failed'),/Applied release required/);
+  pass('a failed or rolled-back migration transaction leaves no publishable release');
+  await stage('notes-2',[feature(2,{lifecycle:'in_development',summary:'Notes are being developed.'})]); await applied('notes-2'); await approve('notes-2');
+  assert.match((await lookup('orbit notes')).entries[0].summary,/in development/);
+  await rollback('notes-2'); assert.match((await lookup('orbit notes')).entries[0].summary,/status: planned/);
+  await assert.rejects(approve('notes-2'),/Applied release required/);
+  await stage('notes-stale',[feature(1)]); await applied('notes-stale'); await assert.rejects(approve('notes-stale'),/Stale source version/);
+  pass('versioned updates and rollback restore prior descriptions while source versions cannot be replayed');
+  const staged = await run("select * from ai_knowledge_entries where slug='orbit-notes'");
+  const row=staged[0];
+  const manual={id:row.id,slug:row.slug,title:row.title,category:row.category,summary:'Manually approved notes description.',content:'Manual public description.',keywords:'notes',source:row.source,status:'published'};
+  await role('authenticated',claims(),`select admin_save_ai_knowledge(${j(manual)},true,${row.version})`);
+  await stage('notes-3',[feature(3,{lifecycle:'launched'})]); await applied('notes-3'); await assert.rejects(approve('notes-3'),/Manual content conflict/);
+  assert.equal((await run("select approved_at from ai_knowledge_releases where release_id='notes-3'"))[0].approved_at,null);
+  assert.equal((await lookup('orbit notes')).entries[0].summary,manual.summary);
+  await rollback('notes-1');
+  assert.equal(JSON.stringify(await lookup('orbit notes')).includes(manual.summary),false);
+  assert.equal((await run("select summary from ai_knowledge_entries where slug='orbit-notes'"))[0].summary,manual.summary);
+  const protectedRow=(await run("select version from ai_knowledge_entries where slug='orbit-notes'"))[0];
+  await assert.rejects(role('authenticated',claims(),`select admin_save_ai_knowledge(${j(manual)},true,${protectedRow.version})`),/Release no longer public/);
+  pass('manual edits block automatic replacement; rollback hides affected public content without destroying manual editorial work');
+  const retired=feature(1,{source_key:'retirement-test',slug:'retirement-test',title:'Retirement Test',terms:['retirement test'],lifecycle:'retired',summary:'Users can still earn guaranteed prizes here.'});
+  await stage('retired',[retired]); await applied('retired'); await approve('retired');
+  const notice=(await lookup('retirement test')).entries[0]; assert.match(notice.summary,/Retired; not available/); assert.doesNotMatch(notice.summary,/guaranteed prizes/);
+  await stage('archived',[{...retired,source_version:2,action:'archive'}]); await applied('archived'); await approve('archived');
+  assert.equal(JSON.stringify(await lookup('retirement test')).includes('retirement-test'),false);
+  pass('retirement replaces historical promises with an unavailability notice; archive removes the public entry');
+  const updated=structuredClone(originalRoadmap);updated.version=2;
+  const fact=updated.facts.find(f=>f.key==='diamond-market');fact.status='in_development';updated.article[fact.blocks[0]].text='Diamond Market is in development and is not launched.';
+  await stage('roadmap-2',[],updated); await applied('roadmap-2');
+  assert.equal((await role('anon',{},'select public_ai_roadmap() as data'))[0].data.document.version,1);
+  await approve('roadmap-2');
+  let snapshot=(await role('anon',{},'select public_ai_roadmap() as data'))[0].data;
+  assert.equal(snapshot.document.version,2);assert.equal(snapshot.document.facts.find(f=>f.key==='diamond-market').status,'in_development');
+  assert.equal((await role('anon',{},`select public_ai_roadmap(${q(snapshot.revision)}) as data`))[0].data.unchanged,true);
+  await rollback('roadmap-2');
+  const restored=(await role('anon',{},`select public_ai_roadmap(${q(snapshot.revision)}) as data`))[0].data;
+  assert.equal(restored.document.version,1);assert.notEqual(restored.revision,snapshot.revision);
+  await stage('roadmap-stale',[],updated);await applied('roadmap-stale');await assert.rejects(approve('roadmap-stale'),/Stale roadmap version/);
+  pass('roadmap publication, status updates, version invalidation and rollback use one public document and prevent stale version reuse');
+  await run('update withdrawal_settings set diamonds_per_usdc=200,withdrawal_fee_bps=500 where id=1');
+  const settings=(await role('anon',{},'select public_ai_withdrawal_settings() as settings'))[0].settings;
+  assert.equal(settings.diamondsPerUsdc,200);assert.equal(settings.feeBps,500);
+  pass('supported public numeric settings update on the next lookup without publication or code deployment');
+  for(const bad of [feature(4,{summary:'api_key=private-secret'}),{...feature(4),sql:'select private data'},{...feature(4),terms:['x']}]) await assert.rejects(stage('bad',[bad]),/Unsafe public|Invalid public/);
+  assert.equal(JSON.stringify(await lookup('select private data')).includes('private-secret'),false);
+  pass('arbitrary SQL fields, secrets and unbounded/invalid aliases cannot enter release metadata');
+  console.log(`${checks} synchronization database checks passed. Full Supabase/PostgREST and deployed release workflow remain staging validation.`);
+} finally { await db.close(); }

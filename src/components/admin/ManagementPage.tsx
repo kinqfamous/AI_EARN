@@ -10,9 +10,11 @@ import { EmailManagementPanel } from '@/components/admin/EmailManagementPanel';
 import { PromotionManagementPanel } from '@/components/admin/PromotionManagementPanel';
 import { PlanEconomicsPanel } from '@/components/admin/PlanEconomicsPanel';
 import { CampaignAdminPanel } from '@/components/campaigns/CampaignAdminPanel';
+import { KnowledgeManagementPanel } from '@/components/admin/KnowledgeManagementPanel';
 import { SocialTasksPanel } from '@/components/admin/SocialTasksPanel';
 import { DiamondFlipManagementPanel } from '@/components/admin/DiamondFlipManagementPanel';
 import { PredictionManagementPanel } from '@/components/admin/PredictionManagementPanel';
+import { FraudMonitoringPanel } from '@/components/admin/FraudMonitoringPanel';
 import { AdminNavBadge } from '@/components/admin/AdminNavBadge';
 import type { AdminNotificationCounts } from '@/hooks/useAdminNavigationNotifications';
 
@@ -30,7 +32,7 @@ async function api(path: string, init: RequestInit = {}) {
 }
 const fmt = (value: unknown) => typeof value === 'string' && /^\d+$/.test(value) ? BigInt(value).toLocaleString() : typeof value === 'number' ? value.toLocaleString() : '—';
 const fmtUsdcBase = (value: unknown) => { if (typeof value !== 'string' || !/^\d+$/.test(value)) return '—'; const amount = BigInt(value); return `$${(amount / 1_000_000n).toLocaleString()}.${String(amount % 1_000_000n).padStart(6, '0')}`; };
-const titles: Record<string, string> = { '/admin': 'Admin overview', '/moderator': 'Moderator operations', '/admin/users': 'User directory', '/moderator/users': 'User directory', '/admin/team': 'Team management', '/admin/subscriptions': 'Subscription management', '/admin/rewards': 'Manual diamond rewards', '/admin/payments': 'Payment review', '/moderator/payments': 'Payment review', '/admin/notifications': 'User notifications', '/admin/email': 'Email management', '/admin/withdrawals': 'Withdrawal operations', '/moderator/withdrawals': 'Withdrawal operations', '/admin/maintenance': 'Maintenance mode', '/admin/diamond-flip': 'Diamond Flip management', '/admin/prediction': 'Prediction game management', '/admin/social-tasks': 'AI EARN Tasks & Quests', '/admin/community-tasks': 'Community Tasks Management', '/moderator/community-tasks': 'Task Reviews' };
+const titles: Record<string, string> = { '/admin': 'Admin overview', '/moderator': 'Moderator operations', '/admin/users': 'User directory', '/moderator/users': 'User directory', '/admin/team': 'Team management', '/admin/subscriptions': 'Subscription management', '/admin/rewards': 'Manual diamond rewards', '/admin/payments': 'Payment review', '/moderator/payments': 'Payment review', '/admin/notifications': 'User notifications', '/admin/email': 'Email management', '/admin/withdrawals': 'Withdrawal operations', '/moderator/withdrawals': 'Withdrawal operations', '/admin/maintenance': 'Maintenance mode', '/admin/diamond-flip': 'Diamond Flip management', '/admin/prediction': 'Prediction game management', '/admin/knowledge': 'AI Knowledge', '/admin/fraud': 'Fraud Detection', '/moderator/fraud': 'Fraud Detection', '/admin/social-tasks': 'AI EARN Tasks & Quests', '/admin/community-tasks': 'Community Tasks Management', '/moderator/community-tasks': 'Task Reviews' };
 
 export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable, notificationCounts }: Props) {
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -221,8 +223,8 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable, no
   if (!role) return <section className="card" style={{ maxWidth: 640 }}><h2>Management access required</h2><p className="help">This account is not authorized for management tools. Staff permissions are checked by the server on every request.</p><Link className="subtle-link" href="/dashboard">Return to AI EARN</Link></section>;
 
   const nav = role === 'super_admin'
-    ? [['Overview', '/admin'], ['Users', '/admin/users'], ['Team', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance'], ['Prediction game', '/admin/prediction'], ['Diamond Flip', '/admin/diamond-flip'], ['AI EARN Tasks & Quests', '/admin/social-tasks'], ['Community Tasks', '/admin/community-tasks']]
-    : [['Overview', '/moderator'], ['Users', '/moderator/users'], ['Withdrawals', '/moderator/withdrawals'], ['Payments', '/moderator/payments'], ['Task Reviews', '/moderator/community-tasks']];
+    ? [['Overview', '/admin'], ['Users', '/admin/users'], ['Team', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance'], ['Prediction game', '/admin/prediction'], ['Diamond Flip', '/admin/diamond-flip'], ['AI EARN Tasks & Quests', '/admin/social-tasks'], ['Community Tasks', '/admin/community-tasks'], ['AI Knowledge', '/admin/knowledge'], ['Fraud Detection', '/admin/fraud']]
+    : [['Overview', '/moderator'], ['Users', '/moderator/users'], ['Withdrawals', '/moderator/withdrawals'], ['Payments', '/moderator/payments'], ['Task Reviews', '/moderator/community-tasks'], ['Fraud Detection', '/moderator/fraud']];
   const requested = path.startsWith('/moderator') && role === 'super_admin' ? path.replace('/moderator', '/admin') : path;
   const subscriptionRevenue = overview?.subscriptionRevenue as Record<string, unknown> | undefined;
 
@@ -288,6 +290,8 @@ export function ManagementPage({ path, role, onBootstrap, bootstrapAvailable, no
     {path === '/admin/diamond-flip' && role === 'super_admin' && <DiamondFlipManagementPanel/>}
     {path === '/admin/prediction' && role === 'super_admin' && <PredictionManagementPanel/>}
     {(path === '/admin/community-tasks' || path === '/moderator/community-tasks') && <CampaignAdminPanel community moderator={role === 'moderator'}/>}
+    {(path === '/admin/fraud' || path === '/moderator/fraud') && <FraudMonitoringPanel primary={role === 'super_admin'}/>}
+    {path === '/admin/knowledge' && role === 'super_admin' && <KnowledgeManagementPanel/>}
     {path === '/admin/social-tasks' && role === 'super_admin' && <SocialTasksPanel/>}
   </div>;
 }

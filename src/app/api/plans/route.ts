@@ -1,4 +1,4 @@
-import { adminDb, adminDbConfig, adminRpc } from '@/lib/admin/auth';
+import { adminDb as databaseRead, adminDbConfig } from '@/lib/admin/auth';
 import { mapMembershipPlanRows, type MembershipPlanRow } from '@/lib/plans/catalog';
 import { selectRewardPolicies, type RewardPolicyVersion } from '@/lib/plans/reward-policy';
 
@@ -6,7 +6,9 @@ export const dynamic = 'force-dynamic';
 
 const headers = { 'Cache-Control': 'no-store' };
 
-export async function GET() {
+export async function GET(request?: Request) {
+  // Propagate cancellation for callers reusing this public projection inside chat.
+  const adminDb = <T,>(path: string, init: RequestInit = {}) => databaseRead<T>(path, { ...init, signal: request?.signal });
   if (!adminDbConfig().configured) {
     console.error('[api/plans] Plan catalog is unavailable: SUPABASE_SERVICE_ROLE_KEY or Supabase URL is missing.');
     return Response.json({ code: 'PLAN_CATALOG_CONFIGURATION_MISSING' }, { status: 503, headers });
@@ -17,7 +19,7 @@ export async function GET() {
       'membership_plans?select=id,name,price_usdc,daily_chat_limit,diamonds_per_chat,monthly_diamond_cap,enabled,referral_limit&order=id.asc',
       ),
       adminDb<Array<{ diamonds_per_usdc: number }>>('withdrawal_settings?select=diamonds_per_usdc&id=eq.1&limit=1').catch(() => []),
-      adminRpc<{ serverTime: string; activationAt: string; sentinel: string; policies: RewardPolicyVersion[] }>('reward_policy_public_state', {}),
+      adminDb<{ serverTime: string; activationAt: string; sentinel: string; policies: RewardPolicyVersion[] }>('rpc/reward_policy_public_state', { method: 'POST', body: '{}' }),
       adminDb<Array<Record<string, unknown>>>('subscription_promotions?select=id,name,description,discount_type,discount_value,start_at,end_at,status,visibility,banner_text,version&id=not.is.null&visibility=eq.public&status=in.(active,scheduled)'),
     ]);
     const mapped = mapMembershipPlanRows(rows);

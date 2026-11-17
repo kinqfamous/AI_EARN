@@ -1,14 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { topics, topicFromHash, type TopicId } from '@/lib/roadmap/topics';
+import { topics as bundledTopics, topicFromHash, type TopicId } from '@/lib/roadmap/topics';
 import styles from '@/app/roadmap/roadmap.module.css';
 
 function Copy({ text }: { text: string }) {
   return <>{text.split(/(\*\*.*?\*\*)/g).map((part, i) => part.startsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : part)}</>;
 }
 
-export function RoadmapTopics() {
+export function RoadmapTopics({ topics = bundledTopics }: { topics?: typeof bundledTopics }) {
   const [selected, setSelected] = useState<TopicId>('overview');
   const links = useRef<Array<HTMLAnchorElement | null>>([]);
   useEffect(() => {

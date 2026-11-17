@@ -1,0 +1,26 @@
+-- Copy into a NEW ordered migration, fill in reviewed metadata, and keep all
+-- feature DDL and registration in this same transaction. This file is NOT run.
+begin;
+
+-- Apply the actual feature schema here. Never derive public text from SQL/files.
+
+select public.register_ai_knowledge_release(
+ 'example-feature-v1',
+ '202611170001', -- actual migration version, not a claim of public launch
+ '[{
+   "source_key":"example-feature", "source_version":1,
+   "slug":"example-feature", "title":"Example feature",
+   "category":"earn", "summary":"Replace with reviewed public facts.",
+   "source":"/earn-more", "terms":["example feature"],
+   "lifecycle":"planned", "public":false
+ }]'::jsonb
+);
+-- Only after all feature schema changes succeeded:
+select public.mark_ai_knowledge_release_applied('example-feature-v1');
+commit;
+
+-- public:false (or omission) is private and will NOT publish even if the release
+-- is approved. To propose public publication, register a NEW immutable release
+-- with public:true and reviewed statuses. Then approve it as primary admin with
+-- MFA in /admin/knowledge AFTER the required code/feature is publicly available
+-- (or explicitly approved as a planned/in-development public roadmap item).

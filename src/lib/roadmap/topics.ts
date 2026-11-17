@@ -13,15 +13,15 @@ export function topicFromHash(hash: string): TopicId | null {
   return topicDefinitions.find(topic => `#${topic.id}` === hash)?.id ?? null;
 }
 // Group the original blocks without editing, copying or dropping disclosures.
-let section = 0;
-const grouped = new Map<number, ArticleBlock[]>();
-for (const block of article) {
-  if (block.kind === 'section') section = Number.parseInt(block.text, 10);
-  const blocks = grouped.get(section) ?? [];
-  blocks.push(block);
-  grouped.set(section, blocks);
+export function groupRoadmapTopics(blocks: ArticleBlock[]) {
+  let section = 0;
+  const grouped = new Map<number, ArticleBlock[]>();
+  for (const block of blocks) {
+    if (block.kind === 'section') section = Number.parseInt(block.text, 10);
+    const items = grouped.get(section) ?? [];
+    items.push(block);
+    grouped.set(section, items);
+  }
+  return topicDefinitions.map(topic => ({ ...topic, blocks: topic.sections.flatMap(number => grouped.get(number) ?? []) }));
 }
-export const topics = topicDefinitions.map(topic => ({
-  ...topic,
-  blocks: topic.sections.flatMap(number => grouped.get(number) ?? []),
-}));
+export const topics = groupRoadmapTopics(article);
