@@ -21,7 +21,9 @@ export async function GET(request: Request) {
       ...notifications.map((item) => ({ ...item, created_at: String(item.created_at), category: 'private' })),
       ...broadcasts.flatMap((row) => row.broadcast_notifications ? [{ ...row.broadcast_notifications, id: `broadcast:${row.broadcast_id}`, read_at: row.read_at, notification_type: 'broadcast', category: 'broadcast' }] : []),
     ].sort((a, b) => Date.parse(String(b.created_at)) - Date.parse(String(a.created_at))).slice(0, 50);
-    return Response.json({ notifications: combined }, { headers: noStoreHeaders() });
+    const announcements = broadcasts.flatMap((row) => row.broadcast_notifications ? [{ ...row.broadcast_notifications, id: `broadcast:${row.broadcast_id}`, read_at: row.read_at, notification_type: 'broadcast', category: 'broadcast' }] : [])
+      .sort((a, b) => Date.parse(String(b.created_at)) - Date.parse(String(a.created_at))).slice(0, 3);
+    return Response.json({ notifications: combined, announcements }, { headers: noStoreHeaders() });
   } catch { return Response.json({ code: 'NOTIFICATIONS_UNAVAILABLE' }, { status: 503, headers: noStoreHeaders() }); }
 }
 

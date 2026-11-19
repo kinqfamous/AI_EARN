@@ -90,7 +90,10 @@ test('notification feed combines private items and snapshotted broadcasts; reads
   };
   const headers = { Authorization: 'Bearer user-session-token' };
   const response = await feedGet(new Request('http://localhost/api/notifications', { headers }));
-  const items = (await response.json()).notifications;
+  const feed = await response.json();
+  const items = feed.notifications;
+  assert.equal(feed.announcements.length, 1, 'ticker data comes from the existing user-scoped broadcast query');
+  assert.equal(feed.announcements[0].id, `broadcast:${broadcastId}`);
   assert.equal(items.length, 2);
   assert.equal(items[0].id, `broadcast:${broadcastId}`);
   assert.equal(items[1].id, '44444444-4444-4444-8444-444444444444');

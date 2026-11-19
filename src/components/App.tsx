@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import { usePathname, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Home, MessageCircle, Download, Upload, Gift, Crown, Settings, UserRound, Sparkles, Wallet, Diamond, ArrowUpRight, ArrowDownToLine, Copy, Send, ChevronRight, Eye, EyeOff, Plus, Clock3, RefreshCw, X, Menu, ShieldCheck, CheckCircle2, LockKeyhole, CalendarDays, Users, Trophy, LogOut, Info, CircleHelp, ChevronDown, Gamepad2, Map as MapIcon } from 'lucide-react';
+import { Home, MessageCircle, Download, Upload, Gift, Crown, Settings, UserRound, Sparkles, Wallet, Diamond, ArrowUpRight, ArrowDownToLine, Copy, Send, ChevronRight, Eye, EyeOff, Plus, Clock3, RefreshCw, X, Menu, ShieldCheck, CheckCircle2, LockKeyhole, CalendarDays, Users, Trophy, LogOut, Info, CircleHelp, ChevronDown, Gamepad2, Map as MapIcon, Megaphone } from 'lucide-react';
 import { routes, type MembershipPlan, type PlanId, type PublicSubscriptionPromotion } from '@/lib/config';
 import { THEME_STORAGE_KEY, persistThemePreference } from '@/lib/theme';
 import { DiamondLoader } from '@/components/DiamondLoader';
@@ -25,7 +25,8 @@ import { SocialTaskPage } from '@/components/SocialTaskPage';
 import { useDailyChat } from '@/hooks/useDailyChat';
 import type { EntitlementSummary } from '@/lib/subscriptions/entitlements';
 import { LeaderboardPage } from '@/components/LeaderboardPage';
-import { NotificationBell } from '@/components/NotificationBell';
+import { NotificationBell, type Notification } from '@/components/NotificationBell';
+import { getAnnouncementFeed, markAnnouncementReadInFeed, subscribeAnnouncementFeed } from '@/lib/client/announcement-feed';
 import { useEarnMoreNotifications } from '@/lib/earn-more/useNotifications';
 import { clearAuthSession, exchangeCallbackCode, getAuthCallbackUrl, getAccessToken, getAuthIssuedAt, getAuthSession, getSupabaseProjectReference, getTurnstileSiteKeyHint, initializeAuthSession, loginEmail, logout, refreshAuthSession, registerEmail, requestPasswordReset, resendSignupConfirmation, subscribeAuthState, supabaseAuthConfigured, SupabaseAuthError, updatePassword, verifySignupTokenHash } from '@/lib/supabase/auth';
 import { emailFormatError, passwordFormatError, signupFieldForAuthError, usernameFormatError, validateSignupFields, type SignupField } from '@/lib/supabase/registration-validation';
@@ -549,6 +550,47 @@ function AccountApp() {
 
 function MobileNav({ pathname, managementRole }: { pathname: string; managementRole: 'super_admin' | 'moderator' | null }) { const items = [['Home', '/dashboard', Home], ['Chat', '/chat', MessageCircle], ['Wallet', '/deposit', Wallet], ['Plans', '/premium', Crown], ['Ranks', '/leaderboard', Trophy], ['Settings', '/settings', Settings]] as Array<[string, string, typeof Home]>; if (managementRole) items.push([managementRole === 'super_admin' ? 'Admin' : 'Moderator', managementRole === 'super_admin' ? '/admin' : '/moderator', ShieldCheck]); return <nav className={`mobile-nav ${managementRole ? 'mobile-nav-staff' : ''}`}>{items.map(([label, href, Icon]) => <Link key={href} href={href} prefetch={deferredPrefetchRoutes.has(href) ? false : undefined} className={pathname === href ? 'active' : ''}><Icon/>{label}</Link>)}</nav>; }
 
+function AnnouncementTicker() {
+  const [announcements, setAnnouncements] = useState(getAnnouncementFeed);
+  const [index, setIndex] = useState(0);
+  useEffect(() => subscribeAnnouncementFeed(setAnnouncements), []);
+  const [selected, setSelected] = useState<Notification | null>(null);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const ids = announcements.map((item) => item.id).join('|');
+  useEffect(() => { setIndex(0); }, [ids]);
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(media.matches);
+    update(); media.addEventListener?.('change', update);
+    return () => media.removeEventListener?.('change', update);
+  }, []);
+  useEffect(() => {
+    if (announcements.length < 2 || reducedMotion) return;
+    let timer = 0;
+    const start = () => { window.clearInterval(timer); if (document.visibilityState === 'visible') timer = window.setInterval(() => setIndex((current) => (current + 1) % announcements.length), 8000); };
+    start(); document.addEventListener('visibilitychange', start);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', start); };
+  }, [announcements.length, reducedMotion, ids]);
+  if (!announcements.length) return null;
+  const item = announcements[index] ?? announcements[0];
+  const open = async () => {
+    setSelected(item);
+    if (item.read_at) return;
+    const token = getAccessToken(); if (!token) return;
+    try {
+      const response = await fetch('/api/notifications', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ id: item.id }) });
+      if (response.ok) markAnnouncementReadInFeed(item.id);
+    } catch { /* The notification bell remains available for a later retry. */ }
+  };
+  return <>
+    <button type="button" className="announcement-ticker" onClick={() => void open()} aria-label={`Open announcement: ${item.title}`}>
+      <Megaphone size={16} aria-hidden="true"/><span className="announcement-title" key={item.id}>{item.title}</span><ChevronRight size={16} aria-hidden="true"/>
+    </button>
+    {selected && <div className="announcement-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><section className="announcement-dialog" role="dialog" aria-modal="true" aria-labelledby="announcement-dialog-title"><div className="announcement-dialog-head"><Megaphone size={17}/><button type="button" className="notification-close" onClick={() => setSelected(null)} aria-label="Close announcement">Close</button></div><h2 id="announcement-dialog-title">{selected.title}</h2><p>{selected.message}</p><small>{new Date(selected.created_at).toLocaleString()}</small></section></div>}
+  </>;
+}
+
+
 function Dashboard({ upgradePrompt, username, entitlements, diamonds, diamondBalanceLoaded, diamondBalanceUnavailable, todayEarned, dailyChats, remainingChats, input, setInput, send, goto, activity, chat }: { upgradePrompt: FreeChatUpgrade | null; username: string; entitlements: EntitlementSummary; diamonds: string; diamondBalanceLoaded: boolean; diamondBalanceUnavailable: boolean; todayEarned: number; dailyChats: number; remainingChats: number; input: string; setInput: (s: string) => void; send: () => void; goto: (s: string) => void; activity: Activity[]; chat: ReturnType<typeof useDailyChat> }) {
   const earnMoreNotifications = useEarnMoreNotifications();
   const [clock, setClock] = useState(() => Date.now());
@@ -558,7 +600,7 @@ function Dashboard({ upgradePrompt, username, entitlements, diamonds, diamondBal
   const resetMinutes = Math.max(0, Math.ceil((nextUtcReset.getTime() - clock) / 60_000));
   const resetCountdown = `${Math.floor(resetMinutes / 60)}h ${resetMinutes % 60}m`;
   const sendDisabled = chat.isGenerating || remainingChats <= 0;
-  return <><section className="welcome"><div><p className="eyebrow">Your AI EARN account</p><h2>Welcome back, @{username}</h2><p>Chat with AI and collect diamonds for eligible replies.</p></div><div className="welcome-actions"><Button kind="primary" onClick={() => goto('/chat')}><MessageCircle size={17}/> Open full chat</Button><span className="earn-more-dashboard-action"><Button onClick={() => goto('/earn-more')} ariaLabel={earnMoreNotifications.hasUnreadEarnMore ? 'Earn More — new activities available' : 'Earn More'}><Gamepad2 size={17}/> Earn More</Button>{earnMoreNotifications.hasUnreadEarnMore && <span className="earn-more-dashboard-dot" aria-hidden="true"/>}</span></div></section>
+  return <><AnnouncementTicker/><section className="welcome"><div><p className="eyebrow">Your AI EARN account</p><h2>Welcome back, @{username}</h2><p>Chat with AI and collect diamonds for eligible replies.</p></div><div className="welcome-actions"><Button kind="primary" onClick={() => goto('/chat')}><MessageCircle size={17}/> Open full chat</Button><span className="earn-more-dashboard-action"><Button onClick={() => goto('/earn-more')} ariaLabel={earnMoreNotifications.hasUnreadEarnMore ? 'Earn More — new activities available' : 'Earn More'}><Gamepad2 size={17}/> Earn More</Button>{earnMoreNotifications.hasUnreadEarnMore && <span className="earn-more-dashboard-dot" aria-hidden="true"/>}</span></div></section>
     <div className="grid2"><div className="card balance"><div className="card-label"><span>Total Diamond Balance</span><Diamond/></div><div className="big-number">{diamondBalanceLoaded ? formatTotalDiamonds(diamonds) : '—'} <span style={{ color: '#a77e00' }}>◆</span></div>{diamondBalanceUnavailable && <div className="card-foot">Balance refresh failed; retrying automatically.</div>}</div><div className="card"><div className="card-label"><span>Diamonds Earned Today</span><Diamond/></div><div className="big-number">+{todayEarned.toLocaleString()}</div><div className="card-foot">Confirmed diamonds credited today · {entitlements.isFreeFallback ? 'Free plan' : `${entitlements.activeSubscriptionCount} active subscriptions`}</div><div className="progress"><span style={{ width: `${Math.min(100, (dailyChats / entitlements.dailyChatLimit) * 100)}%` }}/></div><div className="card-foot" style={{ marginTop: 8 }}>Chats today: {dailyChats} / {entitlements.dailyChatLimit} · <b>{remainingChats} remaining</b></div><div className="card-foot" style={{ marginTop: 5 }}>Daily chat limit resets at 00:00 UTC · in {resetCountdown}</div></div></div>
     <div className="three"><div className="mini-card"><small>Active subscriptions</small><b>{entitlements.activeSubscriptionCount} active</b></div><div className="mini-card"><small>Combined daily chats</small><b>{entitlements.dailyChatLimit}</b></div><div className="mini-card"><small>{rewardBudgetLabel(entitlements.policyActive)}</small><b>{entitlements.dailyDiamondPotential.toLocaleString()} ◆ max</b><small>Subject to daily and rolling caps. Rewards vary by eligible chat; the remaining budget is shown above.</small></div></div>
     <div className="actions"><Button kind="primary" onClick={() => goto('/deposit')}><ArrowDownToLine/> Subscribe with USDC</Button><Button onClick={() => goto('/withdraw')}><ArrowUpRight/> Diamond wallet</Button></div>

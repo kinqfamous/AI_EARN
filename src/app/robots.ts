@@ -7,9 +7,14 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: '*',
-      allow: ['/', '/register', '/login', '/forgot-password', '/verify-email', '/branding/', '/roadmap'],
-      disallow: ['/api/', '/dashboard', '/chat', '/deposit', '/withdraw', '/rewards', '/referrals', '/leaderboard', '/premium', '/settings', '/admin', '/moderator'],
+      allow: ['/roadmap', '/treasury', '/branding/'],
+      disallow: [
+        '/api/', '/register', '/login', '/forgot-password', '/verify-email',
+        '/auth/', '/reset-password', '/dashboard', '/chat', '/deposit', '/withdraw',
+        '/rewards', '/referrals', '/leaderboard', '/premium', '/settings', '/admin', '/moderator',
+      ],
     },
     host: 'https://aiearn.chat',
+    sitemap: 'https://aiearn.chat/sitemap.xml',
   };
 }

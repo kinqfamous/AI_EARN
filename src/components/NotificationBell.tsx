@@ -5,8 +5,9 @@ import { Bell } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { getAccessToken } from '@/lib/supabase/auth';
 import { readJson } from '@/lib/client/read-request';
+import { publishAnnouncementFeed, subscribeAnnouncementFeed } from '@/lib/client/announcement-feed';
 
-type Notification = { id: string; title: string; message: string; created_at: string; read_at: string | null; action_url?: string | null };
+export type Notification = { id: string; title: string; message: string; created_at: string; read_at: string | null; action_url?: string | null; category?: string };
 const predictionRoundPath = /^\/earn-more\/predict-number\?roundId=[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function NotificationBell() {
@@ -22,9 +23,10 @@ export function NotificationBell() {
     const version = ++loadVersion.current;
     loading.current = true;
     try {
-      const data = await readJson<{ notifications?: Notification[] }>('/api/notifications', token);
+      const data = await readJson<{ notifications?: Notification[]; announcements?: Notification[] }>('/api/notifications', token);
       if (version !== loadVersion.current || token !== getAccessToken()) return;
-      setItems(data.notifications || []); setError('');
+      const notifications = data.notifications || [];
+      setItems(notifications); publishAnnouncementFeed(data.announcements || []); setError('');
     } catch { if (version === loadVersion.current) setError('Notifications are temporarily unavailable.'); }
     finally { loading.current = false; }
   }, []);
@@ -36,6 +38,10 @@ export function NotificationBell() {
     document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => { window.clearInterval(timer); window.removeEventListener('focus', refreshWhenVisible); document.removeEventListener('visibilitychange', refreshWhenVisible); };
   }, [load]);
+  useEffect(() => subscribeAnnouncementFeed((announcements) => {
+    const readState = new Map(announcements.map((item) => [item.id, item.read_at]));
+    setItems((current) => current.map((item) => readState.has(item.id) ? { ...item, read_at: readState.get(item.id) ?? item.read_at } : item));
+  }), []);
   const unread = items.reduce((count, item) => count + (item.read_at ? 0 : 1), 0);
   const markRead = async (item: Notification): Promise<boolean> => {
     if (item.read_at) return true;

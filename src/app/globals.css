@@ -254,6 +254,11 @@ html:has(.dark-mode),body:has(.dark-mode){background:#090909;color:#f4f4f4}
 .dark-mode .notification-item{background:var(--surface);border-color:var(--border);color:var(--text-primary)}
 .dark-mode .notification-item.is-unread{background:var(--selected-bg);border-color:#705d20}
 .dark-mode .notification-title,.dark-mode .notification-panel-header{color:var(--text-primary)}
+.announcement-ticker{display:flex;width:100%;min-width:0;align-items:center;gap:11px;margin:0 0 14px;padding:10px 13px;border:1px solid var(--border);border-radius:11px;background:#17191d;color:#f7f7f7;text-align:left;cursor:pointer;transition:border-color .15s ease,opacity .2s ease}
+.announcement-ticker:hover{border-color:#d2ad32}.announcement-ticker:focus-visible{outline:2px solid var(--yellow);outline-offset:2px}.announcement-ticker>svg:first-child{flex:none;color:var(--yellow)}.announcement-ticker>svg:last-child{flex:none;margin-left:auto;color:var(--yellow)}.announcement-title{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:650;animation:announcement-fade .2s ease}
+.announcement-overlay{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:20px;background:#0008}.announcement-dialog{width:min(520px,100%);box-sizing:border-box;padding:20px;border:1px solid var(--border);border-radius:15px;background:var(--surface);color:var(--text-primary);box-shadow:0 18px 55px #0003}.announcement-dialog-head{display:flex;align-items:center;justify-content:space-between;color:var(--yellow)}.announcement-dialog h2{margin:16px 0 8px;font-size:18px}.announcement-dialog p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}.announcement-dialog small{color:var(--text-muted,#888)}
+@keyframes announcement-fade{from{opacity:.35}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.announcement-title,.announcement-ticker{animation:none;transition:none}}
 .dark-mode .notification-message{color:var(--text-secondary)}
 .dark-mode .notification-meta{color:var(--text-muted)}
 .dark-mode .notification-meta.is-unread{color:#f3d15c}
