@@ -1,2 +1,110 @@
-import { redirect } from 'next/navigation';
-export default function Home(){ redirect('/register'); }
+import type { Metadata } from 'next';
+import Image from 'next/image';
+import Link from 'next/link';
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, Check, CircleHelp, Droplets, Gamepad2, Gem, MessageSquareText, ShieldCheck, Sparkles, Users, Wallet } from 'lucide-react';
+import styles from './home.module.css';
+
+const siteUrl = 'https://aiearn.chat';
+const title = 'AI EARN | AI Chat, Diamond Rewards & Solana Ecosystem';
+const description = 'Chat with AI, collect diamonds for eligible conversations, and explore games, community tasks, membership options, and Solana USDC redemption.';
+
+export const metadata: Metadata = {
+  title,
+  description,
+  alternates: { canonical: siteUrl },
+  robots: { index: true, follow: true },
+  openGraph: {
+    type: 'website', url: siteUrl, siteName: 'AI EARN', title, description,
+    images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: 'AI EARN — AI chat and diamond rewards' }],
+  },
+  twitter: { card: 'summary_large_image', title, description, images: ['/opengraph-image'] },
+};
+
+const faqs = [
+  { question: 'How do diamonds work?', answer: 'Diamonds are AI EARN’s in-app reward units. Eligible AI conversations may receive diamonds under the current account plan and server-validated reward policy. Not every conversation or response qualifies, and rewards are subject to applicable limits.' },
+  { question: 'Is AI EARN free to use?', answer: 'A Free membership is available. Optional paid memberships can provide additional plan features; current prices, allowances, and terms are shown in the app before purchase.' },
+  { question: 'Can I redeem diamonds for USDC?', answer: 'Eligible, settled diamonds may be submitted for withdrawal as native USDC on Solana when the withdrawal service is available. Minimums, limits, fees, account eligibility, review, and processing terms apply. Blockchain transfers cannot be reversed.' },
+  { question: 'Are games or liquidity provision guaranteed to earn rewards?', answer: 'No. Predict Number and Diamond Flip involve variable outcomes and can result in losing staked or wagered diamonds. Liquidity positions are exposed to pool performance and can lose value. Review each activity’s current terms, limits, and risks before participating.' },
+  { question: 'Are tasks and games always available?', answer: 'No. Activities are shown when available and may have their own eligibility rules, funding, terms, and participation limits.' },
+];
+
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    { '@type': 'Organization', '@id': `${siteUrl}/#organization`, name: 'AI EARN', url: siteUrl, logo: `${siteUrl}/branding/ai-earn-logo.png` },
+    { '@type': 'WebSite', '@id': `${siteUrl}/#website`, name: 'AI EARN', url: siteUrl, publisher: { '@id': `${siteUrl}/#organization` }, inLanguage: 'en' },
+    { '@type': 'SoftwareApplication', name: 'AI EARN', applicationCategory: 'WebApplication', operatingSystem: 'Web', url: siteUrl, description },
+    { '@type': 'FAQPage', mainEntity: faqs.map(({ question, answer }) => ({ '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer } })) },
+  ],
+};
+
+export default function HomePage() {
+  return <div className={styles.page}>
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}/>
+    <header className={styles.header}>
+      <Link href="/" className={styles.brand} aria-label="AI EARN home"><Image src="/branding/ai-earn-logo.png" width={38} height={38} alt="" priority/><span>AI EARN</span></Link>
+      <nav className={styles.nav} aria-label="Main navigation"><a href="#how-it-works">How it works</a><a href="#utilities">Explore</a><Link href="/roadmap">Roadmap</Link></nav>
+      <div className={styles.headerActions}><Link href="/login" className={styles.login}>Log in</Link><Link href="/register" className={styles.smallCta}>Create account <ArrowRight size={15}/></Link></div>
+    </header>
+
+    <main>
+      <section className={styles.hero}>
+        <div className={styles.heroGrid}>
+          <div className={styles.heroCopy}>
+            <span className={styles.kicker}><Sparkles size={14}/> AI CHAT · DIGITAL REWARDS</span>
+            <h1>Make curiosity<br/>count <span>with AI.</span></h1>
+            <p>Chat with the AI EARN assistant and collect diamonds for eligible conversations. Then explore games, community activities, and other features across the AI EARN ecosystem.</p>
+            <div className={styles.heroActions}><Link href="/register" className={styles.primaryCta}>Get started free <ArrowRight size={17}/></Link><Link href="/roadmap" className={styles.textCta}>Explore the roadmap <ArrowUpRight size={16}/></Link></div>
+            <p className={styles.microcopy}><ShieldCheck size={14}/> Rewards depend on eligibility, account limits, and current platform rules. No earnings are guaranteed.</p>
+          </div>
+          <div className={styles.heroVisual} aria-label="Illustration of an AI chat and diamond rewards" role="img">
+            <div className={styles.visualGlow}/><div className={styles.visualTop}><span className={styles.windowDots}><i/><i/><i/></span><span>AI EARN ASSISTANT</span><span className={styles.liveDot}>● READY</span></div>
+            <div className={styles.chatBubble}><span className={styles.bubbleIcon}><MessageSquareText size={16}/></span><div><small>YOU</small><p>Help me understand how solar panels work.</p></div></div>
+            <div className={`${styles.chatBubble} ${styles.reply}`}><span className={styles.aiIcon}><Sparkles size={16}/></span><div><small>AI EARN</small><p>Let’s break it down, from sunlight to usable electricity…</p></div></div>
+            <div className={styles.rewardCard}><span className={styles.gemIcon}><Gem size={20}/></span><span><small>ELIGIBLE CHAT REWARD</small><b>Diamonds added to your account</b></span><Check className={styles.rewardCheck} size={17}/></div>
+            <div className={styles.visualCaption}>Chat first. Discover more as you go.</div>
+          </div>
+        </div>
+        <div className={styles.heroFoot}><span><Gem size={15}/> Eligible chat rewards</span><span><Gamepad2 size={15}/> Games &amp; activities</span><span><Wallet size={15}/> Solana ecosystem</span></div>
+      </section>
+
+      <section id="how-it-works" className={styles.section}>
+        <div className={styles.sectionHeading}><span className={styles.eyebrow}>A SIMPLE PLACE TO START</span><h2>One conversation at a time.</h2><p>AI EARN brings an AI assistant and a growing set of diamond-powered experiences together in one account.</p></div>
+        <div className={styles.steps}><article><span className={styles.stepNumber}>01</span><div className={styles.stepIcon}><MessageSquareText/></div><h3>Start a conversation</h3><p>Ask the AI assistant questions, explore ideas, or work through everyday topics.</p></article><article><span className={styles.stepNumber}>02</span><div className={styles.stepIcon}><Gem/></div><h3>Earn when eligible</h3><p>Some completed conversations can receive diamond rewards based on your plan and current reward policy.</p></article><article><span className={styles.stepNumber}>03</span><div className={styles.stepIcon}><ArrowUpRight/></div><h3>Explore the ecosystem</h3><p>Use your account to see available games, tasks, membership options, and wallet features.</p></article></div>
+      </section>
+
+      <section id="utilities" className={`${styles.section} ${styles.utilitySection}`}>
+        <div className={styles.sectionHeading}><span className={styles.eyebrow}>MORE WAYS TO TAKE PART</span><h2>Diamonds connect the experience.</h2><p>Availability, participation rules, and outcomes vary by feature. Check each activity for its current details.</p></div>
+        <div className={styles.utilityGrid}>
+          <article className={styles.utilityCard}><div className={styles.utilityIcon}><Gamepad2/></div><span className={styles.cardLabel}>PLAY</span><h3>Games</h3><p>Try Predict Number or Diamond Flip when available. Both involve risk: you can lose diamonds you stake or wager.</p><Link href="/register">See activities <ArrowRight size={15}/></Link></article>
+          <article className={styles.utilityCard}><div className={styles.utilityIcon}><Users/></div><span className={styles.cardLabel}>CONTRIBUTE</span><h3>Community tasks</h3><p>Browse eligible community tasks and quests. Rewards depend on task funding, review, and the posted participation terms.</p><Link href="/register">Explore the platform <ArrowRight size={15}/></Link></article>
+          <article className={styles.utilityCard}><div className={styles.utilityIcon}><Droplets/></div><span className={styles.cardLabel}>PROVIDE LIQUIDITY</span><h3>Diamond Flip pool</h3><p>Eligible users can explore liquidity positions for the Diamond Flip pool. Pool performance varies; positions can lose value and withdrawals may be subject to cooldowns and rules.</p><Link href="/roadmap">Understand the ecosystem <ArrowRight size={15}/></Link></article>
+        </div>
+        <p className={styles.riskNote}><ShieldCheck size={16}/> Games and liquidity provision carry risk. They are not savings products, and no outcome or return is promised. Review the in-app rules and risk information before participating.</p>
+      </section>
+
+      <section className={`${styles.section} ${styles.membership}`}>
+        <div><span className={styles.eyebrow}>CHOOSE WHAT FITS</span><h2>Start free.<br/><span>Upgrade only if you want.</span></h2><p>AI EARN offers a Free membership and optional paid plans. Plan prices, chat allowances, reward policies, and current benefits are shown in the app and may change.</p><Link href="/register" className={styles.primaryCta}>Compare membership options <ArrowRight size={17}/></Link></div>
+        <div className={styles.membershipAside}><div className={styles.planRow}><span className={styles.planCheck}><Check size={15}/></span><span><b>Free membership</b><small>A way to get started with AI EARN</small></span><span className={styles.included}>AVAILABLE</span></div><div className={styles.planRow}><span className={styles.planCheck}><Check size={15}/></span><span><b>Optional paid plans</b><small>Current details shown before purchase</small></span><ArrowRight size={16}/></div><div className={styles.membershipFineprint}>No subscription is required to view the public roadmap or treasury page.</div></div>
+      </section>
+
+      <section className={styles.withdrawal}>
+        <div className={styles.withdrawalIcon}><ArrowDownLeft/></div><div><span className={styles.eyebrow}>SOLANA · NATIVE USDC</span><h2>Eligible diamonds may be redeemable.</h2><p>When withdrawals are available, eligible settled diamonds can be submitted for native USDC on Solana. Minimums, limits, fees, account checks, review, and processing terms apply. Completed blockchain transfers cannot be reversed.</p><Link href="/register" className={styles.darkCta}>Learn about AI EARN <ArrowRight size={16}/></Link></div><div className={styles.withdrawalNote}>Withdrawal availability and terms are confirmed in the app. A request is not a guaranteed or instant payout.</div>
+      </section>
+
+      <section className={`${styles.section} ${styles.publicLinks}`}>
+        <div><span className={styles.eyebrow}>OPEN INFORMATION</span><h2>See how the ecosystem is built.</h2></div>
+        <Link href="/roadmap" className={styles.publicLink}><span className={styles.publicLinkIcon}><CircleHelp/></span><span><b>AI EARN Roadmap</b><small>Read about the project’s published direction</small></span><ArrowUpRight size={18}/></Link>
+      </section>
+
+      <section className={`${styles.section} ${styles.faq}`}>
+        <div className={styles.sectionHeading}><span className={styles.eyebrow}>GOOD TO KNOW</span><h2>Frequently asked questions.</h2></div>
+        <div className={styles.faqList}>{faqs.map(({ question, answer }) => <details key={question}><summary>{question}<span>+</span></summary><p>{answer}</p></details>)}</div>
+      </section>
+
+      <section className={styles.finalCta}><span className={styles.eyebrow}>YOUR NEXT QUESTION STARTS HERE</span><h2>Curious? Start a chat.</h2><p>Create an account to meet the AI EARN assistant and explore what’s available.</p><div className={styles.heroActions}><Link href="/register" className={styles.primaryCta}>Create your free account <ArrowRight size={17}/></Link><Link href="/login" className={styles.lightTextCta}>Already a member? Log in</Link></div></section>
+    </main>
+
+    <footer className={styles.footer}><Link href="/" className={styles.brand}><Image src="/branding/ai-earn-logo.png" width={32} height={32} alt=""/><span>AI EARN</span></Link><p>AI chat and digital rewards for eligible participation.</p><nav aria-label="Footer navigation"><Link href="/roadmap">Roadmap</Link><Link href="/login">Log in</Link><Link href="/register">Create account</Link><a href="mailto:Aiearnchat@gmail.com">Support</a></nav><small>Digital rewards have no guaranteed cash value. Feature eligibility and availability may change.</small></footer>
+  </div>;
+}

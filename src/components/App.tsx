@@ -71,7 +71,7 @@ function Badge({ children, good = false }: { children: ReactNode; good?: boolean
 export function App() {
   const pathname = usePathname();
   // Public documents never mount account hooks, session recovery or private route gates.
-  return ['/roadmap', '/treasury'].includes(pathname) ? null : <AccountApp/>;
+  return ['/', '/roadmap', '/treasury'].includes(pathname) ? null : <AccountApp/>;
 }
 
 function AccountApp() {
@@ -528,7 +528,7 @@ function AccountApp() {
       <div className={`content ${pathname === '/chat' ? 'content-chat' : ''}`}>
         {['/dashboard', '/', '/premium'].includes(pathname) && <FreeRewardNotice entitlements={entitlements}/>}
         {managementPath && <ManagementPage path={pathname} role={managementRole} bootstrapAvailable={bootstrapAvailable && pathname === '/admin'} onBootstrap={bootstrap} notificationCounts={adminNotificationCounts}/>}
-        {(pathname === '/dashboard' || pathname === '/') && <Dashboard upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} dailyChats={dailyChats} remainingChats={remainingChats} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={activity} chat={chat}/>}
+        {pathname === '/dashboard' && <Dashboard upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} dailyChats={dailyChats} remainingChats={remainingChats} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={activity} chat={chat}/>}
         {pathname.startsWith('/earn-more/campaigns/') && <CampaignPage path={pathname}/>}
         {pathname.startsWith('/earn-more/social/') && <SocialTaskPage taskId={pathname.split('/')[3] ?? ''}/>}
         {pathname === '/earn-more/diamond-flip' && <DiamondFlipPage view="game"/>}

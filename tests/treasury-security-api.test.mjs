@@ -78,18 +78,13 @@ const post = (body) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-test("public balance is anonymous when published, strict aggregate-only, uncached and fails closed", async () => {
-  assert.equal((await read()).status, 404);
+test("public balance endpoint no longer exposes anonymous treasury holdings", async () => {
   published = true;
   const response = await read();
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 404);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
-  assert.deepEqual(await response.json(), dto);
-  badDto = true;
-  const rejected = await read();
-  assert.equal(rejected.status, 404);
-  assert.deepEqual(await rejected.json(), { code: "BALANCE_UNAVAILABLE" });
-  badDto = false;
+  assert.deepEqual(await response.json(), { code: "BALANCE_UNAVAILABLE" });
+  assert.equal(calls.some(({ name }) => name === "platform_wallet_public_balance"), false);
   published = false;
   assert.equal((await read()).status, 404);
 });
@@ -102,7 +97,7 @@ test("staff reads forward the verified bearer into the dedicated balance RPC", a
 test("visibility changes always require primary plus fresh MFA and an explicit confirmed strict request", async () => {
   const body = {
     action: "set_visibility",
-    visibility: "public",
+    visibility: "private",
     operationId,
     reason: "Reviewed public balance publication",
     confirmed: true,
@@ -123,7 +118,11 @@ test("visibility changes always require primary plus fresh MFA and an explicit c
   assert.equal(response.status, 200);
   assert.equal(calls.at(-1).name, "platform_wallet_set_visibility");
   assert.equal(calls.at(-1).bearer, context.bearer);
-  assert.equal(calls.at(-1).args.p_visibility, "public");
+  assert.equal(calls.at(-1).args.p_visibility, "private");
+  const publicAttempt = await admin.POST(post({ ...body, visibility: "public" }));
+  assert.equal(publicAttempt.status, 409);
+  assert.equal((await publicAttempt.json()).code, "PUBLIC_VISIBILITY_DISABLED");
+  assert.equal(calls.at(-1).name, "platform_wallet_rejection");
 });
 test("campaign financial actions forward primary session to MFA-enforced RPC without a caller actor", async () => {
   const request = () =>

@@ -19,9 +19,9 @@ export function middleware(request: NextRequest) {
   if (isApiRequest) forwardedHeaders.set('x-correlation-id', correlationId);
   const correlationHeaders: Record<string, string> = {};
   if (isApiRequest) correlationHeaders['X-Correlation-ID'] = correlationId;
-  // Only this document and its read-only reporting endpoint bypass stale-token checks.
+  // Only public reporting routes bypass stale-token checks.
   const publicRoadmapRead = ['GET', 'HEAD'].includes(request.method) &&
-    ['/roadmap', '/api/public/roadmap/supply', '/treasury', '/api/public/platform-wallet/balance'].includes(request.nextUrl.pathname);
+    ['/roadmap', '/api/public/roadmap/supply'].includes(request.nextUrl.pathname);
   const isHeliusWebhook = request.nextUrl.pathname === '/api/webhooks/helius';
   const freshLoginAfter = Number(process.env.AUTH_FRESH_LOGIN_AFTER || process.env.NEXT_PUBLIC_AUTH_FRESH_LOGIN_AFTER || 0);
   const bearer = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];

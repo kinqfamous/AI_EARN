@@ -101,6 +101,8 @@ export async function POST(request: Request) {
     const v = setting.data;
     if (!context.aal2 || !hasFreshTreasuryMfa(context.bearer))
       return reject(context.userId, "FRESH_MFA_REQUIRED", 403, v.operationId);
+    if (v.visibility === "public")
+      return reject(context.userId, "PUBLIC_VISIBILITY_DISABLED", 409, v.operationId);
     try {
       const result = await adminSessionRpc<Result>(
         context,

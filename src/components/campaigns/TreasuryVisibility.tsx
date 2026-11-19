@@ -105,15 +105,13 @@ export function TreasuryVisibility({
           <option value="staff">
             Staff — primary admin and authorized moderators
           </option>
-          <option value="public">Public — anyone, including visitors</option>
+          {current === "public" && <option value="public" disabled>Public — retired; no longer displayed</option>}
         </select>
       </label>
       <p>
-        Public shares aggregate holdings at{" "}
-        <a href="/treasury" target="_blank" rel="noopener noreferrer">
-          /treasury
-        </a>
-        . Previously published balances may have been copied.
+        Anonymous balance publication has been retired. If this still says
+        public, select Private or Staff to update the saved visibility. Previously
+        published balances may have been copied.
       </p>
       <label>
         Reason
@@ -132,9 +130,6 @@ export function TreasuryVisibility({
           onChange={(e) => setConfirmed(e.target.checked)}
         />
         I confirm this balance visibility change
-        {visibility === "public"
-          ? " and publishing the aggregate balance to everyone"
-          : ""}
         .
       </label>
       <label>
