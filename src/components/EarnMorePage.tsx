@@ -1,12 +1,11 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Gamepad2, ListTodo, RefreshCw, Trophy, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, CircleDot, Coins, Gamepad2, Gem, Hash, Layers3, ListTodo, RefreshCw, Trophy, X } from 'lucide-react';
 import { getAccessToken, initializeAuthSession } from '@/lib/supabase/auth';
 import { predictionLifecycle } from '@/lib/earn-more/lifecycle';
 import { predictionOptions } from '@/lib/earn-more/options';
 import { announceEarnMoreNotificationChange, useEarnMoreNotifications } from '@/lib/earn-more/useNotifications';
-import { GoldCoin } from '@/components/diamond-flip/GoldCoin';
 import { DiamondLoader } from '@/components/DiamondLoader';
 import { GameAccessButton } from '@/components/GameAccessButton';
 import { PredictionNumberGrid } from '@/components/PredictionNumberGrid';
@@ -29,7 +28,7 @@ type CurrentEntry = {
 type Entry = CurrentEntry & { prediction_rounds: Round };
 type RecentRound = Pick<Round, 'id' | 'number_min' | 'number_max' | 'winning_number' | 'completed_at' | 'seed_commitment' | 'seed_reveal' | 'draw_counter'>;
 type Data = {
-  enabled: boolean; serverTime: string; diamondFlipUnavailable?: boolean; platformFeeBps: number | null;
+  enabled: boolean; serverTime: string; diamondFlipUnavailable?: boolean; stakeEnabled?: boolean; platformFeeBps: number | null;
   activities: Array<{ id: string; activity_type: 'game' | 'task'; display_name: string; description: string; route: string; enabled: boolean; configuration?: { reward_diamonds?: string | number; state?: string; launchAt?: string | null; deployment?: string } }>;
   round: Round | null; recentRound: RecentRound | null; currentEntries: CurrentEntry[]; currentEntryCount: string;
   terms: { version: string; reference: string; body: string } | null; termsAccepted: boolean;
@@ -42,6 +41,7 @@ type Result = {
 };
 type Winner = { username: string; amount: string; status: 'Won' | 'Claimed' };
 type WinnerPage = { winners: Winner[]; hasMore: boolean; nextCursor: string | null };
+const categories = ['All', 'Stake', 'Games', 'Tasks'] as const;
 const fallbackOptions = Array.from({ length: 9 }, (_, index) => index + 1);
 const predictionRoundIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fmt = (value: string | number | undefined) => BigInt(value ?? 0).toLocaleString();
@@ -69,6 +69,7 @@ async function api(path: string, init: RequestInit = {}) {
 }
 
 export function EarnMorePage({ view }: { view: 'landing' | 'game' | 'history' }) {
+  const [category, setCategory] = useState<typeof categories[number]>('All');
   const [data, setData] = useState<Data | null>(null);
   const [socialTasks, setSocialTasks] = useState<SocialTask[]>([]);
   const [socialLoading, setSocialLoading] = useState(true);
@@ -292,6 +293,9 @@ export function EarnMorePage({ view }: { view: 'landing' | 'game' | 'history' })
 
   const renderLanding = (activities: Data['activities']) => {
     const games = activities.filter((activity) => activity.activity_type === 'game');
+    const gameOrder = ['diamond_flip', 'predict_number', 'diamond_spin'];
+    games.sort((left, right) => (gameOrder.includes(left.id) ? gameOrder.indexOf(left.id) : gameOrder.length) -
+      (gameOrder.includes(right.id) ? gameOrder.indexOf(right.id) : gameOrder.length));
     const socialTaskIds = new Set(socialTasks.map((task) => task.id));
     const registeredTasks = activities.filter((activity) => activity.activity_type === 'task' && !socialTaskIds.has(activity.id));
     const tasks = socialTasks.filter(task => !task.hidden && !task.archived && !task.deleted_at);
@@ -299,23 +303,55 @@ export function EarnMorePage({ view }: { view: 'landing' | 'game' | 'history' })
       const unreadCount = activityNotifications.activities.find((item) => item.activityId === activity.id)?.unreadCount ?? 0;
       const unreadLabel = `${unreadCount} new available ${activity.display_name} ${unreadCount === 1 ? 'opportunity' : 'opportunities'}`;
       const isGame = activity.activity_type === 'game';
-      return <article className={`card earn-activity${activity.id === 'diamond_flip' ? ' diamond-flip-activity' : ''}`} key={activity.id}>
-        <div className="earn-activity-top"><span className="earn-activity-icon">{activity.id === 'diamond_flip' ? <GoldCoin face="heads" motion="showcase" size={46}/> : isGame ? <Gamepad2 size={21} aria-hidden="true"/> : <ListTodo size={21} aria-hidden="true"/>}</span>{unreadCount > 0 && <span className="earn-activity-badge" role="img" aria-label={unreadLabel}>{unreadCount > 99 ? '99+' : unreadCount}</span>}</div>
-        <div className="earn-activity-copy"><h4>{activity.display_name}</h4><p>{activity.description}</p>{!isGame && activity.configuration?.reward_diamonds != null && <p className="help">+{activity.configuration.reward_diamonds} Diamonds</p>}{activity.id === 'diamond_flip' ? <><p className="help">{activity.configuration?.state === 'active' ? 'Active' : activity.configuration?.state === 'paused' ? 'Paused' : 'Coming Soon'}</p>{activity.configuration?.state === 'coming_soon' && <p className="help">{activity.configuration.launchAt ? `${new Date(activity.configuration.launchAt).toLocaleString()} · ${remaining(activity.configuration.launchAt, clock + serverOffset)}` : 'Launch date to be announced.'}</p>}</> : !activity.enabled && <p className="help">Currently unavailable</p>}</div>
-        {activity.id === 'predict_number' || activity.id === 'diamond_flip' ? <GameAccessButton game={activity.id} name={activity.display_name} href={activity.route} label={`Play ${activity.display_name}${unreadCount > 0 ? ' — new available content' : ''}`}>{activity.id === 'diamond_flip' && activity.configuration?.state !== 'active' ? 'View Diamond Flip' : 'Play Game'}</GameAccessButton> : <Link className="btn btn-primary" href={activity.route} aria-label={`${isGame ? 'Play' : 'View'} ${activity.display_name}${unreadCount > 0 ? ' — new available content' : ''}`}>{isGame ? 'Play Game' : 'View Task'}</Link>}
+      const state = activity.configuration?.state;
+      const restricted = activity.id === 'predict_number' && data?.round?.audience === 'subscribers' && !data.hasPaidMembership;
+      const status = restricted ? 'Members only' : state === 'coming_soon' ? 'Coming soon' : state === 'paused' ? 'Paused' : activity.enabled ? 'Live' : 'Unavailable';
+      const launchAt = activity.configuration?.launchAt;
+      const Icon = activity.id === 'diamond_flip' ? Coins : activity.id === 'diamond_spin' ? CircleDot : activity.id === 'predict_number' ? Hash : isGame ? Gamepad2 : ListTodo;
+      const action = isGame && activity.enabled ? 'Play game' : isGame ? 'View game' : 'View Task';
+      const label = `${isGame && activity.enabled ? 'Play' : 'View'} ${activity.display_name}${unreadCount > 0 ? ' — new available content' : ''}`;
+      return <article className={isGame ? 'card earn-activity' : 'earn-task-row'} key={activity.id}>
+        {isGame && <div className="earn-activity-top"><Icon className="account-accent" size={22} aria-hidden="true"/>{unreadCount > 0 && <span className="earn-activity-badge" role="img" aria-label={unreadLabel}>{unreadCount > 99 ? '99+' : unreadCount}</span>}</div>}
+        <div className="earn-activity-copy">
+          <h4 title={activity.display_name}>{activity.display_name}</h4>
+          {isGame ? <><p>{activity.description}</p><p className="help"><strong>{status}</strong>{state === 'coming_soon' && launchAt && <> · {new Date(launchAt).toLocaleString()} · {remaining(launchAt, clock + serverOffset)}</>}</p></> : <>{activity.configuration?.reward_diamonds != null && <p className="earn-task-reward">+{activity.configuration.reward_diamonds} ◆</p>}<span className="earn-task-status">{activity.enabled ? 'Available' : 'Unavailable'}</span></>}
+        </div>
+        {activity.id === 'predict_number' || activity.id === 'diamond_flip' ?
+          <GameAccessButton game={activity.id} name={activity.display_name} href={activity.route} label={label}>{action} <ArrowUpRight size={15} aria-hidden="true"/></GameAccessButton> :
+          <Link className={`btn ${isGame ? activity.enabled ? 'btn-primary' : '' : 'btn-primary'}`} href={activity.route} aria-label={label}>{action} <ArrowUpRight size={15} aria-hidden="true"/></Link>}
       </article>;
     };
-    return <div className="earn-page earn-hub">
-    <header className="pagehead"><h2>Earn More</h2><p>Explore available games and tasks.</p></header>
+    return <div className="earn-page earn-hub account-page">
+    <div className="account-filters" role="group" aria-label="Earn More categories">
+      {categories.map(item => <button className="btn" aria-pressed={category === item} key={item} type="button" onClick={() => setCategory(item)}>{item}</button>)}
+    </div>
     {error && <div className="notice" role="alert"><p>{error}</p><button className="btn" onClick={() => void load().then(() => setError('')).catch((cause) => setError(cause.message))}>Retry activities</button></div>}
-    {data?.diamondFlipUnavailable && <p className="notice" role="status">Diamond Flip status is temporarily unavailable. Please refresh activities.</p>}
-    {games.length > 0 && <section className="earn-hub-section" aria-labelledby="earn-games-heading"><h3 id="earn-games-heading">Games</h3><div className="earn-activity-grid">{games.map(renderActivity)}</div></section>}
-    <section className="earn-hub-section" aria-labelledby="earn-tasks-heading"><h3 id="earn-tasks-heading">AI EARN Tasks &amp; Quests</h3><div className="earn-activity-grid">{socialError && <p className="notice campaign-list-notice" role="alert">Social tasks could not be loaded. <button className="btn" disabled={socialLoading} onClick={() => void loadSocialTasks(true).catch(() => {})}>Retry social tasks</button></p>}{registeredTasks.map(renderActivity)}{tasks.map(task => <article className="card earn-activity campaign-list-card" key={task.id}>
-      <div className="earn-activity-top"><span className="earn-activity-icon"><X size={21} aria-hidden="true"/></span></div>
-      <div className="earn-activity-copy"><h4>{task.title}</h4><p>{task.description}</p><p className="help">+{task.reward_diamonds} Diamonds · {task.submission ? task.submission.status === 'pending' ? 'Under Review' : task.submission.status === 'approved' ? 'Completed' : 'Rejected' : task.is_open ? 'Open' : 'Task Currently Closed'}</p></div>
-      <Link className={`btn btn-primary${task.submission?.status === 'approved' ? ' social-task-completed' : ''}`} href={`/earn-more/social/${task.id}`} aria-label={`Open ${task.title} task details`}>{task.submission?.status === 'approved' ? 'Task Completed' : task.submission?.status === 'pending' ? 'Pending Review' : 'View Task'}</Link>
-    </article>)}<CampaignCards onInitialSettled={() => settleLandingSection('official')}/></div></section>
+    <section className="earn-hub-section" aria-labelledby="earn-stake-heading" hidden={category !== 'All' && category !== 'Stake'}>
+      <h3 id="earn-stake-heading">Stake</h3>
+      {data?.stakeEnabled ? <div className="card earn-stake-card">
+        <div className="account-inline"><Layers3 className="account-accent" size={23} aria-hidden="true"/><h4>Universal Stake Pool</h4></div>
+        <p>Provide Diamond liquidity for eligible games and share in pool results. Returns vary and losses are possible.</p>
+        <Link className="btn btn-primary btn-wide" href="/earn-more/stake">Explore Stake <ArrowUpRight size={16} aria-hidden="true"/></Link>
+      </div> : <p className="help">Staking is currently unavailable.</p>}
+    </section>
+    <section className="earn-hub-section" aria-labelledby="earn-games-heading" hidden={category !== 'All' && category !== 'Games'}>
+      <h3 id="earn-games-heading">Games</h3>
+      {data?.diamondFlipUnavailable && <p className="notice" role="status">Diamond Flip status is temporarily unavailable.</p>}
+      {games.length > 0 ? <div className="earn-activity-grid">{games.map(renderActivity)}</div> : <p className="help">No games are available right now.</p>}
+    </section>
+    <section className="earn-hub-section" aria-labelledby="earn-tasks-heading" hidden={category !== 'All' && category !== 'Tasks'}>
+      <h3 id="earn-tasks-heading">Community Tasks</h3><div className="earn-task-list">{socialError && <p className="notice campaign-list-notice" role="alert">Social tasks could not be loaded. <button className="btn" disabled={socialLoading} onClick={() => void loadSocialTasks(true).catch(() => {})}>Retry social tasks</button></p>}{registeredTasks.map(renderActivity)}{tasks.map(task => {
+        const taskStatus = task.submission?.status === 'approved' ? 'Completed'
+          : task.submission?.status === 'pending' ? 'Pending review'
+          : task.submission?.status === 'rejected' ? 'Rejected'
+          : task.is_open ? 'Available' : 'Unavailable';
+        return <article className="earn-task-row" key={task.id}>
+          <div className="earn-activity-copy"><h4>{task.title}</h4><p className="earn-task-reward">+{task.reward_diamonds} ◆</p><span className="earn-task-status">{taskStatus}</span></div>
+          <Link className="btn btn-primary" href={`/earn-more/social/${task.id}`} aria-label={`View Task: ${task.title}`}>View Task</Link>
+        </article>;
+      })}<CampaignCards onInitialSettled={() => settleLandingSection('official')}/></div>
     <CampaignCards community onInitialSettled={() => settleLandingSection('community')}/>
+    </section>
   </div>;
   };
 

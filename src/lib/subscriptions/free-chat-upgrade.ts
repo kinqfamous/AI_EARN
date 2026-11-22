@@ -8,6 +8,19 @@ export type EntitlementLoadState = {
 };
 export type FreeChatUpgrade = { reason: 'daily' | 'rolling'; used: number; limit: number };
 
+export function entitlementSnapshotCurrent(
+  snapshot: EntitlementLoadState | null,
+  entitlements: AuthoritativeChatEntitlements,
+  authenticatedUserId: string | null,
+  utcDate: string,
+  now = Date.now(),
+): boolean {
+  const serverTime = Date.parse(entitlements.serverTime ?? '');
+  return Boolean(authenticatedUserId && snapshot?.userId === authenticatedUserId && snapshot.status === 'ready' &&
+    Number.isFinite(snapshot.validUntil) && now < snapshot.validUntil && Number.isFinite(serverTime) &&
+    new Date(serverTime).toISOString().slice(0, 10) === utcDate);
+}
+
 /** Presentation only: consume the RPC's eligibility; never allocate or calculate rewards. */
 export function getFreeChatUpgrade(
   entitlements: AuthoritativeChatEntitlements,

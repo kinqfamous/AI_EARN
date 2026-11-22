@@ -10,17 +10,22 @@ const require = createRequire(import.meta.url),
 let session = null,
   staff = null,
   financialError = null,
-  blocked = false;
+  blocked = false,
+  commandError = null,
+  snapshotResult = { campaigns: [] };
 const calls = [];
 Module._load = function (name, ...args) {
   if (name === "server-only") return {};
   if (name === "@/lib/platform-wallet/validation") return require("../src/lib/platform-wallet/validation.ts");
   if (name === "@/lib/security/request-origin")
     return require("../src/lib/security/request-origin.ts");
+  if (name === "@/lib/fraud/automatic") return { monitorFraudAttempt: async (userId, attempt) => calls.push({ name: "monitor", userId, attempt }) };
   if (name === "@/lib/admin/auth")
     return {
       adminRpc: async (name, args) => {
         calls.push({ name, args });
+        if (commandError && name === "earning_command") throw commandError;
+      if (name === "earning_snapshot") return snapshotResult;
         return { saved: true };
       },
       adminSessionRpc: async (name, args) => {
@@ -108,17 +113,12 @@ test("campaign routes reject arbitrary evidence uploads and client-manipulated q
     ).status,
     400,
   );
-  assert.equal(
-    (
-      await campaignPost(
-        req("submit", {
-          requirement_id: id,
-          proof: { public_url: "javascript:alert(1)" },
-        }),
-      )
-    ).status,
-    400,
-  );
+  const invalidPublicProof = await campaignPost(req("submit", {
+    requirement_id: id,
+    proof: { public_url: "javascript:alert(1)" },
+  }));
+  assert.equal(invalidPublicProof.status, 400);
+  assert.equal((await invalidPublicProof.json()).message, "Enter a valid public HTTPS link for your proof.");
   assert.equal(
     (
       await campaignPost(
@@ -146,6 +146,17 @@ test("campaign routes reject arbitrary evidence uploads and client-manipulated q
     ).status,
     400,
   );
+});
+test("X post links copied with tracking parameters normalize before database validation", async () => {
+  session = { userId: id };
+  const response = await campaignPost(req("submit", {
+    requirement_id: id,
+    proof: { x_post_url: "https://x.com/FamousOx3/status/2124?s=20&t=share", x_username: "@FamousOx3" },
+  }));
+  assert.equal(response.status, 200);
+  const call = calls.findLast((entry) => entry.name === "earning_command");
+  assert.equal(call.args.p_values.proof.x_post_url, "https://x.com/FamousOx3/status/2124");
+  assert.equal(call.args.p_values.proof.x_username, "FamousOx3");
 });
 test("community funding requires an existing treasury and reports staff overlap safely", async () => {
   session = { userId: id };
@@ -181,4 +192,42 @@ test("community funding requires an existing treasury and reports staff overlap 
 process.on("exit", () => {
   Module._load = originalLoad;
   require.extensions[".ts"] = loader;
+});
+
+
+test("validated task proof conflicts and foreign-claim errors emit monitoring evidence independently", async () => {
+  session = { userId: id };
+  try {
+    commandError = Object.assign(new Error("duplicate key"), { databaseCode: "23505" });
+    const publicUrl = "https://x.com/fixture/status/123456";
+    const duplicate = await campaignPost(req("submit", { requirement_id: id, proof: { public_url: publicUrl, response: "private proof text" } }));
+    assert.equal(duplicate.status, 409);
+    assert.deepEqual(calls.at(-1), { name: "monitor", userId: id, attempt: { type: "task_proof", ref: id, publicUrl, xPostUrl: undefined } });
+    commandError = new Error("Entitlement not found");
+    const rejected = await campaignPost(req("claim"));
+    assert.equal(rejected.status, 409);
+    assert.deepEqual(calls.at(-1), { name: "monitor", userId: id, attempt: { type: "foreign_entitlement", ref: id } });
+  } finally { commandError = null; }
+});
+test("a retry after a committed submission returns the caller's matching proof", async () => {
+  session = { userId: id };
+  const proof = { public_url: "https://example.test/proof", response: "My completed work" };
+  const start = calls.length;
+  try {
+    commandError = Object.assign(new Error("duplicate key"), { databaseCode: "23505" });
+    snapshotResult = { campaigns: [{ submissions: [{ id: "44444444-4444-4444-8444-444444444444", requirement_id: id, proof }] }] };
+    const response = await campaignPost(req("submit", { requirement_id: id, proof }));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).result.idempotent, true);
+    assert.equal(calls.slice(start).some((call) => call.name === "monitor"), false);
+    assert.deepEqual(calls.slice(start).findLast((call) => call.name === "earning_snapshot").args, {
+      p_actor: id, p_scope: "public", p_id: id, p_page: 0, p_kind: null, p_filter: "all",
+    });
+    const changedProof = await campaignPost(req("submit", { requirement_id: id, proof: { ...proof, response: "Different proof" } }));
+    assert.equal(changedProof.status, 409);
+    assert.equal((await changedProof.json()).message, "Participation already submitted");
+  } finally {
+    commandError = null;
+    snapshotResult = { campaigns: [] };
+  }
 });

@@ -35,7 +35,7 @@
 .result span { font-size:13px; }
 .result button { justify-self:center; }
 .win { color:#197044; background:#f0faf3; }
-.loss { color:#76412c; background:#fff6ef; }
+.loss { color:var(--text-primary); background:var(--surface-raised); border:1px solid var(--border); }
 .liquidityOverview { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start; min-width:0; }
 .liquidityOverview > * { min-width:0; }
 .stats { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:11px 14px; margin:0; font-size:13px; }
@@ -67,7 +67,7 @@
 :global(.dark-mode) .side:disabled { background:#292929; color:#b8b8b8; }
 :global(.dark-mode) .quote { background:#202a34; color:#edf2f7; border:1px solid #35414d; }
 :global(.dark-mode) .result.win { background:#123321; color:#b4f0c7; }
-:global(.dark-mode) .result.loss { background:#38231b; color:#ffd0bc; }
+:global(.dark-mode) .result.loss { background:var(--surface-raised); color:var(--text-primary); border-color:var(--border); }
 :global(.dark-mode) .withdrawal { background:#1b1b1b; border-color:#414141; color:#f4f4f4; }
 :global(.dark-mode) .termsBody,:global(.dark-mode) .termsCheck { color:#e6e6e6; }
 :global(.dark-mode) .hash { background:#202020; border-radius:10px; color:#ddd; }

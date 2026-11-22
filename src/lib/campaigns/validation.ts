@@ -24,11 +24,29 @@ export const proofSchema = z
     x_post_url: z
       .string()
       .max(2000)
-      .regex(/^https:\/\/x\.com\/[A-Za-z0-9_]{1,15}\/status\/[1-9][0-9]{0,29}$/)
+      .transform((value, ctx) => {
+        try {
+          const url = new URL(value.trim());
+          const host = url.hostname.toLowerCase().replace(/^www\./, "");
+          const match = url.pathname.match(/^\/([A-Za-z0-9_]{1,15})\/status\/([1-9][0-9]{0,29})\/?$/);
+          if (url.protocol !== "https:" || url.username || url.password || url.port || !["x.com", "twitter.com", "mobile.x.com"].includes(host) || !match) {
+            ctx.addIssue({ code: "custom", message: "Enter a public X post URL." });
+            return z.NEVER;
+          }
+          // Strip share tracking parameters and normalize legacy Twitter links so
+          // the value matches the canonical form validated by the database.
+          return `https://x.com/${match[1]}/status/${match[2]}`;
+        } catch {
+          ctx.addIssue({ code: "custom", message: "Enter a public X post URL." });
+          return z.NEVER;
+        }
+      })
       .optional(),
     x_username: z
       .string()
-      .regex(/^[A-Za-z0-9_]{1,15}$/)
+      .max(16)
+      .transform((value) => value.trim().replace(/^@/, ""))
+      .pipe(z.string().regex(/^[A-Za-z0-9_]{1,15}$/))
       .optional(),
     response: z.string().trim().min(1).max(2000).optional(),
     confirmation: z.literal("true").optional(),
@@ -99,6 +117,15 @@ export const definitionSchema = z
   })
   .strict()
   .superRefine((v, ctx) => {
+    v.requirements.forEach((requirement, index) => {
+      if (["social_submission", "custom_manual"].includes(requirement.type) && !requirement.config.proof_fields?.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["requirements", index, "config", "proof_fields"],
+          message: "Choose at least one proof field so users can submit this requirement.",
+        });
+      }
+    });
     if (v.requirements.reduce((n, r) => n + r.reward, 0) !== v.max_per_user)
       ctx.addIssue({
         code: "custom",

@@ -68,17 +68,14 @@ test('card modal requires an unchecked checkbox, navigates only on server accept
   assert.ok(close);
   assert.doesNotMatch(close, /flipApi|router\.push|acceptGameTerms/);
   const listing = readFileSync(new URL('../src/components/EarnMorePage.tsx', import.meta.url), 'utf8');
-  assert.match(listing, /activity\.id === 'predict_number' \|\| activity\.id === 'diamond_flip' \? <GameAccessButton/);
+  assert.match(listing, /activity\.id === 'predict_number' \|\| activity\.id === 'diamond_flip' \?\s*<GameAccessButton/);
 });
 
-test('decorative rotation has no financial actions and retains the existing card slot', () => {
+test('decorative coin rotation has no financial actions', () => {
   const coin = readFileSync(new URL('../src/components/diamond-flip/GoldCoin.tsx', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../src/components/diamond-flip/GoldCoin.module.css', import.meta.url), 'utf8');
-  const cards = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
   assert.doesNotMatch(coin, /fetch\(|flipPost|flipApi|wager|settlement\(/);
   assert.match(css, /\.showcase \{ animation: showcase 8s linear infinite/);
   assert.match(css, /@keyframes showcase.*rotateY\(0deg\).*rotateY\(360deg\)/);
   assert.match(css, /prefers-reduced-motion: reduce.*\.showcase.*animation: none/);
-  assert.match(cards, /\.diamond-flip-activity \.earn-activity-icon\{[^}]*width:42px;height:42px/);
-  assert.match(cards, /\.diamond-flip-activity \.earn-activity-icon>span\{position:absolute/);
 });

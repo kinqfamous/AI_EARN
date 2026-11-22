@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAccessToken, getSupabaseBrowserClient, loginEmail, logout, refreshAuthSession, refreshRejectedAccessToken } from '../src/lib/supabase/auth.ts';
+import { getAccessToken, getSupabaseBrowserClient, loginEmail, logout, refreshAuthSession, refreshRejectedAccessToken, verifyAuthSession } from '../src/lib/supabase/auth.ts';
 
 function makeStorage() {
   const values = new Map();
@@ -47,6 +47,7 @@ test('SDK login persists one session and concurrent refresh requests share the S
     const url = String(input);
     requests.push({ url, init });
     if (url.includes('grant_type=password')) return Response.json(session(1));
+      if (url.endsWith('/auth/v1/user')) return Response.json({ id: '00000000-0000-4000-8000-000000000001', email: 'person@example.test' });
     if (url.includes('grant_type=refresh_token')) {
       refreshCalls += 1;
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -63,6 +64,7 @@ test('SDK login persists one session and concurrent refresh requests share the S
     assert.equal(requests.filter(({ url }) => url.includes('grant_type=password')).length, 1);
     assert.ok(local.getItem('sb-session-test-auth-token'));
     assert.equal(sessionStore.getItem('sb-session-test-auth-token'), null);
+    assert.equal((await verifyAuthSession())?.user.id, signedIn.user.id, 'navigation can confirm the stored session against Supabase Auth');
 
     const [first, second] = await Promise.all([refreshAuthSession(), refreshAuthSession()]);
     assert.ok(first?.refresh_token.startsWith('refresh-'));
@@ -125,9 +127,36 @@ test('SDK login persists one session and concurrent refresh requests share the S
     const forced = await refreshRejectedAccessToken();
     assert.equal(forcedRefreshAttempts, 1, 'a rejected access token triggers one forced SDK refresh');
     assert.equal(getAccessToken(), forced?.access_token);
-    await logout();
+    let finishLogout;
+    let logoutStarted;
+    const logoutStartedPromise = new Promise(resolve => { logoutStarted = resolve; });
+    const logoutHold = new Promise(resolve => { finishLogout = resolve; });
+    globalThis.fetch = async (input) => {
+      if (String(input).includes('/logout')) { logoutStarted(); await logoutHold; return Response.json({}); }
+      return Response.json({});
+    };
+    const logoutPromise = logout();
+    await logoutStartedPromise;
+    assert.equal(getAccessToken(), null, 'logout notifies the application immediately while Supabase revocation is pending');
+    finishLogout();
+    await logoutPromise;
     assert.equal(getAccessToken(), null);
     assert.equal(local.getItem('sb-session-test-auth-token'), null);
+
+    globalThis.fetch = async (input) => String(input).includes('grant_type=password')
+      ? Response.json(session(3600, 'remember-off')) : Response.json({});
+    await loginEmail('person@example.test', 'password', 'turnstile-token', false);
+    assert.equal(local.getItem('sb-session-test-auth-token'), null, 'Remember Me off never persists a session across browser restarts');
+    assert.ok(sessionStore.getItem('sb-session-test-auth-token'), 'Remember Me off keeps the Supabase session for this browser tab');
+    await logout();
+    assert.equal(sessionStore.getItem('sb-session-test-auth-token'), null);
+
+    globalThis.fetch = async (input) => String(input).includes('grant_type=password')
+      ? Response.json(session(3600, 'revoked-user-session'))
+      : Response.json({ code: 'session_not_found' }, { status: 401 });
+    await loginEmail('person@example.test', 'password', 'turnstile-token');
+    assert.equal(await verifyAuthSession(), null, 'a Supabase-revoked user session is not treated as authenticated for navigation');
+    assert.equal(getAccessToken(), null);
 
     globalThis.fetch = async (input) => String(input).includes('grant_type=password')
       ? Response.json(session(3600, 'refresh-to-revoke'))

@@ -8,16 +8,20 @@ const css = read('../src/components/diamond-flip/DiamondFlip.module.css');
 const routes = read('../src/components/App.tsx');
 const earnMore = read('../src/components/EarnMorePage.tsx');
 const migration = read('../supabase/migrations/202611100006_diamond_flip_ui_terms_and_global_stats.sql');
+const consolidation = read('../supabase/migrations/202611210009_universal_stake_pool.sql');
 
-test('game and liquidity are separate routed views with global statistics on the game view', () => {
-  assert.match(routes, /pathname === '\/earn-more\/diamond-flip\/liquidity' && <DiamondFlipPage view="liquidity"\/>/);
-  assert.match(page, /href="\/earn-more\/diamond-flip\/liquidity">My Liquidity/);
+test('legacy Flip liquidity routes and links open the universal Stake dashboard', () => {
+  assert.match(routes, /pathname === '\/earn-more\/diamond-flip\/liquidity' && <StakePage\/>/);
+  assert.match(page, /href="\/earn-more\/stake">Stake/);
   assert.match(page, /href="\/earn-more\/diamond-flip" className=\{styles\.backLink\}|← Back to Game/);
   assert.match(page, /aria-label="Global Diamond Flip statistics"/);
   for (const label of ['Available Liquidity','Total Diamonds Wagered','Total Diamonds Burned']) assert.ok(page.includes(label));
   assert.match(migration, /'availableLiquidity',\(p\.equity-p\.exposure\)::text/);
   assert.match(migration, /sum\(wager\).*status in \('accepted','completed'\)/);
   assert.match(migration, /sum\(burned_delta\).*event_type='settlement'/);
+  assert.match(consolidation, /update game_private\.stake_pools set title='Stake'/);
+  assert.match(consolidation, /Only the universal Stake pool accepts new operations/);
+  assert.match(consolidation, /diamond_spin_admin_pre_consolidation/);
 });
 
 test('first-time terms acceptance is an unchecked modal and never resumes a wager or deposit automatically', () => {
@@ -45,9 +49,9 @@ test('mobile layout uses fluid widths and stacks liquidity actions without hidin
   assert.match(page, /Back to Game/);
 });
 
-test('Earn More keeps its existing cards and uses a compact animated coin for Diamond Flip', () => {
-  assert.match(earnMore, /diamond-flip-activity/);
-  assert.match(earnMore, /<GoldCoin face="heads" motion="showcase" size=\{46\}\/>/);
+test('Earn More uses a compact, flat coin icon and keeps Diamond Flip terms access', () => {
+  assert.match(earnMore, /activity.id === 'diamond_flip' \? Coins/);
+  assert.match(earnMore, /<GameAccessButton game=\{activity.id\}/);
   assert.match(earnMore, /earn-activity-grid/);
 });
 
@@ -64,4 +68,16 @@ test('normal flip processing is separate from recovery and only unresolved statu
   assert.match(page, /confirmedFlipIds\.current\.has\(accepted\.id\)/);
   assert.match(page, /sequence!==statusSequence\.current/);
   assert.match(page, /pending&&flipPhase==='uncertain'[\s\S]*Recover the same flip/);
+});
+
+test('losing flips show only the server-recorded wager and preserve prior outcomes when selection changes',()=>{
+  assert.match(page,/result\?\.status==='completed'&&result\.outcome&&!animating/);
+  assert.match(page,/<b>You lost!<\/b><span>\{`Lost \$\{fmt\(result\.wager\)\} ◆`\}<\/span>/);
+  assert.match(page,/result\.outcome===result\.choice\?<[\s\S]*?Fee burned: \{fmt\(result\.fee\)\} ◆/);
+  assert.doesNotMatch(page,/:<><b>You lost!<\/b>[\s\S]*?Fee burned/);
+  assert.match(page,/onClick=\{\(\)=>setChoice\(side\)\}/);
+  assert.match(page,/onChange=\{e=>setWager\(e\.target\.value\.replace\(\/\\D\/g,''\)\)\}/);
+  assert.match(page,/response\.status==='completed'&&response\.flip[\s\S]*?setResult\(response\.flip\)/);
+  assert.match(page,/settled\?\.status==='completed'[\s\S]*?setResult\(settled\)/);
+  assert.match(css,/\.loss \{ color:var\(--text-primary\); background:var\(--surface-raised\)/);
 });

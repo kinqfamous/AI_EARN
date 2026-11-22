@@ -1,38 +1,47 @@
 'use client';
 
 import { FreeChatUpgradePrompt } from '@/components/FreeChatUpgradePrompt';
-import { entitlementValidUntil, getFreeChatUpgrade, type AuthoritativeChatEntitlements, type EntitlementLoadState, type FreeChatUpgrade } from '@/lib/subscriptions/free-chat-upgrade';
+import { entitlementSnapshotCurrent, entitlementValidUntil, getFreeChatUpgrade, type AuthoritativeChatEntitlements, type EntitlementLoadState, type FreeChatUpgrade } from '@/lib/subscriptions/free-chat-upgrade';
 import { rewardReplyLabel, rewardBudgetLabel } from '@/lib/subscriptions/reward-display';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Home, MessageCircle, Download, Upload, Gift, Crown, Settings, UserRound, Sparkles, Wallet, Diamond, ArrowUpRight, ArrowDownToLine, Copy, Send, ChevronRight, Eye, EyeOff, Plus, Clock3, RefreshCw, X, Menu, ShieldCheck, CheckCircle2, LockKeyhole, CalendarDays, Users, Trophy, LogOut, Info, CircleHelp, ChevronDown, Gamepad2, Map as MapIcon, Megaphone } from 'lucide-react';
+import { Home, MessageCircle, Download, Upload, Gift, Crown, Settings, UserRound, Sparkles, Wallet, Diamond, ArrowUpRight, ArrowDownToLine, Copy, Send, ChevronRight, Eye, EyeOff, Plus, Clock3, RefreshCw, X, Menu, ShieldCheck, CheckCircle2, LockKeyhole, CalendarDays, Users, Trophy, LogOut, Info, CircleHelp, ChevronDown, Gamepad2, Gem, BookOpen, Map as MapIcon, Megaphone } from 'lucide-react';
 import { routes, type MembershipPlan, type PlanId, type PublicSubscriptionPromotion } from '@/lib/config';
 import { THEME_STORAGE_KEY, persistThemePreference } from '@/lib/theme';
 import { DiamondLoader } from '@/components/DiamondLoader';
 import { readJson } from '@/lib/client/read-request';
 import { coordinateHeartbeat } from '@/lib/client/heartbeat';
 import { WithdrawalPage } from '@/components/WithdrawalPage';
+import { WalletPage, type AccountActivity } from '@/components/WalletPage';
+import { estimateDiamondUsdc } from '@/lib/redemption/estimate';
 import { ChatMessageContent } from '@/components/ChatMessageContent';
 import { ManagementPage } from '@/components/admin/ManagementPage';
+import { FeedbackSettingsSection } from '@/components/FeedbackSettingsSection';
 import { AdminNavBadge } from '@/components/admin/AdminNavBadge';
 import { useAdminNavigationNotifications } from '@/hooks/useAdminNavigationNotifications';
+import { DiamondSpinPage } from '@/components/diamond-spin/DiamondSpinPage';
+import { StakePage } from '@/components/stake/StakePage';
 import { DiamondFlipPage } from '@/components/diamond-flip/DiamondFlipPage';
 import { EarnMorePage } from '@/components/EarnMorePage';
 import { CampaignPage } from '@/components/campaigns/CampaignPage';
 import { SocialTaskPage } from '@/components/SocialTaskPage';
+import { promptRequest } from '@/lib/prompts/client';
+import type { PromptCard } from '@/lib/prompts/catalog';
 import { useDailyChat } from '@/hooks/useDailyChat';
 import type { EntitlementSummary } from '@/lib/subscriptions/entitlements';
 import { LeaderboardPage } from '@/components/LeaderboardPage';
 import { NotificationBell, type Notification } from '@/components/NotificationBell';
 import { getAnnouncementFeed, markAnnouncementReadInFeed, subscribeAnnouncementFeed } from '@/lib/client/announcement-feed';
 import { useEarnMoreNotifications } from '@/lib/earn-more/useNotifications';
-import { clearAuthSession, exchangeCallbackCode, getAuthCallbackUrl, getAccessToken, getAuthIssuedAt, getAuthSession, getSupabaseProjectReference, getTurnstileSiteKeyHint, initializeAuthSession, loginEmail, logout, refreshAuthSession, registerEmail, requestPasswordReset, resendSignupConfirmation, subscribeAuthState, supabaseAuthConfigured, SupabaseAuthError, updatePassword, verifySignupTokenHash } from '@/lib/supabase/auth';
+import { clearAuthSession, exchangeCallbackCode, getAuthCallbackUrl, getAccessToken, getAuthIssuedAt, getAuthSession, getSupabaseProjectReference, getTurnstileSiteKeyHint, initializeAuthSession, loginEmail, logout, refreshAuthSession, registerEmail, requestPasswordReset, resendSignupConfirmation, subscribeAuthState, supabaseAuthConfigured, SupabaseAuthError, updatePassword, verifyAuthSession, verifyDisplayIdentity, verifySignupTokenHash } from '@/lib/supabase/auth';
+import { getLoginHref, getPostAuthDestination, isAuthSessionFresh } from '@/lib/supabase/auth-navigation';
 import { emailFormatError, passwordFormatError, signupFieldForAuthError, usernameFormatError, validateSignupFields, type SignupField } from '@/lib/supabase/registration-validation';
 import { TurnstileWidget, type TurnstileWidgetStatus } from '@/components/TurnstileWidget';
+import { clearDashboardDisplaySnapshot, clearDashboardSection, count, readDashboardSection, writeDashboardSection, type DashboardSections } from '@/lib/dashboard/display-cache';
 
-type Activity = { id: string; when: string; type: string; diamonds: number; status: string; date: string };
+type Activity = AccountActivity;
 function formatTotalDiamonds(value: string): string {
   if (!/^\d+(?:\.\d+)?$/.test(value)) return '—';
   const [whole, fraction = ''] = value.split('.');
@@ -42,7 +51,15 @@ function formatTotalDiamonds(value: string): string {
   const decimal = (thousandths % 1000n).toString().padStart(3, '0').replace(/0+$/, '');
   return decimal ? `${integer}.${decimal}` : integer;
 }
-const iconMap: Record<string, ReactNode> = { home: <Home/>, chat: <MessageCircle/>, download: <Download/>, upload: <Upload/>, gift: <Gift/>, users: <Users/>, crown: <Crown/>, settings: <Settings/>, trophy: <Trophy/> };
+const iconMap: Record<string, ReactNode> = { home: <Home/>, chat: <MessageCircle/>, wallet: <Wallet/>, download: <Download/>, upload: <Upload/>, gift: <Gift/>, users: <Users/>, crown: <Crown/>, settings: <Settings/>, trophy: <Trophy/> };
+async function boundedDashboardAuth<T>(request: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([request, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Auth read timed out')), 8_000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
 const utcDay = (date = new Date()) => date.toISOString().slice(0, 10);
 // These less frequent destinations each caused an otherwise unused SSR prefetch.
 // Chat, primary wallet, plans and home keep Next.js's normal prefetch behavior.
@@ -50,7 +67,7 @@ const deferredPrefetchRoutes = new Set(['/withdraw', '/rewards', '/referrals', '
 function startupLoadingMessage(pathname: string): string {
   if (pathname === '/dashboard') return 'Loading dashboard';
   if (pathname === '/chat') return 'Loading conversations';
-  if (pathname === '/withdraw' || pathname === '/deposit') return 'Loading wallet';
+  if (['/wallet', '/withdraw', '/deposit'].includes(pathname)) return 'Loading wallet';
   if (pathname === '/premium') return 'Loading plans';
   if (pathname.startsWith('/earn-more/diamond-flip') || pathname === '/earn-more/predict-number') return 'Loading game';
   if (pathname.startsWith('/earn-more')) return 'Loading activities';
@@ -59,7 +76,7 @@ function startupLoadingMessage(pathname: string): string {
   if (pathname.startsWith('/admin') || pathname.startsWith('/moderator')) return 'Loading dashboard';
   return 'Loading AI EARN';
 }
-const navTitle = (path: string) => path.startsWith('/earn-more/campaigns/') ? 'Tasks & Quests' : ({ '/admin': 'Admin overview', '/moderator': 'Moderator operations', '/admin/users': 'User directory', '/moderator/users': 'User directory', '/admin/team': 'Team management', '/admin/withdrawals': 'Withdrawal administration', '/moderator/withdrawals': 'Withdrawal administration', '/admin/payments': 'Payment review', '/moderator/payments': 'Payment review', '/admin/notifications': 'User notifications', '/admin/email': 'Email management', '/admin/maintenance': 'Maintenance mode', '/admin/prediction': 'Prediction game', '/admin/knowledge': 'AI Knowledge', '/admin/fraud': 'Fraud Detection', '/moderator/fraud': 'Fraud Detection', '/admin/social-tasks': 'AI EARN Tasks & Quests', '/admin/community-tasks': 'Community Tasks', '/moderator/community-tasks': 'Task Reviews', '/admin/diamond-flip': 'Diamond Flip management', '/earn-more/diamond-flip': 'Diamond Flip', '/earn-more/diamond-flip/liquidity': 'My Liquidity', '/earn-more': 'Earn More', '/earn-more/predict-number': 'Predict Number', '/earn-more/my-predictions': 'My Predictions', '/earn-more/social/x_follow_promote': 'Follow & Promote AI EARN' } as Record<string, string>)[path] ?? routes.find((item) => path === item.href || (item.href !== '/dashboard' && path.startsWith(item.href)))?.label ?? 'Dashboard';
+const navTitle = (path: string) => path.startsWith('/earn-more/campaigns/') ? 'Tasks & Quests' : path.startsWith('/prompts') ? 'Prompt Library' : ({ '/wallet': 'My Wallet', '/admin': 'Admin overview', '/moderator': 'Moderator operations', '/admin/users': 'User directory', '/moderator/users': 'User directory', '/admin/team': 'Team management', '/admin/withdrawals': 'Withdrawal administration', '/moderator/withdrawals': 'Withdrawal administration', '/moderator/payments': 'Payment review', '/admin/notifications': 'User notifications', '/admin/email': 'Email management', '/admin/maintenance': 'Maintenance mode', '/admin/games-staking': 'Games & Staking', '/admin/prediction': 'Games & Staking', '/admin/knowledge': 'AI Knowledge', '/admin/fraud': 'Fraud Detection', '/moderator/fraud': 'Fraud Detection', '/admin/social-tasks': 'AI EARN Tasks & Quests', '/admin/community-tasks': 'Community Tasks', '/moderator/community-tasks': 'Task Reviews', '/admin/diamond-flip': 'Games & Staking', '/admin/diamond-spin': 'Games & Staking', '/admin/prompts': 'Prompt Library', '/earn-more/diamond-spin': 'Diamond Spin', '/earn-more/stake': 'Stake', '/earn-more/diamond-flip': 'Diamond Flip', '/earn-more/diamond-flip/liquidity': 'Stake', '/earn-more': 'Earn More', '/earn-more/predict-number': 'Predict Number', '/earn-more/my-predictions': 'My Predictions', '/earn-more/social/x_follow_promote': 'Follow & Promote AI EARN' } as Record<string, string>)[path] ?? routes.find((item) => path === item.href || (item.href !== '/dashboard' && path.startsWith(item.href)))?.label ?? 'Dashboard';
 async function loadAccountUsername(token: string, setName: (name: string) => void) { try { const response = await fetch('/api/leaderboard/me', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }); if (response.ok) { const data = await response.json() as { username?: string }; if (data.username) setName(data.username); } } catch { /* Keep the current display name; account data can be retried later. */ } }
 
 function Brand() { return <div className="brand"><div className="brandmark brand-logo"><Image src="/branding/ai-earn-logo.png" width={40} height={40} alt="AI EARN logo" onLoad={(e) => { const fallback = e.currentTarget.nextElementSibling as HTMLElement | null; if (fallback) fallback.style.display = 'none'; }} onError={(e) => { e.currentTarget.style.display = 'none'; }}/><Sparkles className="brand-fallback"/></div><span>AI EARN</span></div>; }
@@ -68,19 +85,21 @@ function Field({ label, placeholder, type = 'text', value, onChange, help, disab
 function Badge({ children, good = false }: { children: ReactNode; good?: boolean }) { return <span className={`status ${good ? 'success' : ''}`}>{children}</span>; }
 
 
-export function App() {
+export function App({promptLibraryEnabled=false,children}:{promptLibraryEnabled?:boolean;children?:ReactNode}) {
   const pathname = usePathname();
-  // Public documents never mount account hooks, session recovery or private route gates.
-  return ['/', '/roadmap', '/treasury'].includes(pathname) ? null : <AccountApp/>;
+  const promptLibraryRoute = pathname === '/prompts' || Boolean(pathname?.startsWith('/prompts/'));
+  if (promptLibraryRoute) return <AccountApp promptLibraryEnabled={promptLibraryEnabled} promptLibraryContent={children}/>;
+  return ['/','/roadmap','/treasury'].includes(pathname) ? <>{children}</> : <AccountApp promptLibraryEnabled={promptLibraryEnabled}/>;
 }
 
-function AccountApp() {
+function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEnabled:boolean;promptLibraryContent?:ReactNode}) {
   const pathname = usePathname() || '/register';
+  const promptLibraryRoute = pathname === '/prompts' || pathname.startsWith('/prompts/');
   const router = useRouter();
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
   const callbackHandledRef = useRef<string | null>(null);
-  const [username, setUsername] = useState('username');
+  const [username, setUsername] = useState('');
   const [darkMode, setDarkMode] = useState(false);
   useEffect(() => {
     const root = document.documentElement;
@@ -95,12 +114,23 @@ function AccountApp() {
   }, []);
   const [accountEmail, setAccountEmail] = useState('');
   const [authReady, setAuthReady] = useState(false);
+  const [authRouteReady, setAuthRouteReady] = useState(false);
   const [authenticatedUserId, setAuthenticatedUserId] = useState<string | null>(null);
   const [entitlementLoad, setEntitlementLoad] = useState<EntitlementLoadState | null>(null);
+  const entitlementLoadRef = useRef<EntitlementLoadState | null>(null);
+  const updateEntitlementLoad = (next: EntitlementLoadState | null) => {
+    entitlementLoadRef.current = next;
+    setEntitlementLoad(next);
+  };
   const [selectedPlan, setSelectedPlan] = useState<PlanId>('starter');
   const [diamonds, setDiamonds] = useState('0');
+  const [walletBalance, setWalletBalance] = useState<{ userId: string; available: string; reserved: string; total: string } | null>(null);
+  const [diamondsPerUsdc, setDiamondsPerUsdc] = useState<number | null>(null);
   const [diamondBalanceLoaded, setDiamondBalanceLoaded] = useState(false);
+  const [diamondBalanceUserId, setDiamondBalanceUserId] = useState<string | null>(null);
+  const [balanceVerifiedAt, setBalanceVerifiedAt] = useState<number | null>(null);
   const [diamondBalanceUnavailable, setDiamondBalanceUnavailable] = useState(false);
+  const lastAuthenticatedUserRef = useRef<string | null>(null);
   const [toast, setToast] = useState('');
   const [chatInput, setChatInput] = useState('');
   const [depositStatus, setDepositStatus] = useState('');
@@ -109,8 +139,9 @@ function AccountApp() {
   const [linkedReferralCode, setLinkedReferralCode] = useState('');
   const [mobileHistory, setMobileHistory] = useState(false);
   const [activity, setActivity] = useState<Activity[]>([]);
+  const [activityUserId, setActivityUserId] = useState<string | null>(null);
+  const [todayEarnedSnapshot, setTodayEarnedSnapshot] = useState<{ userId: string; utcDay: string; diamonds: number } | null>(null);
   const [serverDailyChats, setServerDailyChats] = useState<number | null>(null);
-  const [accountLoaded, setAccountLoaded] = useState(false);
   const [managementRole, setManagementRole] = useState<'super_admin' | 'moderator' | null>(null);
   const adminNotificationCounts = useAdminNavigationNotifications(managementRole, pathname);
   const [bootstrapAvailable, setBootstrapAvailable] = useState(false);
@@ -126,81 +157,152 @@ function AccountApp() {
     eligibleDiamondsPerChat: 0, dailyDiamondPotential: 0, isFreeFallback: true,
   });
   const [subscriptionHistory, setSubscriptionHistory] = useState<Array<{ id: string; planId: string; status: string; activatedAt: string; expiresAt: string }>>([]);
-  const diamondRefreshInFlightRef = useRef(new Map<string, { promise: Promise<void>; refreshAgain: boolean }>());
-  const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2600); };
-  const refreshDiamondBalance = useCallback(async (afterMutation = false) => {
-    const userId = getAuthSession()?.user?.id;
-    if (!userId) { setEntitlementLoad(null); return; }
-    const existing = diamondRefreshInFlightRef.current.get(userId);
-    if (existing) { existing.refreshAgain ||= afterMutation; return existing.promise; }
-    const entry = { promise: Promise.resolve(), refreshAgain: false };
-    const request = (async () => {
-    do {
-    entry.refreshAgain = false;
-    setEntitlementLoad({ userId, status: 'loading', validUntil: 0 });
-    const session = await refreshAuthSession().catch(() => null);
-    const token = session?.access_token ?? getAccessToken();
-    if (!token || getAuthSession()?.user?.id !== userId) return;
-    try {
-      const response = await fetch('/api/diamonds', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: AbortSignal.timeout(15_000) });
-      if (getAuthSession()?.user?.id !== userId) return;
-      if (response.status === 401) {
-        // An API 401 can also come from a temporary backend/auth outage. Keep
-        // the refresh token and let Supabase's auth state determine validity.
-        setDiamondBalanceUnavailable(true);
-        setEntitlementLoad({ userId, status: 'error', validUntil: 0 });
-        return;
-      }
-      if (!response.ok) { setDiamondBalanceUnavailable(true); setEntitlementLoad({ userId, status: 'error', validUntil: 0 }); return; }
-      const data = await response.json() as { totalDiamonds?: string; availableDiamonds?: string; activity?: Array<{ id: string; type: string; diamonds: string; createdAt: string }>; subscriptions?: Array<{ id: string; plan_id: string; status: string; activated_at: string; expires_at: string }>; chatEntitlements?: (Omit<EntitlementSummary, 'dailyDiamondPotential'> & { dailyDiamondPotential?: number; dailyChats?: number }) | null };
-      if (getAuthSession()?.user?.id !== userId) return;
-      const total = data.totalDiamonds ?? data.availableDiamonds;
-      if (typeof total === 'string' && /^\d+(?:\.\d+)?$/.test(total)) {
-        setDiamonds(total);
-        setDiamondBalanceLoaded(true);
-        setDiamondBalanceUnavailable(false);
-      }
-      if (Array.isArray(data.activity)) setActivity(data.activity.map((item) => ({
-        id: item.id, type: item.type, diamonds: Number(item.diamonds), when: new Date(item.createdAt).toLocaleString(),
-        date: new Date(item.createdAt).toISOString().slice(0, 10), status: 'Confirmed',
-      })));
-      if (Array.isArray(data.subscriptions)) setSubscriptionHistory(data.subscriptions.map((item) => ({ id: item.id, planId: item.plan_id, status: item.status, activatedAt: item.activated_at, expiresAt: item.expires_at })));
-      if (data.chatEntitlements && Array.isArray(data.chatEntitlements.activeSubscriptions)) {
-        const serverEntitlements = data.chatEntitlements;
-      const dailyDiamondPotential = Number.isSafeInteger(serverEntitlements.dailyDiamondPotential)
-        ? serverEntitlements.dailyDiamondPotential!
-        : serverEntitlements.isFreeFallback
-          ? serverEntitlements.eligibleDiamondsPerChat * serverEntitlements.dailyChatLimit
-          : serverEntitlements.activeSubscriptions.reduce((sum, subscription) => sum + Math.min(
-            subscription.remainingDiamondCapacity,
-            subscription.eligibleDiamondRate * subscription.dailyChatLimit,
-          ), 0);
-      setEntitlements({ ...serverEntitlements, dailyDiamondPotential });
-      setEntitlementLoad({ userId, status: document.visibilityState === 'visible' ? 'ready' : 'loading', validUntil: entitlementValidUntil({ ...serverEntitlements, dailyDiamondPotential }) });
-      if (serverEntitlements.serverTime) setPolicySync({ serverTime: serverEntitlements.serverTime, nextAt: serverEntitlements.rewardPolicyNextAt ?? null, receivedAt: Date.now() });
-      if (typeof data.chatEntitlements.dailyChats === 'number') setServerDailyChats(data.chatEntitlements.dailyChats);
-      } else setEntitlementLoad({ userId, status: 'error', validUntil: 0 });
-    } catch {
-      if (getAuthSession()?.user?.id === userId) {
-        setDiamondBalanceUnavailable(true);
-        setEntitlementLoad({ userId, status: 'error', validUntil: 0 });
-      }
+  const [chatReadFailedFor, setChatReadFailedFor] = useState<string | null>(null);
+  const [chatDisplay, setChatDisplay] = useState<(DashboardSections['chat'] & { userId: string }) | null>(null);
+  const [paidPlansDisplay, setPaidPlansDisplay] = useState<(DashboardSections['plans'] & { userId: string }) | null>(null);
+  const [dashboardClock, setDashboardClock] = useState(Date.now);
+  const requests = useRef(new Map<string, { controller: AbortController; promise: Promise<void>; again: boolean }>());
+  const lastRead = useRef(new Map<string, number>());
+  const restoreDashboardDisplay = useCallback((userId: string) => {
+    if (getAuthSession()?.user.id !== userId) return;
+    const balance = readDashboardSection(userId, 'balance');
+    const earned = readDashboardSection(userId, 'earned')?.value;
+    const plans = readDashboardSection(userId, 'plans')?.value;
+    const daily = readDashboardSection(userId, 'chat')?.value;
+    if (balance) {
+      setDiamonds(balance.value.total);
+      setBalanceVerifiedAt(balance.verifiedAt);
+      setDiamondBalanceLoaded(true);
+      setDiamondBalanceUserId(userId);
     }
-    } while (entry.refreshAgain && getAuthSession()?.user?.id === userId);
-    })();
-    entry.promise = request;
-    diamondRefreshInFlightRef.current.set(userId, entry);
-    try { await request; }
-    finally { if (diamondRefreshInFlightRef.current.get(userId) === entry) diamondRefreshInFlightRef.current.delete(userId); }
+    if (earned) setTodayEarnedSnapshot({ userId, utcDay: earned.day, diamonds: earned.amount });
+    if (plans) setPaidPlansDisplay({ userId, ...plans });
+    if (daily) setChatDisplay({ userId, ...daily });
+  }, []);
+
+  const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2600); };
+  const refreshDiamondBalance = useCallback(async (force = false, only?: 'balance' | 'activity' | 'chat' | 'plans' | 'subscriptions') => {
+    const userId = getAuthSession()?.user.id;
+    if (!userId || !getAccessToken() || lastAuthenticatedUserRef.current !== userId) return;
+    const sections = only ? [only] : ['balance', 'activity', 'chat', 'plans'] as const;
+    await Promise.all(sections.map(section => {
+      const key = `${userId}:${section}`;
+      const active = requests.current.get(key);
+      if (active) {
+        active.again ||= force;
+        return active.promise;
+      }
+      if (!force && Date.now() - (lastRead.current.get(key) ?? 0) < 15_000) return;
+      const controller = new AbortController();
+      const entry = { controller, promise: Promise.resolve(), again: false };
+      const isCurrent = () => !controller.signal.aborted && lastAuthenticatedUserRef.current === userId && getAuthSession()?.user.id === userId;
+      entry.promise = Promise.resolve().then(async () => {
+        do {
+          entry.again = false;
+          const requestedAt = Date.now();
+          lastRead.current.set(key, requestedAt);
+          if (section === 'chat' && entitlementLoadRef.current?.userId !== userId) {
+            updateEntitlementLoad({ userId, status: 'loading', validUntil: 0 });
+          }
+          const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+          try {
+            const authorization = getAccessToken();
+            if (!authorization || !isCurrent()) return;
+            const response = await fetch(`/api/diamonds?section=${section}`, {
+              cache: 'no-store', signal, headers: { Authorization: `Bearer ${authorization}` },
+            });
+            if (!response.ok) throw new Error('Dashboard read failed');
+            const data = await response.json();
+            if (!isCurrent() || entry.again) continue;
+            signal.throwIfAborted();
+            const now = Date.now();
+            const day = utcDay();
+            if (section === 'balance') {
+              if (![data.totalDiamonds, data.availableDiamonds, data.reservedDiamonds].every(value => typeof value === 'string' && /^\d+$/.test(value))) throw new Error('Invalid balance');
+              setDiamonds(data.totalDiamonds);
+              setBalanceVerifiedAt(now);
+              setDiamondBalanceLoaded(true);
+              setDiamondBalanceUserId(userId);
+              setDiamondBalanceUnavailable(false);
+              setWalletBalance({ userId, available: data.availableDiamonds, reserved: data.reservedDiamonds, total: data.totalDiamonds });
+              writeDashboardSection(userId, 'balance', { total: data.totalDiamonds }, now, requestedAt);
+            } else if (section === 'activity') {
+              if (!Array.isArray(data.activity) || data.utcDay !== day) throw new Error('Invalid activity day');
+              const rows = data.activity as Array<{ id: string; type: string; diamonds: string; createdAt: string }>;
+              const display = rows.map(item => {
+                if (typeof item.id !== 'string' || typeof item.type !== 'string' || typeof item.diamonds !== 'string' ||
+                    !/^\d+$/.test(item.diamonds) || !count(Number(item.diamonds)) || !Number.isFinite(Date.parse(item.createdAt))) throw new Error('Invalid activity');
+                const timestamp = new Date(item.createdAt);
+                return { id: item.id, type: item.type, diamonds: Number(item.diamonds), createdAt: item.createdAt,
+                  when: timestamp.toLocaleString(), date: utcDay(timestamp), status: 'Confirmed' } satisfies Activity;
+              });
+              setActivity(display);
+              setActivityUserId(userId);
+              const amount = display.filter(item => item.date === day).reduce((sum, item) => sum + item.diamonds, 0);
+              setTodayEarnedSnapshot({ userId, utcDay: day, diamonds: amount });
+              writeDashboardSection(userId, 'earned', { day, amount }, now, requestedAt);
+            } else if (section === 'plans') {
+              if (!count(data.count) || !Array.isArray(data.expiresAt) || data.expiresAt.length !== data.count ||
+                  !data.expiresAt.every((value: string) => Date.parse(value) > now)) throw new Error('Invalid plan count');
+              const plans = { count: data.count, validUntil: Math.min(...data.expiresAt.map(Date.parse), now + 24 * 60 * 60_000) };
+              setPaidPlansDisplay({ userId, ...plans });
+              writeDashboardSection(userId, 'plans', plans, now, requestedAt);
+            } else if (section === 'subscriptions') {
+              if (!Array.isArray(data.subscriptions)) throw new Error('Invalid subscription history');
+              setSubscriptionHistory(data.subscriptions.map((item: { id: string; plan_id: string; status: string; activated_at: string; expires_at: string }) =>
+                ({ id: item.id, planId: item.plan_id, status: item.status, activatedAt: item.activated_at, expiresAt: item.expires_at })));
+            } else {
+              const value = data.chatEntitlements as AuthoritativeChatEntitlements | null;
+              if (!value || typeof value.serverTime !== 'string' || !Number.isFinite(Date.parse(value.serverTime)) || utcDay(new Date(value.serverTime)) !== day || !count(value.dailyChats) || !count(value.dailyChatLimit) ||
+                  !count(value.eligibleDiamondsPerChat) || typeof value.isFreeFallback !== 'boolean' ||
+                  !Array.isArray(value.activeSubscriptions) || value.activeSubscriptionCount !== value.activeSubscriptions.length ||
+                  !value.activeSubscriptions.every(item => item && Date.parse(item.expiresAt) > Date.parse(value.serverTime!) &&
+                    count(item.remainingDiamondCapacity) && count(item.eligibleDiamondRate) && count(item.dailyChatLimit)) ||
+                  (value.remainingRewardSlots !== undefined && !count(value.remainingRewardSlots))) throw new Error('Invalid chat allowance');
+              const budget = value.dailyDiamondPotential ??
+                (value.isFreeFallback ? value.eligibleDiamondsPerChat * value.dailyChatLimit :
+                  value.activeSubscriptions.reduce((sum, item) => sum + Math.min(item.remainingDiamondCapacity, item.eligibleDiamondRate * item.dailyChatLimit), 0));
+              if (!count(budget)) throw new Error('Invalid chat budget');
+              const validUntil = Math.min(
+                entitlementValidUntil(value, requestedAt),
+                ...value.activeSubscriptions.map(item => Date.parse(item.expiresAt)),
+              );
+              if (validUntil <= now) throw new Error('Expired chat allowance');
+              const daily = { day, validUntil, used: value.dailyChats, limit: value.dailyChatLimit, budget,
+                remaining: value.remainingRewardSlots ?? Math.max(0, value.dailyChatLimit - value.dailyChats), policyActive: value.policyActive === true };
+              setEntitlements({ ...value, dailyDiamondPotential: budget });
+              setServerDailyChats(value.dailyChats);
+              setChatDisplay({ userId, ...daily });
+              setChatReadFailedFor(null);
+              updateEntitlementLoad({ userId, status: 'ready', validUntil });
+              writeDashboardSection(userId, 'chat', daily, now, requestedAt);
+            }
+          } catch {
+            if (!isCurrent() || entry.again) continue;
+            if (section === 'balance') setDiamondBalanceUnavailable(true);
+            if (section === 'chat') {
+              setChatReadFailedFor(userId);
+              const prior: EntitlementLoadState | null = entitlementLoadRef.current;
+              if (prior?.userId !== userId || prior.status !== 'ready' || prior.validUntil <= Date.now()) {
+                updateEntitlementLoad({ userId, status: 'error', validUntil: 0 });
+              }
+            }
+          }
+        } while (entry.again && isCurrent());
+      }).finally(() => { if (requests.current.get(key) === entry) requests.current.delete(key); });
+      requests.current.set(key, entry);
+      return entry.promise;
+    }));
   }, []);
   const loadPlans = useCallback(async () => {
     setPlansLoading(true);
     setPlansError('');
     try {
-      const data = await readJson<{ plans?: MembershipPlan[]; promotions?: PublicSubscriptionPromotion[]; rewardPolicy?: { serverTime: string; effectiveAt: string | null } }>('/api/plans');
+      const data = await readJson<{ plans?: MembershipPlan[]; diamondsPerUsdc?: number | null; promotions?: PublicSubscriptionPromotion[]; rewardPolicy?: { serverTime: string; effectiveAt: string | null } }>('/api/plans');
       const nextPlans = data.plans ?? [];
       if (!Array.isArray(nextPlans) || nextPlans.length === 0) throw new Error('PLAN_CATALOG_INVALID_RESPONSE');
       setPlans(nextPlans);
+      if (typeof data.diamondsPerUsdc === 'number' && Number.isFinite(data.diamondsPerUsdc) && data.diamondsPerUsdc > 0) setDiamondsPerUsdc(data.diamondsPerUsdc);
       if (data.rewardPolicy?.serverTime) setPolicySync({ serverTime: data.rewardPolicy.serverTime, nextAt: data.rewardPolicy.effectiveAt, receivedAt: Date.now() });
       setPromotions(Array.isArray(data.promotions) ? data.promotions : []);
       setPlansAvailable(true);
@@ -219,23 +321,61 @@ function AccountApp() {
   const auth = ['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password'].includes(pathname);
   const maintenancePollingAllowed = !auth && !pathname.startsWith('/admin') && !pathname.startsWith('/moderator');
   const chat = useDailyChat((userMessageId, completedDay, credited) => {
-    void refreshDiamondBalance(true);
+    void refreshDiamondBalance(true, 'chat');
+    void refreshDiamondBalance(true, 'balance');
+    void refreshDiamondBalance(true, 'activity');
     if (credited > 0) {
       // The streaming endpoint only sends this after the database transaction
       // has committed. Update today's card immediately; the wallet API below
       // reconciles this optimistic display with the persisted activity ledger.
+      setActivityUserId(getAuthSession()?.user?.id ?? null);
+      setTodayEarnedSnapshot(current => current?.userId === (getAuthSession()?.user?.id ?? null) && current.utcDay === completedDay
+        ? { ...current, diamonds: current.diamonds + credited }
+        : current);
       setActivity((current) => [{
         id: `chat-${userMessageId}`, type: 'Chat reward', diamonds: credited,
-        when: 'Just now', date: completedDay, status: 'Confirmed',
+        when: 'Just now', createdAt: new Date().toISOString(), date: completedDay, status: 'Confirmed',
       }, ...current.filter((item) => item.id !== `chat-${userMessageId}`)]);
       notify(`+${credited} ${credited === 1 ? 'diamond' : 'diamonds'} added`);
     }
-  }, () => { void refreshDiamondBalance(true); }, authReady && !auth && Boolean(authenticatedUserId));
+  }, () => { void refreshDiamondBalance(true, 'chat'); }, authReady && !auth && !promptLibraryRoute && Boolean(authenticatedUserId));
+  const entitlementsLoaded = entitlementSnapshotCurrent(entitlementLoad, entitlements, authenticatedUserId, chat.utcDate);
+  const entitlementUnavailable = Boolean(authenticatedUserId && chatReadFailedFor === authenticatedUserId);
   const freeChatUpgrade = !chat.isGenerating ? getFreeChatUpgrade(entitlements, entitlementLoad, authenticatedUserId) : null;
   const dailyChats = serverDailyChats ?? chat.dailyChats;
   const remainingChats = entitlements.remainingRewardSlots ?? Math.max(0, entitlements.dailyChatLimit - dailyChats);
   const limitReached = remainingChats <= 0;
-  const todayEarned = activity.filter((item) => item.date === chat.utcDate).reduce((sum, item) => sum + item.diamonds, 0);
+  const launchedPrompt = useRef<string>();
+  const {isGenerating:promptChatBusy,sendMessage:submitPrompt}=chat;
+  useEffect(() => {
+    if (!promptLibraryEnabled || pathname!=='/chat' || !authenticatedUserId || promptChatBusy || !entitlementsLoaded) return;
+    const launch = new URLSearchParams(window.location.search).get('promptLaunch');
+    if (!launch || !/^[a-f0-9-]{36}$/i.test(launch) || launchedPrompt.current===launch) return;
+    launchedPrompt.current=launch;
+    const consumed=`aiearn-prompt-launch:${authenticatedUserId}:${launch}`;
+    try {
+      if (sessionStorage.getItem(consumed)) { router.replace('/chat'); return; }
+      sessionStorage.setItem(consumed,'1');
+    } catch { /* The existing chat request ID also protects server-side retries. */ }
+    router.replace('/chat',{scroll:false});
+    if (limitReached) return;
+    void promptRequest<{content:string;completed:boolean}>('/api/prompts?launch='+encodeURIComponent(launch)).then(result=>{
+      if (window.location.pathname==='/chat' && getAuthSession()?.user.id===authenticatedUserId && !result.completed) {
+        void submitPrompt(result.content,entitlements.policyActive ? dailyChats+remainingChats : entitlements.dailyChatLimit,launch);
+      }
+    }).catch(()=>notify('This prompt could not be opened in chat. Return to the Prompt Library to try again.'));
+  },[promptLibraryEnabled,pathname,authenticatedUserId,promptChatBusy,submitPrompt,entitlementsLoaded,limitReached,
+    entitlements.policyActive,entitlements.dailyChatLimit,dailyChats,remainingChats,router]);
+  const accountBalanceLoaded = Boolean(authenticatedUserId) && diamondBalanceLoaded && diamondBalanceUserId === authenticatedUserId;
+  const accountActivityLoaded = Boolean(authenticatedUserId) && activityUserId === authenticatedUserId;
+  const displayDay = utcDay();
+  const currentChatDisplay = chatDisplay?.userId === authenticatedUserId && chatDisplay.day === displayDay &&
+    chatDisplay.validUntil > Date.now() ? chatDisplay : null;
+  const currentPaidPlans = paidPlansDisplay?.userId === authenticatedUserId && paidPlansDisplay.validUntil > Date.now()
+    ? paidPlansDisplay.count : null;
+  const accountActivity = accountActivityLoaded ? activity : [];
+  const earnedDisplay = todayEarnedSnapshot?.userId === authenticatedUserId && todayEarnedSnapshot.utcDay === displayDay
+    ? todayEarnedSnapshot.diamonds : null;
   const title = navTitle(pathname);
 
 
@@ -285,28 +425,60 @@ function AccountApp() {
 
   useEffect(() => {
     let active = true;
+    let accountSequence = 0;
     const unsubscribe = subscribeAuthState((session, event) => {
       if (!active) return;
-      setAuthenticatedUserId(session?.user?.id ?? null);
-      if (event === 'SIGNED_OUT' || event === 'SIGNED_IN') setEntitlementLoad(null);
+      const nextUserId = session?.user?.id ?? null;
+      const priorUserId = lastAuthenticatedUserRef.current;
+      if (priorUserId !== nextUserId) {
+        ++accountSequence;
+        requests.current.forEach(({ controller }) => controller.abort());
+        requests.current.clear();
+        lastRead.current.clear();
+        if (priorUserId) clearDashboardDisplaySnapshot(priorUserId);
+        setDiamonds('0'); setDiamondBalanceLoaded(false); setDiamondBalanceUserId(null); setWalletBalance(null);
+        setDiamondBalanceUnavailable(false);
+        setActivity([]); setActivityUserId(null); setTodayEarnedSnapshot(null); setServerDailyChats(null);
+        setChatDisplay(null); setChatReadFailedFor(null); setPaidPlansDisplay(null); setSubscriptionHistory([]);
+        setEntitlements({ activeSubscriptions: [], activeSubscriptionCount: 0, dailyChatLimit: 0, eligibleDiamondsPerChat: 0, dailyDiamondPotential: 0, isFreeFallback: true });
+        updateEntitlementLoad(null);
+      }
+      lastAuthenticatedUserRef.current = nextUserId;
+      setAuthenticatedUserId(nextUserId);
       if (session?.user?.email) setAccountEmail(session.user.email);
       if (event === 'SIGNED_OUT') {
+        clearDashboardDisplaySnapshot();
         setAccountEmail('');
+        setUsername('');
         setManagementRole(null);
         setBootstrapAvailable(false);
-        if (!['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password'].includes(pathnameRef.current)) {
-          router.replace('/login?reason=session_expired');
-        }
       }
     });
-    void initializeAuthSession().then((session) => {
+    const establishIdentity = async () => {
+      const session = await boundedDashboardAuth(initializeAuthSession()).catch(() => getAuthSession());
       if (!active) return;
-      if (session?.user?.email) setAccountEmail(session.user.email);
-      setAuthenticatedUserId(session?.user?.id ?? null);
+      const sequence = accountSequence;
+      const verified = session && await boundedDashboardAuth(verifyDisplayIdentity(session)).catch(() => false);
+      if (!active) return;
+      if (sequence === accountSequence && session?.user.id === getAuthSession()?.user.id) {
+        if (verified && session) restoreDashboardDisplay(session.user.id);
+        if (session?.user.email) setAccountEmail(session.user.email);
+        lastAuthenticatedUserRef.current = session?.user.id ?? null;
+        setAuthenticatedUserId(lastAuthenticatedUserRef.current);
+      }
       setAuthReady(true);
-    });
-    return () => { active = false; unsubscribe(); };
-  }, [router]);
+    };
+    void establishIdentity();
+    const pending = requests.current;
+    const recentReads = lastRead.current;
+    return () => {
+      active = false;
+      unsubscribe();
+      pending.forEach(({ controller }) => controller.abort());
+      pending.clear();
+      recentReads.clear();
+    };
+  }, [router, restoreDashboardDisplay]);
 
   // Referral attribution is intentionally idempotent. Retry it after any
   // signed-in navigation so a transient callback/API failure cannot lose a
@@ -328,34 +500,70 @@ function AccountApp() {
     if (!authReady) return;
     if (auth) {
       setDiamonds('0');
+      setWalletBalance(null);
       setDiamondBalanceLoaded(false);
+      setDiamondBalanceUserId(null);
       setDiamondBalanceUnavailable(false);
       setActivity([]);
+      setActivityUserId(null);
+      setTodayEarnedSnapshot(null);
       setServerDailyChats(null);
-      setEntitlementLoad(null);
+      updateEntitlementLoad(null);
       setEntitlements({ activeSubscriptions: [], activeSubscriptionCount: 0, dailyChatLimit: 0, eligibleDiamondsPerChat: 0, dailyDiamondPotential: 0, isFreeFallback: true });
       return;
     }
-    void refreshDiamondBalance();
-    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') { setEntitlementLoad(null); void refreshDiamondBalance(); void loadPlans(); } };
-    const walletChanged = () => { setEntitlementLoad(null); if (document.visibilityState === 'visible') void refreshDiamondBalance(true); };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      setDashboardClock(Date.now());
+      void refreshDiamondBalance();
+    };
+    const reconnect = () => {
+      if (document.visibilityState !== 'visible') return;
+      setDashboardClock(Date.now());
+      void refreshDiamondBalance(true);
+    };
+    const walletChanged = () => {
+      if (document.visibilityState !== 'visible') return;
+      void refreshDiamondBalance(true, 'balance');
+      void refreshDiamondBalance(true, 'activity');
+    };
+    const subscriptionChanged = () => {
+      if (!authenticatedUserId) return;
+      clearDashboardSection(authenticatedUserId, 'chat');
+      clearDashboardSection(authenticatedUserId, 'plans');
+      setChatDisplay(null);
+      setChatReadFailedFor(null);
+      setPaidPlansDisplay(null);
+      updateEntitlementLoad({ userId: authenticatedUserId, status: 'loading', validUntil: 0 });
+      void refreshDiamondBalance(true);
+      if (window.location.pathname === '/premium') void refreshDiamondBalance(true, 'subscriptions');
+    };
+    refreshWhenVisible();
     window.addEventListener('focus', refreshWhenVisible);
+    window.addEventListener('online', reconnect);
     window.addEventListener('diamond-wallet-changed', walletChanged);
+    window.addEventListener('subscription-entitlements-changed', subscriptionChanged);
     document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
       window.removeEventListener('focus', refreshWhenVisible);
+      window.removeEventListener('online', reconnect);
       window.removeEventListener('diamond-wallet-changed', walletChanged);
+      window.removeEventListener('subscription-entitlements-changed', subscriptionChanged);
       document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
-  }, [auth, authReady, authenticatedUserId, refreshDiamondBalance, loadPlans]);
+  }, [auth, authReady, authenticatedUserId, refreshDiamondBalance]);
+
+  useEffect(() => {
+    if (pathname === '/premium' && authReady && authenticatedUserId) void refreshDiamondBalance(false, 'subscriptions');
+  }, [pathname, authReady, authenticatedUserId, refreshDiamondBalance]);
 
   useEffect(() => {
     if (!authReady) return;
     if (['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password'].includes(pathname)) return;
     const token = getAccessToken();
-    if (!token) {
+    if (!token || !authenticatedUserId) {
       setManagementRole(null); setBootstrapAvailable(false);
-      if (pathname.startsWith('/admin') || pathname.startsWith('/moderator')) router.replace('/login');
+      if (pathname !== '/maintenance') router.replace(getLoginHref(pathname, window.location.search));
       return;
     }
     let active = true;
@@ -372,7 +580,26 @@ function AccountApp() {
         }
       }).catch(() => { if (active) { setManagementRole(null); setBootstrapAvailable(false); } });
     return () => { active = false; };
-  }, [authReady, pathname, router]);
+  }, [authReady, authenticatedUserId, pathname, router]);
+
+  useEffect(() => {
+    if (!authReady || !authRouteReady || !['/login', '/register'].includes(pathname) || !authenticatedUserId) return;
+    if (!isAuthSessionFresh(getAuthIssuedAt())) return;
+    router.replace(getPostAuthDestination(window.location.search));
+  }, [authReady, authRouteReady, authenticatedUserId, pathname, router]);
+
+  useEffect(() => {
+    if (!['/login', '/register'].includes(pathname)) { setAuthRouteReady(false); return; }
+    let active = true;
+    setAuthRouteReady(false);
+    void initializeAuthSession().then(async (session) => {
+      const verified = session ? await verifyAuthSession().catch(() => session) : null;
+      if (!active) return;
+      setAuthenticatedUserId(verified?.user?.id ?? null);
+      setAuthRouteReady(true);
+    }).catch(() => { if (active) setAuthRouteReady(true); });
+    return () => { active = false; };
+  }, [pathname]);
 
   useEffect(() => {
     if (!maintenancePollingAllowed) return;
@@ -399,18 +626,30 @@ function AccountApp() {
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', refreshWhenVisible); document.removeEventListener('visibilitychange', refreshWhenVisible); };
   }, [maintenancePollingAllowed, router]);
 
-  // One deadline timer, refreshed by existing focus/subscription events; no polling loop.
   useEffect(() => {
-    if (!policySync) return;
-    const serverNow = Date.parse(policySync.serverTime) + Date.now() - policySync.receivedAt;
-    if (!Number.isFinite(serverNow)) return;
-    const midnight = new Date(serverNow); midnight.setUTCHours(24, 0, 0, 0);
-    const deadlines = [midnight.getTime(), Date.parse(policySync.nextAt ?? ''), Date.parse(entitlements.freeNextEligibleAt ?? ''), Date.parse(entitlements.rewardReservationExpiresAt ?? ''), ...entitlements.activeSubscriptions.map(subscription => Date.parse(subscription.expiresAt))]
-      .filter((timestamp) => Number.isFinite(timestamp) && timestamp > serverNow);
-    const timer = window.setTimeout(() => { void loadPlans(); void refreshDiamondBalance(); },
-      Math.min(2147483647, Math.max(1000, Math.min(Math.min(...deadlines) - serverNow, entitlementLoad?.status === 'ready' && entitlementLoad.validUntil > 0 ? entitlementLoad.validUntil - Date.now() : Infinity) + 200)));
+    if (!authReady || !authenticatedUserId || auth) return;
+    const now = Date.now();
+    const midnight = new Date(now);
+    midnight.setUTCHours(24, 0, 0, 0);
+    const policyDeadline = policySync?.nextAt
+      ? Date.parse(policySync.nextAt) - Date.parse(policySync.serverTime) + policySync.receivedAt : Infinity;
+    const future = (deadline = Infinity) => deadline > dashboardClock ? deadline : Infinity;
+    const chatDeadline = Math.min(midnight.getTime(), future(chatDisplay?.validUntil), future(policyDeadline));
+    const plansDeadline = future(paidPlansDisplay?.validUntil);
+    const nextDeadline = Math.min(chatDeadline, plansDeadline);
+    const timer = window.setTimeout(() => {
+      if (document.visibilityState !== 'visible') return;
+      const time = Date.now();
+      setDashboardClock(time);
+      if (time >= midnight.getTime()) void refreshDiamondBalance(true, 'activity');
+      if (time >= chatDeadline) {
+        void refreshDiamondBalance(true, 'chat');
+      }
+      if (time >= plansDeadline) void refreshDiamondBalance(true, 'plans');
+      if (policyDeadline <= time && policyDeadline > dashboardClock) void loadPlans();
+    }, Math.max(0, nextDeadline - now) + 25);
     return () => window.clearTimeout(timer);
-  }, [policySync, entitlementLoad, entitlements.freeNextEligibleAt, entitlements.rewardReservationExpiresAt, entitlements.activeSubscriptions, loadPlans, refreshDiamondBalance]);
+  }, [auth, authReady, authenticatedUserId, chatDisplay, paidPlansDisplay, dashboardClock, policySync, loadPlans, refreshDiamondBalance]);
 
   const goto = (href: string) => router.push(href);
 
@@ -423,23 +662,22 @@ function AccountApp() {
     if (issuedAt === null || issuedAt < cutoff) {
       clearAuthSession();
       setAccountEmail('');
-      router.replace('/login?reason=session_expired');
+      router.replace(`${getLoginHref(pathname, window.location.search)}&reason=session_expired`);
     }
   }, [authReady, pathname, router]);
 
   useEffect(() => {
-    if (!authReady) return;
-    try {
-      const signedInEmail = getAuthSession()?.user?.email;
-      if (signedInEmail) setAccountEmail(signedInEmail);
-      const profile = localStorage.getItem('aiearn-demo-profile');
-      if (profile) {
-        const saved = JSON.parse(profile) as { username?: string };
-        if (saved.username) setUsername(saved.username);
-      }
-    } catch { /* Ignore malformed browser demo state. */ }
-    setAccountLoaded(true);
-  }, [authReady]);
+    const session = getAuthSession();
+    if (!authReady || !authenticatedUserId || session?.user.id !== authenticatedUserId) return;
+    let active = true;
+    if (session.user.email) setAccountEmail(session.user.email);
+    const metadataName = session.user.user_metadata?.username;
+    setUsername(typeof metadataName === 'string' ? metadataName : '');
+    void loadAccountUsername(session.access_token, (name) => {
+      if (active && getAuthSession()?.user.id === authenticatedUserId) setUsername(name);
+    });
+    return () => { active = false; };
+  }, [authReady, authenticatedUserId]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -478,14 +716,9 @@ function AccountApp() {
     if (/^EARN[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/.test(candidate)) setLinkedReferralCode(candidate);
   }, []);
 
-  useEffect(() => {
-    if (!accountLoaded) return;
-    localStorage.setItem('aiearn-demo-profile', JSON.stringify({ username }));
-  }, [accountLoaded, username]);
-
   const recordChat = () => {
     const prompt = chatInput.trim();
-    if (!prompt) return;
+    if (!prompt || chat.isGenerating || !entitlementsLoaded) return;
     if (limitReached) { notify(entitlements.freeRollingCapReached ? 'Your rolling Free reward cap has been reached. Earlier earnings must leave the 30-day window.' : 'Your eligible reward capacity has been used.'); return; }
     if (chat.isGenerating) return;
     setChatInput('');
@@ -506,7 +739,10 @@ function AccountApp() {
     }
     notify(copied ? 'Copied to clipboard.' : 'Could not copy. Select and copy the value manually.');
   };
-  if (!authReady && !auth) return <DiamondLoader message={startupLoadingMessage(pathname)} accessibleLabel={startupLoadingMessage(pathname)}/>;
+  const needsAuthRouteCheck = ['/login', '/register'].includes(pathname);
+  const authPageWillRedirect = authReady && authRouteReady && needsAuthRouteCheck && Boolean(authenticatedUserId) && isAuthSessionFresh(getAuthIssuedAt());
+  const protectedPageNeedsLogin = authReady && !auth && !promptLibraryRoute && pathname !== '/maintenance' && (!getAccessToken() || !authenticatedUserId);
+  if ((!authReady && (!auth || needsAuthRouteCheck) && !promptLibraryRoute) || (needsAuthRouteCheck && !authRouteReady) || authPageWillRedirect || protectedPageNeedsLogin) return <DiamondLoader message={startupLoadingMessage(pathname)} accessibleLabel={startupLoadingMessage(pathname)}/>;
   if (auth) return <AuthPage path={pathname} goto={goto} setUsername={setUsername} setAccountEmail={setAccountEmail} notify={notify} showPass={showPass} setShowPass={setShowPass} linkedReferralCode={linkedReferralCode}/>;
 
   const managementPath = pathname.startsWith('/admin') || pathname.startsWith('/moderator');
@@ -519,44 +755,56 @@ function AccountApp() {
     setManagementRole('super_admin'); setBootstrapAvailable(false);
   };
   const managementLinks = managementRole === 'super_admin'
-    ? [['Overview', '/admin'], ['Users', '/admin/users'], ['Team Management', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance'], ['Prediction game', '/admin/prediction'], ['Diamond Flip', '/admin/diamond-flip'], ['AI EARN Tasks & Quests', '/admin/social-tasks'], ['Community Tasks', '/admin/community-tasks'], ['AI Knowledge', '/admin/knowledge'], ['Fraud Detection', '/admin/fraud']]
+    ? [['Overview', '/admin'], ['Users', '/admin/users'], ['Team Management', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Feedback', '/admin/feedback'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance'], ['Games & Staking', '/admin/games-staking'], ...(promptLibraryEnabled ? [['Prompt Library','/admin/prompts']] : []), ['AI EARN Tasks & Quests', '/admin/social-tasks'], ['Community Tasks', '/admin/community-tasks'], ['AI Knowledge', '/admin/knowledge'], ['Fraud Detection', '/admin/fraud']]
     : managementRole === 'moderator'
       ? [['Operations Overview', '/moderator'], ['Users', '/moderator/users'], ['Withdrawals', '/moderator/withdrawals'], ['Payments', '/moderator/payments'], ['Task Reviews', '/moderator/community-tasks'], ['Fraud Detection', '/moderator/fraud']]
       : [];
-  return <div className={`shell ${darkMode ? 'dark-mode' : ''}`}><aside className="sidebar"><Brand/><nav className="nav">{managementPath ? <>{managementLinks.map(([label, href]) => <Link key={href} href={href} className={pathname === href ? 'active' : ''}><ShieldCheck/>{label}<AdminNavBadge href={href} counts={adminNotificationCounts}/></Link>)}<Link href="/dashboard"><Home/>User Home</Link></> : <>{routes.map((item) => <Link key={item.href} href={item.href} prefetch={deferredPrefetchRoutes.has(item.href) ? false : undefined} className={pathname === item.href ? 'active' : ''}>{iconMap[item.icon]}{item.label}</Link>)}{managementRole === 'super_admin' && <Link href="/admin"><ShieldCheck/>Admin Panel</Link>}{managementRole === 'moderator' && <Link href="/moderator"><ShieldCheck/>Moderator Panel</Link>}{bootstrapAvailable && <Link href="/admin"><ShieldCheck/>Initialize Admin</Link>}</>}</nav><div className="side-bottom">{!managementPath && <div className="side-note"><b>Active paid plans: {entitlements.activeSubscriptionCount}/3</b>{entitlements.policyActive ? 'Free is included once.' : 'Current purchase terms apply.'} Potential today: {entitlements.dailyDiamondPotential} ◆.<Link className="subtle-link" href="/premium" style={{ display: 'block', marginTop: 8 }}>Compare plans <ChevronRight size={13}/></Link></div>}<button className="nav" style={{ display: 'flex', width: '100%' }} onClick={() => { void logout().finally(() => { setAccountEmail(''); goto('/login'); }); }}><Settings/>Log out</button></div></aside>
-    <main className={`main ${pathname === '/chat' ? 'main-chat' : ''} ${managementPath ? 'main-management' : ''}`}><header className="topbar"><h1>{title}</h1><div className="top-actions">{managementPath && <Link className="admin-user-home" href="/dashboard"><Home size={16}/>User Home</Link>}<NotificationBell/><span className="userlabel">@{username}</span><button type="button" className="avatar topbar-profile-button" aria-label="Open your profile" title="Open your profile" onClick={() => goto('/settings')}><UserRound size={18}/></button></div></header>
+  return <div className={`shell ${darkMode ? 'dark-mode' : ''}`}><aside className="sidebar"><Brand/><nav className="nav">{managementPath ? <>{managementLinks.map(([label, href]) => <Link key={href} href={href} className={pathname === href || (href === '/admin/games-staking' && ['/admin/prediction','/admin/diamond-flip','/admin/diamond-spin'].includes(pathname)) ? 'active' : ''}><ShieldCheck/>{label}<AdminNavBadge href={href} counts={adminNotificationCounts}/></Link>)}<Link href="/dashboard"><Home/>User Home</Link></> : <>{routes.map((item) => <Link key={item.href} href={item.href} prefetch={deferredPrefetchRoutes.has(item.href) ? false : undefined} className={pathname === item.href ? 'active' : ''}>{iconMap[item.icon]}{item.label}</Link>)}{managementRole === 'super_admin' && <Link href="/admin"><ShieldCheck/>Admin Panel</Link>}{managementRole === 'moderator' && <Link href="/moderator"><ShieldCheck/>Moderator Panel</Link>}{bootstrapAvailable && <Link href="/admin"><ShieldCheck/>Initialize Admin</Link>}</>}</nav><div className="side-bottom">{authenticatedUserId && !managementPath && <div className="side-note"><b>Active paid plans: {entitlements.activeSubscriptionCount}/3</b>{entitlements.policyActive ? 'Free is included once.' : 'Current purchase terms apply.'} Potential today: {entitlements.dailyDiamondPotential} ◆.<Link className="subtle-link" href="/premium" style={{ display: 'block', marginTop: 8 }}>Compare plans <ChevronRight size={13}/></Link></div>}{authenticatedUserId && <button className="nav" style={{ display: 'flex', width: '100%' }} onClick={() => { void logout().finally(() => { setAccountEmail(''); goto('/login'); }); }}><Settings/>Log out</button>}</div></aside>
+    <main className={`main ${['/dashboard', '/wallet', '/earn-more', '/premium', '/leaderboard', '/withdraw'].includes(pathname) ? 'main-account-overview' : ''} ${pathname === '/chat' ? 'main-chat' : ''} ${managementPath ? 'main-management' : ''}`}><header className="topbar"><h1>{title}</h1><div className="top-actions">{managementPath && <Link className="admin-user-home" href="/dashboard"><Home size={16}/>User Home</Link>}{promptLibraryEnabled&&!promptLibraryRoute&&<Link href="/prompts" className="iconbtn prompt-library-shortcut" aria-label="Prompt Library" title="Prompt Library"><BookOpen size={18} aria-hidden="true"/></Link>}{authenticatedUserId ? <><NotificationBell/>{username && <span className="userlabel">@{username}</span>}<button type="button" className="avatar topbar-profile-button" aria-label="Open your profile" title="Open your profile" onClick={() => goto('/settings')}><UserRound size={18}/></button></> : <Link className="btn btn-primary" href="/login">Log in</Link>}</div></header>
       <div className={`content ${pathname === '/chat' ? 'content-chat' : ''}`}>
-        {['/dashboard', '/', '/premium'].includes(pathname) && <FreeRewardNotice entitlements={entitlements}/>}
-        {managementPath && <ManagementPage path={pathname} role={managementRole} bootstrapAvailable={bootstrapAvailable && pathname === '/admin'} onBootstrap={bootstrap} notificationCounts={adminNotificationCounts}/>}
-        {pathname === '/dashboard' && <Dashboard upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} dailyChats={dailyChats} remainingChats={remainingChats} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={activity} chat={chat}/>}
+        {['/', '/premium'].includes(pathname) && <FreeRewardNotice entitlements={entitlements}/>}
+        {promptLibraryRoute && promptLibraryContent}
+        {managementPath && <ManagementPage promptLibraryEnabled={promptLibraryEnabled} path={pathname} role={managementRole} bootstrapAvailable={bootstrapAvailable && pathname === '/admin'} onBootstrap={bootstrap} notificationCounts={adminNotificationCounts}/>}
+        {pathname === '/dashboard' && <Dashboard promptLibraryEnabled={promptLibraryEnabled} upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondsPerUsdc={diamondsPerUsdc} daily={currentChatDisplay} activePaidPlans={currentPaidPlans} entitlementUnavailable={entitlementUnavailable} retryChat={() => void refreshDiamondBalance(true, 'chat')} diamondBalanceLoaded={accountBalanceLoaded} balanceUnavailable={diamondBalanceUnavailable} balanceVerifiedAt={balanceVerifiedAt} todayEarned={earnedDisplay} remainingChats={entitlementsLoaded ? remainingChats : 0} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={accountActivity} chat={chat}/>}
         {pathname.startsWith('/earn-more/campaigns/') && <CampaignPage path={pathname}/>}
         {pathname.startsWith('/earn-more/social/') && <SocialTaskPage taskId={pathname.split('/')[3] ?? ''}/>}
+        {pathname === '/earn-more/diamond-spin' && <DiamondSpinPage/>}
+        {pathname === '/earn-more/stake' && <StakePage/>}
         {pathname === '/earn-more/diamond-flip' && <DiamondFlipPage view="game"/>}
-        {pathname === '/earn-more/diamond-flip/liquidity' && <DiamondFlipPage view="liquidity"/>}
-        {pathname.startsWith('/earn-more') && !pathname.startsWith('/earn-more/diamond-flip') && !pathname.startsWith('/earn-more/social/') && !pathname.startsWith('/earn-more/campaigns/') && <EarnMorePage view={pathname === '/earn-more/my-predictions' ? 'history' : pathname === '/earn-more/predict-number' ? 'game' : 'landing'}/>}
+        {pathname === '/earn-more/diamond-flip/liquidity' && <StakePage/>}
+        {pathname.startsWith('/earn-more') && pathname !== '/earn-more/stake' && pathname !== '/earn-more/diamond-spin' && !pathname.startsWith('/earn-more/diamond-flip') && !pathname.startsWith('/earn-more/social/') && !pathname.startsWith('/earn-more/campaigns/') && <EarnMorePage view={pathname === '/earn-more/my-predictions' ? 'history' : pathname === '/earn-more/predict-number' ? 'game' : 'landing'}/>}
         {pathname === '/chat' && <Chat upgradePrompt={freeChatUpgrade} chat={chat} diamonds={diamonds} dailyChats={dailyChats} input={chatInput} setInput={setChatInput} send={recordChat} entitlements={entitlements} remainingChats={remainingChats} limitReached={limitReached} history={mobileHistory} setHistory={setMobileHistory} notify={notify} goto={goto}/>}
-        {pathname === '/deposit' && <Deposit plans={plans} plansAvailable={plansAvailable} plansLoading={plansLoading} plansError={plansError} retryPlans={loadPlans} selectedPlan={selectedPlan} setSelectedPlan={setSelectedPlan} status={depositStatus} setStatus={setDepositStatus} notify={notify} copy={copy} goto={goto}/>}
+        {pathname === '/wallet' && <WalletPage key={authenticatedUserId} balance={walletBalance?.userId === authenticatedUserId ? walletBalance : null} unavailable={diamondBalanceUnavailable} rate={diamondsPerUsdc} activity={walletBalance?.userId === authenticatedUserId ? activity : []}/>}
+        {pathname === '/deposit' && <Deposit plans={plans} plansAvailable={plansAvailable} plansLoading={plansLoading} plansError={plansError} retryPlans={loadPlans} selectedPlan={selectedPlan} setSelectedPlan={setSelectedPlan} status={depositStatus} setStatus={setDepositStatus} notify={notify} copy={copy}/>}
         {pathname === '/withdraw' && <WithdrawalPage/>}
-        {pathname === '/premium' && <MembershipPage plans={plans} promotions={promotions} plansAvailable={plansAvailable} plansLoading={plansLoading} plansError={plansError} retryPlans={loadPlans} entitlements={entitlements} subscriptions={subscriptionHistory} setSelectedPlan={setSelectedPlan} goto={goto}/>}
-        {pathname === '/rewards' && <Rewards diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} activity={activity} goto={goto}/>}
+        {pathname === '/premium' && <MembershipPage plans={plans} promotions={promotions} plansAvailable={plansAvailable} plansLoading={plansLoading} plansError={plansError} retryPlans={loadPlans} entitlements={entitlements} entitlementsLoaded={entitlementsLoaded} subscriptions={subscriptionHistory} setSelectedPlan={setSelectedPlan} goto={goto}/>}
+        {pathname === '/rewards' && <Rewards diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={earnedDisplay} activity={activity} goto={goto}/>}
         {pathname === '/referrals' && <ReferralPage accessToken={typeof window !== 'undefined' ? getAccessToken() ?? undefined : undefined} refreshDiamondBalance={() => refreshDiamondBalance(true)}/>}
-        {pathname === '/leaderboard' && <><div className="mobile-shortcuts ranks-shortcut"><Button kind="primary" onClick={() => goto('/rewards')}><Diamond size={17}/> Diamond rewards</Button></div><LeaderboardPage/></>}
+        {pathname === '/leaderboard' && <LeaderboardPage diamondsPerUsdc={diamondsPerUsdc}/>}
         {pathname === '/settings' && <><SettingsPage username={username} email={accountEmail} setUsername={setUsername} wallet={wallet} setWallet={setWallet} notify={notify} accessToken={typeof window !== 'undefined' ? getAccessToken() : null} managementRole={managementRole} goto={goto} darkMode={darkMode} setDarkMode={setDarkMode}/><PayoutVisibilitySetting accessToken={typeof window !== 'undefined' ? getAccessToken() : null} notify={notify}/><AboutFaqSections/><section className="card" style={{ marginTop: 18 }}><h3 className="section-title">Account</h3><p className="help" style={{ margin: '10px 0 16px' }}>Sign out of your AI EARN account on this device.</p><Button onClick={() => { void logout().finally(() => { setAccountEmail(''); goto('/login'); }); }}><LogOut size={16}/> Log out</Button></section></>}
-        {!managementPath && !['/dashboard', '/', '/chat', '/deposit', '/withdraw', '/premium', '/rewards', '/referrals', '/leaderboard', '/settings'].includes(pathname) && !pathname.startsWith('/earn-more') && <Dashboard upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={todayEarned} dailyChats={dailyChats} remainingChats={remainingChats} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={activity} chat={chat}/>}
+        {!promptLibraryRoute && !managementPath && !['/dashboard', '/', '/chat', '/wallet', '/deposit', '/withdraw', '/premium', '/rewards', '/referrals', '/leaderboard', '/settings'].includes(pathname) && !pathname.startsWith('/earn-more') && <Dashboard promptLibraryEnabled={promptLibraryEnabled} upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondsPerUsdc={diamondsPerUsdc} daily={currentChatDisplay} activePaidPlans={currentPaidPlans} entitlementUnavailable={entitlementUnavailable} retryChat={() => void refreshDiamondBalance(true, 'chat')} diamondBalanceLoaded={accountBalanceLoaded} balanceUnavailable={diamondBalanceUnavailable} balanceVerifiedAt={balanceVerifiedAt} todayEarned={earnedDisplay} remainingChats={entitlementsLoaded ? remainingChats : 0} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={accountActivity} chat={chat}/>}
       </div>
     </main>{!managementPath && <MobileNav pathname={pathname} managementRole={managementRole} />}{toast && <div className="toast" role="status">{toast}</div>}
   </div>;
 }
 
-function MobileNav({ pathname, managementRole }: { pathname: string; managementRole: 'super_admin' | 'moderator' | null }) { const items = [['Home', '/dashboard', Home], ['Chat', '/chat', MessageCircle], ['Wallet', '/deposit', Wallet], ['Plans', '/premium', Crown], ['Ranks', '/leaderboard', Trophy], ['Settings', '/settings', Settings]] as Array<[string, string, typeof Home]>; if (managementRole) items.push([managementRole === 'super_admin' ? 'Admin' : 'Moderator', managementRole === 'super_admin' ? '/admin' : '/moderator', ShieldCheck]); return <nav className={`mobile-nav ${managementRole ? 'mobile-nav-staff' : ''}`}>{items.map(([label, href, Icon]) => <Link key={href} href={href} prefetch={deferredPrefetchRoutes.has(href) ? false : undefined} className={pathname === href ? 'active' : ''}><Icon/>{label}</Link>)}</nav>; }
+function MobileNav({ pathname, managementRole }: { pathname: string; managementRole: 'super_admin' | 'moderator' | null }) { const items = [['Home', '/dashboard', Home], ['Chat', '/chat', MessageCircle], ['Wallet', '/wallet', Wallet], ['Plans', '/premium', Crown], ['Ranks', '/leaderboard', Trophy], ['Settings', '/settings', Settings]] as Array<[string, string, typeof Home]>; if (managementRole) items.push([managementRole === 'super_admin' ? 'Admin' : 'Moderator', managementRole === 'super_admin' ? '/admin' : '/moderator', ShieldCheck]); return <nav aria-label="Primary navigation" className={`mobile-nav ${managementRole ? 'mobile-nav-staff' : ''}`}>{items.map(([label, href, Icon]) => <Link key={href} href={href} prefetch={deferredPrefetchRoutes.has(href) ? false : undefined} aria-current={pathname === href ? 'page' : undefined} className={pathname === href || (href === '/wallet' && ['/deposit', '/withdraw'].includes(pathname)) ? 'active' : ''}><Icon aria-hidden="true"/>{label}</Link>)}</nav>; }
 
-function AnnouncementTicker() {
+function AnnouncementTicker({promptLibraryEnabled}:{promptLibraryEnabled:boolean}) {
+  const [trending,setTrending]=useState<PromptCard|null>(null);
+  useEffect(()=>{
+    if (!promptLibraryEnabled) return;
+    let active=true;
+    void promptRequest<{announcement:PromptCard|null}>('/api/prompts?announcement=1').then(data=>{if(active) setTrending(data.announcement);}).catch(()=>{});
+    return ()=>{active=false;};
+  },[promptLibraryEnabled]);
   const [announcements, setAnnouncements] = useState(getAnnouncementFeed);
   const [index, setIndex] = useState(0);
   useEffect(() => subscribeAnnouncementFeed(setAnnouncements), []);
   const [selected, setSelected] = useState<Notification | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
-  const ids = announcements.map((item) => item.id).join('|');
+  const total=announcements.length+(trending?1:0);
+  const ids = announcements.map((item) => item.id).join('|')+'|'+(trending?.id??'');
   useEffect(() => { setIndex(0); }, [ids]);
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -565,12 +813,16 @@ function AnnouncementTicker() {
     return () => media.removeEventListener?.('change', update);
   }, []);
   useEffect(() => {
-    if (announcements.length < 2 || reducedMotion) return;
+    if (total < 2 || reducedMotion) return;
     let timer = 0;
-    const start = () => { window.clearInterval(timer); if (document.visibilityState === 'visible') timer = window.setInterval(() => setIndex((current) => (current + 1) % announcements.length), 8000); };
+    const start = () => { window.clearInterval(timer); if (document.visibilityState === 'visible') timer = window.setInterval(() => setIndex((current) => (current + 1) % total), 8000); };
     start(); document.addEventListener('visibilitychange', start);
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', start); };
-  }, [announcements.length, reducedMotion, ids]);
+  }, [total, reducedMotion, ids]);
+  if (trending && index>=announcements.length && !selected) {
+    return <Link className="announcement-ticker" href={'/prompts/'+trending.slug}><BookOpen size={16} aria-hidden="true"/>
+      <span className="announcement-title">Trending AI Prompt · {trending.title}</span><ChevronRight size={16} aria-hidden="true"/></Link>;
+  }
   if (!announcements.length) return null;
   const item = announcements[index] ?? announcements[0];
   const open = async () => {
@@ -591,7 +843,13 @@ function AnnouncementTicker() {
 }
 
 
-function Dashboard({ upgradePrompt, username, entitlements, diamonds, diamondBalanceLoaded, diamondBalanceUnavailable, todayEarned, dailyChats, remainingChats, input, setInput, send, goto, activity, chat }: { upgradePrompt: FreeChatUpgrade | null; username: string; entitlements: EntitlementSummary; diamonds: string; diamondBalanceLoaded: boolean; diamondBalanceUnavailable: boolean; todayEarned: number; dailyChats: number; remainingChats: number; input: string; setInput: (s: string) => void; send: () => void; goto: (s: string) => void; activity: Activity[]; chat: ReturnType<typeof useDailyChat> }) {
+function Dashboard({ promptLibraryEnabled, upgradePrompt, username, entitlements, diamonds, diamondsPerUsdc, daily, activePaidPlans, entitlementUnavailable, retryChat, diamondBalanceLoaded, balanceUnavailable, balanceVerifiedAt, todayEarned, remainingChats, input, setInput, send, goto, activity, chat }: {
+  promptLibraryEnabled: boolean; upgradePrompt: FreeChatUpgrade | null; username: string; entitlements: EntitlementSummary;
+  diamonds: string; diamondsPerUsdc: number | null; daily: DashboardSections['chat'] | null; activePaidPlans: number | null;
+  entitlementUnavailable: boolean; retryChat: () => void; diamondBalanceLoaded: boolean; balanceUnavailable: boolean; balanceVerifiedAt: number | null; todayEarned: number | null;
+  remainingChats: number; input: string; setInput: (s: string) => void; send: () => void; goto: (s: string) => void;
+  activity: Activity[]; chat: ReturnType<typeof useDailyChat>;
+}) {
   const earnMoreNotifications = useEarnMoreNotifications();
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
@@ -600,13 +858,47 @@ function Dashboard({ upgradePrompt, username, entitlements, diamonds, diamondBal
   const resetMinutes = Math.max(0, Math.ceil((nextUtcReset.getTime() - clock) / 60_000));
   const resetCountdown = `${Math.floor(resetMinutes / 60)}h ${resetMinutes % 60}m`;
   const sendDisabled = chat.isGenerating || remainingChats <= 0;
-  return <><AnnouncementTicker/><section className="welcome"><div><p className="eyebrow">Your AI EARN account</p><h2>Welcome back, @{username}</h2><p>Chat with AI and collect diamonds for eligible replies.</p></div><div className="welcome-actions"><Button kind="primary" onClick={() => goto('/chat')}><MessageCircle size={17}/> Open full chat</Button><span className="earn-more-dashboard-action"><Button onClick={() => goto('/earn-more')} ariaLabel={earnMoreNotifications.hasUnreadEarnMore ? 'Earn More — new activities available' : 'Earn More'}><Gamepad2 size={17}/> Earn More</Button>{earnMoreNotifications.hasUnreadEarnMore && <span className="earn-more-dashboard-dot" aria-hidden="true"/>}</span></div></section>
-    <div className="grid2"><div className="card balance"><div className="card-label"><span>Total Diamond Balance</span><Diamond/></div><div className="big-number">{diamondBalanceLoaded ? formatTotalDiamonds(diamonds) : '—'} <span style={{ color: '#a77e00' }}>◆</span></div>{diamondBalanceUnavailable && <div className="card-foot">Balance refresh failed; retrying automatically.</div>}</div><div className="card"><div className="card-label"><span>Diamonds Earned Today</span><Diamond/></div><div className="big-number">+{todayEarned.toLocaleString()}</div><div className="card-foot">Confirmed diamonds credited today · {entitlements.isFreeFallback ? 'Free plan' : `${entitlements.activeSubscriptionCount} active subscriptions`}</div><div className="progress"><span style={{ width: `${Math.min(100, (dailyChats / entitlements.dailyChatLimit) * 100)}%` }}/></div><div className="card-foot" style={{ marginTop: 8 }}>Chats today: {dailyChats} / {entitlements.dailyChatLimit} · <b>{remainingChats} remaining</b></div><div className="card-foot" style={{ marginTop: 5 }}>Daily chat limit resets at 00:00 UTC · in {resetCountdown}</div></div></div>
-    <div className="three"><div className="mini-card"><small>Active subscriptions</small><b>{entitlements.activeSubscriptionCount} active</b></div><div className="mini-card"><small>Combined daily chats</small><b>{entitlements.dailyChatLimit}</b></div><div className="mini-card"><small>{rewardBudgetLabel(entitlements.policyActive)}</small><b>{entitlements.dailyDiamondPotential.toLocaleString()} ◆ max</b><small>Subject to daily and rolling caps. Rewards vary by eligible chat; the remaining budget is shown above.</small></div></div>
-    <div className="actions"><Button kind="primary" onClick={() => goto('/deposit')}><ArrowDownToLine/> Subscribe with USDC</Button><Button onClick={() => goto('/withdraw')}><ArrowUpRight/> Diamond wallet</Button></div>
-    <div className="section-row"><h3 className="section-title">AI Chat</h3><Link href="/chat" className="subtle-link">View Full Chat <ChevronRight size={14}/></Link></div><div className="card chat-card"><div className="assistant-head" style={{ flexWrap: 'wrap' }}><div className="assistant-icon"><Sparkles/></div><div><strong>AI EARN Assistant</strong><small>AI EARN chat · daily history resets at 00:00 UTC</small></div><span style={{ marginLeft: 'auto' }}><Badge>{rewardReplyLabel(entitlements)}</Badge></span></div><div className="dashboard-chat-preview">{chat.latestTwo.length ? chat.latestTwo.map((message) => <div key={message.id} className={`preview-line ${message.role === 'user' ? 'from-user' : ''}`}><strong>{message.role === 'user' ? 'You' : 'AI EARN'}</strong><span>{message.content ? (message.role === 'assistant' ? <ChatMessageContent content={message.content}/> : message.content) : (message.status === 'streaming' ? 'Thinking…' : 'Waiting for response…')}</span></div>) : <div className="bubble">Start a conversation. Your latest two messages will appear here.</div>}</div><FreeChatUpgradePrompt prompt={upgradePrompt} variant="home" goto={goto}/>{chat.error && <div className="error" role="alert" style={{ marginBottom: 10 }}>{chat.error} <Link href="/chat" className="subtle-link">Open full chat to retry</Link></div>}<div className="chat-input"><input className="input" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send(); }} placeholder={sendDisabled ? 'Chat unavailable while generating or at daily limit' : 'Message AI EARN...'} disabled={sendDisabled}/><button className="send" onClick={send} aria-label="Send message" disabled={sendDisabled || !input.trim()}><Send size={17}/></button></div></div>
-    <div className="section-row"><h3 className="section-title">Recent diamond activity</h3><Link href="/rewards" prefetch={false} className="subtle-link">View rewards <ChevronRight size={14}/></Link></div><DailyActivityTable activity={activity}/><p className="footer-note">Chat history is saved to your AI EARN account. Confirmed diamond activity is recorded in your account wallet.</p>
-  </>;
+  const estimate = diamondBalanceLoaded && estimateDiamondUsdc(diamonds, diamondsPerUsdc);
+  const progress = daily && daily.limit > 0 ? Math.min(100, Math.round(daily.used / daily.limit * 100)) : 0;
+  return <div className="account-page dashboard-overview">
+    <AnnouncementTicker promptLibraryEnabled={promptLibraryEnabled}/>
+    <section className="dashboard-welcome">
+      {username ? <><p>Welcome back,</p><h2>@{username}</h2></> : <h2>Welcome back</h2>}<p>Your AI EARN dashboard overview</p>
+    </section>
+    <section className="card dashboard-balance" aria-labelledby="dashboard-balance-heading">
+      <div className="account-row"><h3 id="dashboard-balance-heading">Total Diamond balance</h3><Gem className="account-accent" size={22} aria-hidden="true"/></div>
+      <div className="dashboard-balance-value"><strong className="account-value">{diamondBalanceLoaded ? formatTotalDiamonds(diamonds) : balanceUnavailable ? 'Unavailable' : '…'}</strong>{estimate && <span aria-label={`Estimated value ${estimate}`}>{estimate}</span>}</div>
+      {diamondBalanceLoaded && balanceUnavailable && balanceVerifiedAt !== null && clock - balanceVerifiedAt > 300_000 &&
+        <small className="help">Balance last verified {new Date(balanceVerifiedAt).toLocaleString()}</small>}
+      <dl className="account-pair account-stat-divider">
+        <div><dt>Earned today</dt><dd>{todayEarned !== null ? `+${todayEarned.toLocaleString()} ◆` : '—'}</dd></div>
+        <div><dt>Active paid plans</dt><dd>{activePaidPlans ?? '—'}</dd></div>
+      </dl>
+    </section>
+    <section className="card dashboard-activity" aria-labelledby="dashboard-activity-heading" aria-busy={!daily && !entitlementUnavailable}>
+      <div className="account-row"><h3 id="dashboard-activity-heading" className="section-title">Daily Chat Activity</h3>{daily && <strong className="account-accent">{daily.remaining} left</strong>}</div>
+      {daily ? <>
+        <div className="account-row dashboard-chat-count"><span>{daily.used} of {daily.limit} chats used</span><span>{progress}%</span></div>
+        <progress aria-label="Daily chats used" value={progress} max={100}/>
+        {daily.policyActive && <div className="account-row dashboard-chat-count"><span>Remaining reward budget</span><strong>{daily.budget.toLocaleString()} ◆</strong></div>}
+      </> : entitlementUnavailable
+        ? <p className="help" role="status">Chat allowance is temporarily unavailable. <button type="button" className="subtle-link" onClick={retryChat}>Retry</button></p>
+        : <div className="dashboard-chat-skeleton" role="status" aria-label="Verifying daily chat activity"><span/><span/><span/></div>}
+      <p className="account-inline help"><Clock3 size={14} aria-hidden="true"/> Resets at 00:00 UTC · in {resetCountdown}</p>
+      {daily && <FreeRewardNotice entitlements={entitlements}/>}
+    </section>
+    <div className="account-pair dashboard-actions">
+      <Link className="btn btn-primary" href="/chat"><MessageCircle size={17} aria-hidden="true"/> Open full chat</Link>
+      <span className="earn-more-dashboard-action"><Link className="btn" href="/earn-more" aria-label={earnMoreNotifications.hasUnreadEarnMore ? 'Earn More — new activities available' : 'Earn More'}><Gamepad2 size={17} aria-hidden="true"/> Earn More</Link>{earnMoreNotifications.hasUnreadEarnMore && <span className="earn-more-dashboard-dot" aria-hidden="true"/>}</span>
+    </div>
+    <section className="account-chat" aria-labelledby="dashboard-chat-heading">
+      <h3 id="dashboard-chat-heading" className="section-title">AI Chat</h3><div className="card chat-card"><div className="assistant-head" style={{ flexWrap: 'wrap' }}><div className="assistant-icon"><Sparkles/></div><div><strong>AI EARN Assistant</strong><small>AI EARN chat · daily history resets at 00:00 UTC</small></div><span style={{ marginLeft: 'auto' }}><Badge>{rewardReplyLabel(entitlements)}</Badge></span></div><div className="dashboard-chat-preview">{chat.latestTwo.length ? chat.latestTwo.map((message) => <div key={message.id} className={`preview-line ${message.role === 'user' ? 'from-user' : ''}`}><strong>{message.role === 'user' ? 'You' : 'AI EARN'}</strong><span>{message.content ? (message.role === 'assistant' ? <ChatMessageContent content={message.content}/> : message.content) : (message.status === 'streaming' ? 'Thinking…' : 'Waiting for response…')}</span></div>) : <div className="bubble">Start a conversation. Your latest two messages will appear here.</div>}</div><FreeChatUpgradePrompt prompt={upgradePrompt} variant="home" goto={goto}/>{chat.error && <div className="error" role="alert" style={{ marginBottom: 10 }}>{chat.error} <Link href="/chat" className="subtle-link">Open full chat to retry</Link></div>}<div className="chat-input"><input className="input" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!chat.isGenerating) send(); } }} aria-label="Message AI EARN" placeholder="Message AI EARN…" disabled={remainingChats <= 0}/><button className="send" onClick={send} aria-label="Send message" disabled={sendDisabled || !input.trim()}><Send size={17}/></button></div></div>
+    </section>
+    <section aria-labelledby="dashboard-reward-heading">
+      <div className="account-row"><h3 id="dashboard-reward-heading" className="section-title">Recent Diamond activity</h3><Link href="/wallet" className="subtle-link">My Wallet <ChevronRight size={14}/></Link></div>
+      <DailyActivityTable activity={activity}/>
+    </section>
+  </div>;
 }
 
 function Chat({ upgradePrompt, chat, diamonds, dailyChats, input, setInput, send, entitlements, remainingChats, limitReached, history, setHistory, notify, goto }: { upgradePrompt: FreeChatUpgrade | null; chat: ReturnType<typeof useDailyChat>; diamonds: string; dailyChats: number; input: string; setInput: (s: string) => void; send: () => void; entitlements: EntitlementSummary; remainingChats: number; limitReached: boolean; history: boolean; setHistory: (s: boolean) => void; notify: (s: string) => void; goto: (s: string) => void }) {
@@ -625,7 +917,7 @@ function Chat({ upgradePrompt, chat, diamonds, dailyChats, input, setInput, send
   }, [chat.activeMessages.length]);
   const copyResponse = (content: string) => { void navigator.clipboard?.writeText(content); notify('Response copied'); };
   const activeSource = chat.conversations.find((conversation) => conversation.id === chat.activeConversationId)?.source;
-  return <><div className="pagehead"><h2>AI Chat</h2><p>Your saved conversations from the last 30 days. Daily chat quota resets at 00:00 UTC.</p></div><div className="chat-layout"><aside className={`history ${history ? 'mobile-open' : ''}`}><Button kind="primary" className="btn-wide" onClick={() => { messagesRef.current?.scrollTo({ top: 0 }); chat.newChat(); setInput(''); setHistory(false); }}><Plus size={16}/> New chat</Button><p className="eyebrow" style={{ padding: '4px 10px' }}>SAVED CHATS · 30 DAYS</p>{chat.conversations.length ? chat.conversations.map((conversation) => <div key={conversation.id} className={`history-entry ${chat.activeConversationId === conversation.id ? 'selected' : ''}`}><div className="history-entry-copy"><button className="history-item" onClick={() => { chat.selectConversation(conversation.id); setHistory(false); }}>{conversation.title}</button><small>{conversation.utcDate} UTC{conversation.source === 'legacy' ? ' · Imported browser history (unverified)' : conversation.source === 'unverified' || !conversation.source ? ' · History unverified' : ''}</small></div><button className="history-delete" aria-label={`Delete ${conversation.title}`} onClick={() => { if (window.confirm('Delete this conversation from your AI EARN account?')) void chat.deleteConversation(conversation.id); }}><X size={14}/></button></div>) : <div className="help" style={{ padding: 10 }}>No saved conversations yet.</div>}<div className="notice" style={{ marginTop: 20 }}>Chat history is saved to your AI EARN account. Imported browser chats and records without server proof are marked unverified. Only the most recent 30 days are kept.</div></aside><section className="conversation"><button type="button" className="iconbtn chat-history-pinned" onClick={() => setHistory(!history)} aria-label="Conversation history" title="Conversation history"><Menu size={17}/></button><div ref={messagesRef} className="messages" onScroll={() => { userScrolled.current = true; }}><div className="chat-scroll-top"><div className="chat-assistant-header" style={{ borderBottom: '1px solid #eee', padding: '15px 18px', display: 'flex', alignItems: 'center', gap: 9 }}><div className="assistant-icon" style={{ height: 32, width: 32 }}><Sparkles size={16}/></div><b style={{ fontSize: 14 }}>AI EARN Assistant</b><span style={{ marginLeft: 'auto' }}><Badge>{activeSource === 'legacy' ? 'Imported browser history · unverified' : activeSource === 'unverified' || !activeSource && chat.activeConversationId ? 'History unverified' : activeSource === 'draft' ? 'Saving chat…' : 'AI EARN · response verified'}</Badge></span></div><div className="chat-quota"><span><b>Diamond balance:</b> {formatTotalDiamonds(diamonds)} ◆</span><span><b>Chats Today:</b> {dailyChats} / {entitlements.dailyChatLimit}</span><span><b>Remaining Chats:</b> {remainingChats}</span><span>{rewardReplyLabel(entitlements)}</span><span><b>{rewardBudgetLabel(entitlements.policyActive)}:</b> {entitlements.dailyDiamondPotential.toLocaleString()} ◆</span><span><b>Active plans:</b> {entitlements.activeSubscriptionCount} active</span></div></div>{chat.activeMessages.length ? chat.activeMessages.map((message) => <div key={message.id} className={`message ${message.role === 'user' ? 'user' : ''}`}><small>{message.role === 'user' ? 'You' : 'AI EARN Assistant'} · {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>{message.content ? (message.role === 'assistant' ? <ChatMessageContent content={message.content}/> : message.content) : (message.status === 'streaming' ? <span className="typing-indicator">Thinking<span>…</span></span> : '')}{message.status === 'failed' && <div className="message-error">Response failed. {(activeSource === 'verified' || activeSource === 'draft') && message.role === 'user' && <button onClick={() => void chat.retryMessage(message.id, entitlements.policyActive ? dailyChats + remainingChats : entitlements.dailyChatLimit)}>Retry</button>}</div>}{message.status === 'stopped' && <div className="message-error">Generation stopped. {(activeSource === 'verified' || activeSource === 'draft') && message.role === 'user' && <button onClick={() => void chat.retryMessage(message.id, entitlements.policyActive ? dailyChats + remainingChats : entitlements.dailyChatLimit)}>Retry</button>}</div>}{message.role === 'assistant' && message.content && <button className="message-copy" onClick={() => copyResponse(message.content)} aria-label="Copy response"><Copy size={14}/> Copy</button>}</div>) : <div className="chat-empty"><div className="assistant-icon"><Sparkles/></div><h3>Start a new conversation</h3><p>Ask anything to begin your daily chat with AI EARN.</p></div>}{chat.error && <div className="notice" role="alert">{chat.error}</div>}<FreeChatUpgradePrompt prompt={upgradePrompt} variant="full" goto={goto}/>{limitReached && !upgradePrompt && entitlements.dailyChatLimit > 0 && <div className="notice">Your eligible reward chat capacity has been used. Check your daily and subscription reward limits.</div>}</div><div className="composer"><textarea className="input" rows={1} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder={limitReached ? 'Daily chat limit reached' : 'Ask anything...'} disabled={limitReached || chat.isGenerating}/>{chat.isGenerating ? <button className="send stop-send" onClick={chat.stopGeneration} aria-label="Stop generation"><X size={18}/></button> : <button className="send" onClick={send} aria-label="Send" disabled={limitReached || !input.trim()}><Send size={18}/></button>}</div></section></div></>;
+  return <><div className="pagehead"><h2>AI Chat</h2><p>Your saved conversations from the last 30 days. Daily chat quota resets at 00:00 UTC.</p></div><div className="chat-layout"><aside className={`history ${history ? 'mobile-open' : ''}`}><Button kind="primary" className="btn-wide" onClick={() => { messagesRef.current?.scrollTo({ top: 0 }); chat.newChat(); setInput(''); setHistory(false); }}><Plus size={16}/> New chat</Button><p className="eyebrow" style={{ padding: '4px 10px' }}>SAVED CHATS · 30 DAYS</p>{chat.conversations.length ? chat.conversations.map((conversation) => <div key={conversation.id} className={`history-entry ${chat.activeConversationId === conversation.id ? 'selected' : ''}`}><div className="history-entry-copy"><button className="history-item" onClick={() => { chat.selectConversation(conversation.id); setHistory(false); }}>{conversation.title}</button><small>{conversation.utcDate} UTC{conversation.source === 'legacy' ? ' · Imported browser history (unverified)' : conversation.source === 'unverified' || !conversation.source ? ' · History unverified' : ''}</small></div><button className="history-delete" aria-label={`Delete ${conversation.title}`} onClick={() => { if (window.confirm('Delete this conversation from your AI EARN account?')) void chat.deleteConversation(conversation.id); }}><X size={14}/></button></div>) : <div className="help" style={{ padding: 10 }}>No saved conversations yet.</div>}<div className="notice" style={{ marginTop: 20 }}>Chat history is saved to your AI EARN account. Imported browser chats and records without server proof are marked unverified. Only the most recent 30 days are kept.</div></aside><section className="conversation"><button type="button" className="iconbtn chat-history-pinned" onClick={() => setHistory(!history)} aria-label="Conversation history" title="Conversation history"><Menu size={17}/></button><div ref={messagesRef} className="messages" onScroll={() => { userScrolled.current = true; }}><div className="chat-scroll-top"><div className="chat-assistant-header" style={{ borderBottom: '1px solid #eee', padding: '15px 18px', display: 'flex', alignItems: 'center', gap: 9 }}><div className="assistant-icon" style={{ height: 32, width: 32 }}><Sparkles size={16}/></div><b style={{ fontSize: 14 }}>AI EARN Assistant</b><span style={{ marginLeft: 'auto' }}><Badge>{activeSource === 'legacy' ? 'Imported browser history · unverified' : activeSource === 'unverified' || !activeSource && chat.activeConversationId ? 'History unverified' : activeSource === 'draft' ? 'Saving chat…' : 'AI EARN · response verified'}</Badge></span></div><div className="chat-quota"><span><b>Diamond balance:</b> {formatTotalDiamonds(diamonds)} ◆</span><span><b>Chats Today:</b> {dailyChats} / {entitlements.dailyChatLimit}</span><span><b>Remaining Chats:</b> {remainingChats}</span><span>{rewardReplyLabel(entitlements)}</span><span><b>{rewardBudgetLabel(entitlements.policyActive)}:</b> {entitlements.dailyDiamondPotential.toLocaleString()} ◆</span><span><b>Active plans:</b> {entitlements.activeSubscriptionCount} active</span></div></div>{chat.activeMessages.length ? chat.activeMessages.map((message) => <div key={message.id} className={`message ${message.role === 'user' ? 'user' : ''}`}><small>{message.role === 'user' ? 'You' : 'AI EARN Assistant'} · {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>{message.content ? (message.role === 'assistant' ? <ChatMessageContent content={message.content}/> : message.content) : (message.status === 'streaming' ? <span className="typing-indicator">Thinking<span>…</span></span> : '')}{message.status === 'failed' && <div className="message-error">Response failed. {(activeSource === 'verified' || activeSource === 'draft') && message.role === 'user' && <button onClick={() => void chat.retryMessage(message.id, entitlements.policyActive ? dailyChats + remainingChats : entitlements.dailyChatLimit)}>Retry</button>}</div>}{message.status === 'stopped' && <div className="message-error">Generation stopped. {(activeSource === 'verified' || activeSource === 'draft') && message.role === 'user' && <button onClick={() => void chat.retryMessage(message.id, entitlements.policyActive ? dailyChats + remainingChats : entitlements.dailyChatLimit)}>Retry</button>}</div>}{message.role === 'assistant' && message.content && <button className="message-copy" onClick={() => copyResponse(message.content)} aria-label="Copy response"><Copy size={14}/> Copy</button>}</div>) : <div className="chat-empty"><div className="assistant-icon"><Sparkles/></div><h3>Start a new conversation</h3><p>Ask anything to begin your daily chat with AI EARN.</p></div>}{chat.error && <div className="notice" role="alert">{chat.error}</div>}<FreeChatUpgradePrompt prompt={upgradePrompt} variant="full" goto={goto}/>{limitReached && !upgradePrompt && entitlements.dailyChatLimit > 0 && <div className="notice">Your eligible reward chat capacity has been used. Check your daily and subscription reward limits.</div>}</div><div className="composer"><textarea className="input" rows={1} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!chat.isGenerating) send(); } }} placeholder={limitReached ? 'Daily chat limit reached' : 'Ask anything...'} disabled={limitReached}/>{chat.isGenerating && <button className="send stop-send" onClick={chat.stopGeneration} aria-label="Stop generation"><X size={18}/></button>}<button className="send" onClick={send} aria-label="Send" disabled={limitReached || chat.isGenerating || !input.trim()}><Send size={18}/></button></div></section></div></>;
 }
 
 function ActivityTable({ activity }: { activity: Activity[] }) { return <div className="tablewrap"><table className="table"><thead><tr><th>Activity</th><th>Date (UTC)</th><th>Diamonds</th><th>Status</th></tr></thead><tbody>{activity.length ? activity.map((item) => <tr key={item.id}><td>{item.type}</td><td>{item.when}</td><td>+{item.diamonds} ◆</td><td><Badge>{item.status}</Badge></td></tr>) : <tr><td colSpan={4} style={{ color: '#888' }}>No diamond activity yet. Complete an eligible chat to see an activity event.</td></tr>}</tbody></table></div>; }
@@ -647,70 +939,77 @@ function FreeRewardNotice({ entitlements }: { entitlements: EntitlementSummary }
   return <p className="notice" role="status">Your Free reward limit for the current rolling 30-day period has been reached. Free rewards will become available again as earlier earnings leave the 30-day window. Existing balances are untouched. Paid reward buckets remain independently eligible.{entitlements.freeNextEligibleAt && <> Next Free eligibility estimate: {new Date(entitlements.freeNextEligibleAt).toLocaleString()}.</>}</p>;
 }
 
-function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plansError, retryPlans, entitlements, subscriptions, setSelectedPlan, goto }: { plans: MembershipPlan[]; promotions: PublicSubscriptionPromotion[]; plansAvailable: boolean; plansLoading: boolean; plansError: string; retryPlans: () => Promise<void>; entitlements: EntitlementSummary; subscriptions: Array<{ id: string; planId: string; status: string; activatedAt: string; expiresAt: string }>; setSelectedPlan: (id: PlanId) => void; goto: (s: string) => void }) {
-  const activePlanIds = new Set(entitlements.activeSubscriptions.map((subscription) => subscription.planId));
-  if (plansLoading) return <><div className="pagehead"><h2>Membership plans</h2><p>Review Free and paid reward contributions and their daily totals.</p></div><DiamondLoader mode="content" size="small" message="Loading plans"/></>;
-  if (!plansAvailable) return <><div className="pagehead"><h2>Membership plans</h2><p>Review Free and paid reward contributions and their daily totals.</p></div><div className="notice" role="alert">{plansError.startsWith('PLAN_CATALOG_CONFIGURATION_MISSING') ? 'Membership plans are temporarily unavailable while service configuration is updated.' : plansError ? 'Plan details could not be loaded.' : 'Plan details are unavailable right now.'}{plansError && <small className="help" style={{ display: 'block', marginTop: 8 }}>Reference: {plansError}</small>}<div className="actions" style={{ marginTop: 12 }}><Button onClick={() => void retryPlans()}>Try again</Button></div></div></>;
+function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plansError, retryPlans, entitlements, entitlementsLoaded, subscriptions, setSelectedPlan, goto }: { plans: MembershipPlan[]; promotions: PublicSubscriptionPromotion[]; plansAvailable: boolean; plansLoading: boolean; plansError: string; retryPlans: () => Promise<void>; entitlements: EntitlementSummary; entitlementsLoaded: boolean; subscriptions: Array<{ id: string; planId: string; status: string; activatedAt: string; expiresAt: string }>; setSelectedPlan: (id: PlanId) => void; goto: (s: string) => void }) {
+  const activePlans = new Map(entitlements.activeSubscriptions.map(subscription => [subscription.planId, subscription]));
+  if (plansLoading) return <><div className="pagehead"><h2>Choose your plan</h2><p>Unlock more chats and eligible Diamond rewards.</p></div><DiamondLoader mode="content" size="small" message="Loading plans"/></>;
+  if (!plansAvailable) return <><div className="pagehead"><h2>Choose your plan</h2><p>Unlock more chats and eligible Diamond rewards.</p></div><div className="notice" role="alert">{plansError.startsWith('PLAN_CATALOG_CONFIGURATION_MISSING') ? 'Membership plans are temporarily unavailable while service configuration is updated.' : plansError ? 'Plan details could not be loaded.' : 'Plan details are unavailable right now.'}{plansError && <small className="help" style={{ display: 'block', marginTop: 8 }}>Reference: {plansError}</small>}<div className="actions" style={{ marginTop: 12 }}><Button onClick={() => void retryPlans()}>Try again</Button></div></div></>;
   const slotFull = entitlements.activeSubscriptionCount >= 3;
   const effectiveAt = plans.find((item) => item.rewardPolicyEffectiveAt)?.rewardPolicyEffectiveAt;
-  return <>
-    <div className="pagehead"><h2>Membership plans</h2><p>Different paid plans can be active together. Each paid plan lasts exactly 30 days.</p></div>
-    <div className="notice"><b>Different paid plans can be active together. Each paid plan lasts exactly 30 days.</b><br/>You can have up to 3 different paid plans active at once. When a plan expires, you can purchase another plan immediately. {entitlements.policyActive ? 'Your Free plan is included once and does not count toward this limit.' : 'Versioned Free inheritance is not active yet; current subscription terms apply.'}</div>
-    {plans.some((item) => item.rewardPolicyUpcoming) && effectiveAt && <div className="notice" style={{ marginTop: 12 }} role="status">A reward policy change is scheduled for {new Date(effectiveAt).toLocaleString(undefined, { timeZone: 'UTC' })} UTC. The table shows current rewards until that time.</div>}
-    <div className="three" style={{ marginTop: 18 }}>
-      <div className="mini-card"><small>Active paid plans</small><b>{entitlements.activeSubscriptionCount}/3</b></div>
-      <div className="mini-card"><small>Daily chats available now</small><b>{entitlements.dailyChatLimit}</b></div>
-      <div className="mini-card"><small>Diamonds available today</small><b>{entitlements.dailyDiamondPotential.toLocaleString()} ◆</b></div>
-    </div>
-    <div className="plan-grid" style={{ marginTop: 20 }}>{plans.map((item) => {
+  return <div className="account-page membership-page">
+    <div className="pagehead"><h2>Choose your plan</h2><p>Unlock more chats and eligible Diamond rewards.</p></div>
+    <section className="card" aria-labelledby="membership-summary-heading">
+      <h3 id="membership-summary-heading" className="section-title">Your Membership</h3>
+      <dl className="membership-summary">
+        <div><dt>Active paid plans</dt><dd>{entitlementsLoaded ? `${entitlements.activeSubscriptionCount} of 3` : '—'}</dd></div>
+        <div><dt>Combined chats/day</dt><dd>{entitlementsLoaded ? entitlements.dailyChatLimit.toLocaleString() : '—'}</dd></div>
+        <div><dt>Reward budget left</dt><dd>{entitlementsLoaded && entitlements.policyActive ? `${entitlements.dailyDiamondPotential.toLocaleString()} ◆` : '—'}</dd></div>
+      </dl>
+      <p className="help">{entitlements.policyActive ? 'Free is included once and uses no paid slot.' : 'Free uses no paid slot. Current subscription terms apply.'}</p>
+      {slotFull && <p className="notice" role="status">All three paid slots are in use. You can add another plan when a slot opens.</p>}
+    </section>
+    {plans.some((item) => item.rewardPolicyUpcoming) && effectiveAt && <div className="notice" role="status">A reward policy change is scheduled for {new Date(effectiveAt).toLocaleString(undefined, { timeZone: 'UTC' })} UTC. The cards show current benefits.</div>}
+    <div className="plan-grid">{plans.map((item) => {
       const isFree = item.id === 'free';
-      const current = !isFree && activePlanIds.has(item.id as Exclude<PlanId, 'free'>);
-      const actionState = current ? 'active' : isFree ? 'included' : !item.enabled ? 'unavailable' : slotFull ? 'limit' : 'available';
+      const current = isFree ? undefined : activePlans.get(item.id as Exclude<PlanId, 'free'>);
+      const actionState = current ? 'active' : isFree ? 'included' : !item.enabled ? 'unavailable' : slotFull ? 'limit' : entitlementsLoaded ? 'available' : 'checking';
       const expired = !isFree && !current && subscriptions.some((subscription) => subscription.planId === item.id &&
         (subscription.status === 'expired' || Date.parse(subscription.expiresAt) <= Date.now()));
       const popular = item.id === 'pro';
       const offer = promotions.find((promotion) => promotion.planId === item.id);
       const discountCents = !offer ? 0 : offer.discountType === 'percentage' ? Math.floor(item.monthlyPriceUsdc * 100 * offer.discountValue / 100) : Math.round(offer.discountValue * 100);
       const sale = item.monthlyPriceUsdc * 100 - discountCents;
-      const paidChats = item.paidChatsPerUtcDay ?? (isFree ? 0 : item.maxChatsPerUtcDay);
       const totalChats = item.totalChatsPerUtcDay ?? item.maxChatsPerUtcDay;
-      const totalDiamonds = item.totalDiamondsPerUtcDay ?? (item.diamondsPerEligibleChat * item.maxChatsPerUtcDay);
+      const totalDiamonds = item.totalDiamondsPerUtcDay ?? item.diamondsPerEligibleChat * item.maxChatsPerUtcDay;
+      const includesFree = !isFree && item.paidChatsPerUtcDay != null && item.dailyDiamondBudget != null &&
+        item.totalChatsPerUtcDay != null && item.totalDiamondsPerUtcDay != null;
       const canBuy = actionState === 'available';
-      return <article key={item.id} className={`card plan ${popular ? 'featured' : ''}`}>
-        {popular && <span className="badge">POPULAR</span>}
-        <div className="card-label"><span>{item.name.toUpperCase()}</span>{isFree ? <Badge good>Always included</Badge> : current ? <Badge good>Active</Badge> : expired ? <Badge>Expired</Badge> : canBuy ? <Badge>Available</Badge> : null}{offer && <Badge>{offer.discountType === 'percentage' ? `${offer.discountValue}% OFF` : `$${offer.discountValue} OFF`}</Badge>}{!item.enabled && <Badge>Unavailable</Badge>}</div>
-        <h3 style={{ font: '800 25px Manrope', margin: '13px 0 0' }}>{item.name}</h3>
-        <p className="plan-price">{offer ? <><s>${item.monthlyPriceUsdc}</s> <b>${(sale / 100).toFixed(2)}</b></> : isFree ? '$0' : `$${item.monthlyPriceUsdc}`} <small>{isFree ? 'USDC · always included' : 'USDC / 30 days'}</small></p>
-        {offer && <small className="help">{offer.bannerText || offer.name} · ends {new Date(offer.endAt).toLocaleDateString()}</small>}
-        <hr className="divider"/>
-        <div className="plan-stat"><span>{isFree ? 'Free chats / day' : 'Paid chats / day'}</span><b>{isFree ? totalChats : paidChats}</b></div>
-        <div className="plan-stat"><span>{entitlements.policyActive ? 'Total chats / day (Free included once)' : 'Daily chats under current terms'}</span><b>{totalChats}</b></div>
-        <div className="plan-stat"><span>Diamonds contributed / day</span><b>{isFree ? totalDiamonds : item.dailyDiamondBudget ?? totalDiamonds} ◆</b></div>
-        {!isFree && <div className="plan-stat"><span>{entitlements.policyActive ? 'Total diamonds / day with Free' : 'Total diamonds / day'}</span><b>{totalDiamonds} ◆</b></div>}
+      return <article key={item.id} className={`card plan membership-plan ${popular ? 'featured' : ''}`}>
+        <div className="account-row membership-plan-heading">
+          <h3>{item.name}</h3>
+          <div>{popular && <Badge>Popular</Badge>}{isFree ? <Badge good>Included</Badge> : current ? <Badge good>Active</Badge> : !item.enabled ? <Badge>Unavailable</Badge> : canBuy ? <Badge>Available</Badge> : slotFull ? <Badge>Slots full</Badge> : null}</div>
+        </div>
+        <p className="plan-price">{offer ? <><s>${item.monthlyPriceUsdc}</s> <b>${(sale / 100).toFixed(2)}</b></> : isFree ? '$0' : `$${item.monthlyPriceUsdc}`} <small>{isFree ? 'USDC' : 'USDC / 30 days'}</small></p>
+        {offer && <small className="help">{offer.discountType === 'percentage' ? `${offer.discountValue}% off` : `$${offer.discountValue} off`} · {offer.bannerText || offer.name} · ends {new Date(offer.endAt).toLocaleDateString()}</small>}
+        <dl className="account-pair membership-plan-benefits">
+          <div><dt>Total chats/day</dt><dd>{totalChats.toLocaleString()}</dd>{includesFree && <small>{item.paidChatsPerUtcDay} {item.name} + {totalChats - item.paidChatsPerUtcDay!} Free</small>}</div>
+          <div><dt>Eligible Diamonds/day</dt><dd>{totalDiamonds.toLocaleString()} ◆</dd>{includesFree && <small>{item.dailyDiamondBudget} {item.name} + {totalDiamonds - item.dailyDiamondBudget!} Free</small>}</div>
+        </dl>
         <div className="plan-stat"><span>Referral limit</span><b>{item.referralLimit === null ? 'Unlimited' : item.referralLimit}</b></div>
+        {current && <p className="help">Expires {new Date(current.expiresAt).toLocaleString()}</p>}
+        {expired && <p className="help">Previous subscription expired.</p>}
         {actionState === 'active' ? <Button className="btn-wide plan-action-disabled" disabled>Active subscription</Button>
           : actionState === 'included' ? <Button className="btn-wide plan-action-disabled" disabled>Always included</Button>
             : actionState === 'unavailable' ? <Button className="btn-wide plan-action-disabled" disabled>Unavailable</Button>
               : actionState === 'limit' ? <Button className="btn-wide plan-action-disabled" disabled>Plan limit reached</Button>
+                : actionState === 'checking' ? <Button className="btn-wide plan-action-disabled" disabled>Eligibility unavailable</Button>
                 : <Button kind="primary" className="btn-wide plan-action-available" onClick={() => { setSelectedPlan(item.id); goto('/deposit'); }}>Add subscription</Button>}
       </article>;
     })}</div>
-    <div className="card" style={{ marginTop: 20 }}><h3 className="section-title">Active subscription details</h3>
-      {entitlements.activeSubscriptions.length ? <div className="subscription-list">{entitlements.activeSubscriptions.map((subscription) => <div className="subscription-row" key={subscription.id}>
-        <div><b>{subscription.planName}</b><span>{subscription.dailyChatLimit} paid chats/day · {subscription.dailyDiamondBudget ?? 0} paid diamonds/day</span></div>
-        <div><small>Expires at</small><b>{new Date(subscription.expiresAt).toLocaleString()}</b></div>
-      </div>)}</div> : <div className="notice" style={{ marginTop: 15 }}>Free is always included and provides {plans.find((plan) => plan.id === 'free')?.totalChatsPerUtcDay ?? plans.find((plan) => plan.id === 'free')?.maxChatsPerUtcDay} chats and {plans.find((plan) => plan.id === 'free')?.totalDiamondsPerUtcDay ?? (plans.find((plan) => plan.id === 'free')?.maxChatsPerUtcDay ?? 0) * (plans.find((plan) => plan.id === 'free')?.diamondsPerEligibleChat ?? 0)} diamonds per UTC day, subject to its rolling 30-day reward cap.</div>}
-    </div>
+    <details className="card membership-rules">
+      <summary>How subscriptions work</summary>
+      <p>Up to three different paid plans can run at the same time. Each lasts 30 days and expires independently. You can purchase an eligible plan when a slot opens.</p>
+      <p>{entitlements.policyActive ? 'Each paid card shows that plan paired with Free. Your combined allowance counts Free once. Diamond rewards depend on eligibility and applicable caps.' : 'The cards show current plan allowances. Free applies when you have no active paid plan under the current reward policy.'}</p>
+    </details>
     {subscriptions.some((subscription) => subscription.status !== 'active' || Date.parse(subscription.expiresAt) <= Date.now()) && <div className="card" style={{ marginTop: 16 }}>
       <h3 className="section-title">Subscription history</h3><div className="subscription-list">{subscriptions.filter((subscription) => subscription.status !== 'active' || Date.parse(subscription.expiresAt) <= Date.now()).map((subscription) => <div className="subscription-row" key={subscription.id}>
         <div><b>{plans.find((plan) => plan.id === subscription.planId)?.name ?? subscription.planId}</b><span>{new Date(subscription.activatedAt).toLocaleString()} – {new Date(subscription.expiresAt).toLocaleString()}</span></div>
         <div><small>Status</small><b>{Date.parse(subscription.expiresAt) <= Date.now() ? 'Expired' : subscription.status}</b></div>
       </div>)}</div>
     </div>}
-  </>;
+  </div>;
 }
 
-function Deposit({ plans, plansAvailable, plansLoading, plansError, retryPlans, selectedPlan, setSelectedPlan, status, setStatus, notify, copy, goto }: { plans: MembershipPlan[]; plansAvailable: boolean; plansLoading: boolean; plansError: string; retryPlans: () => Promise<void>; selectedPlan: PlanId; setSelectedPlan: (id: PlanId) => void; status: string; setStatus: (s: string) => void; notify: (s: string) => void; copy: (s: string) => void; goto: (path: string) => void }) {
+function Deposit({ plans, plansAvailable, plansLoading, plansError, retryPlans, selectedPlan, setSelectedPlan, status, setStatus, notify, copy }: { plans: MembershipPlan[]; plansAvailable: boolean; plansLoading: boolean; plansError: string; retryPlans: () => Promise<void>; selectedPlan: PlanId; setSelectedPlan: (id: PlanId) => void; status: string; setStatus: (s: string) => void; notify: (s: string) => void; copy: (s: string) => void }) {
   const [intent, setIntent] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState(false);
   const [txSignature, setTxSignature] = useState('');
@@ -718,7 +1017,7 @@ function Deposit({ plans, plansAvailable, plansLoading, plansError, retryPlans, 
   const [promoCode, setPromoCode] = useState('');
   const [showManualReview, setShowManualReview] = useState(false);
   const [clockMs, setClockMs] = useState(() => Date.now());
-  useEffect(() => { if (intent?.status === 'approved') window.dispatchEvent(new Event('diamond-wallet-changed')); }, [intent?.status]);
+  useEffect(() => { if (intent?.status === 'approved') window.dispatchEvent(new Event('subscription-entitlements-changed')); }, [intent?.status]);
   const paidPlans = plans.filter((item) => item.enabled && item.monthlyPriceUsdc > 0);
   const chosen = paidPlans.find((item) => item.id === selectedPlan) ?? paidPlans[0] ?? null;
   useEffect(() => {
@@ -816,10 +1115,10 @@ function Deposit({ plans, plansAvailable, plansLoading, plansError, retryPlans, 
   })();
   if (plansLoading) return <><div className="pagehead"><h2>Subscribe with USDC</h2><p>Pay the exact quoted amount for automatic plan activation.</p></div><DiamondLoader mode="content" size="small" message="Loading plans"/></>;
   if (!plansAvailable) return <><div className="pagehead"><h2>Subscribe with USDC</h2><p>Pay the exact quoted amount for automatic plan activation.</p></div><div className="notice" role="alert">{plansError.startsWith('PLAN_CATALOG_CONFIGURATION_MISSING') ? 'Subscription payments are temporarily unavailable while service configuration is updated.' : plansError ? 'Subscription plan settings could not be loaded.' : 'Subscription plan settings are unavailable.'}{plansError && <small className="help" style={{ display: 'block', marginTop: 8 }}>Reference: {plansError}</small>}<div className="actions" style={{ marginTop: 12 }}><Button onClick={() => void retryPlans()}>Try again</Button></div></div></>;
-  return <><div className="pagehead"><h2>Subscribe with USDC</h2><p>Pay the exact server verified quote for automatic plan activation.</p></div><div className="mobile-shortcuts mobile-wallet-shortcut"><div><b>Wallet</b><span>Your wallet actions are here.</span></div><Button onClick={() => goto('/withdraw')}><ArrowUpRight size={16}/> Withdraw diamonds</Button></div>{!plansAvailable || !chosen ? <div className="notice">Subscription plan settings are unavailable. Try again shortly.</div> : <div className="grid2"><section className="card form-card" style={{ maxWidth: 'none' }}><h3 className="section-title" style={{ marginBottom: 20 }}>Payment request</h3><div className="form"><div className="field"><label>Membership plan</label><select className="input" value={chosen.id} disabled={Boolean(intent)} onChange={(e) => setSelectedPlan(e.target.value as PlanId)}>{paidPlans.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.monthlyPriceUsdc} USDC / 30 days</option>)}</select></div><Field label="Regular plan price" value={`${chosen.monthlyPriceUsdc.toFixed(2)} USDC`} disabled/>{!intent && <Field label="Promotion code (optional)" value={promoCode} onChange={setPromoCode} placeholder="Enter a coupon code"/>}<Field label="Network" value="Solana mainnet-beta" disabled/>{intent ? <><div className="notice"><b>Regular price: ${(Number(intent.regular_price_usd_cents || chosen.monthlyPriceUsdc * 100)/100).toFixed(2)} USDC</b>{Number(intent.discount_amount_usd_cents || 0) > 0 && <><br/><b>Promotion discount: −${(Number(intent.discount_amount_usd_cents)/100).toFixed(2)} USDC</b><br/><b>Final subscription price: ${(Number(intent.final_price_usd_cents)/100).toFixed(2)} USDC</b></>}</div><div className="payment-amount-panel" role="status"><span>Exact USDC amount to deposit</span><strong>{amount ? `${amount} USDC` : "Unavailable"}</strong><p>Send this exact amount of native USDC on Solana mainnet for faster automatic verification. Different amounts may need manual review.</p><Button disabled={!amount} onClick={() => { if (amount) void copy(amount); }}>Copy exact USDC amount</Button></div><Field label="Deposit address" value={String(intent.receiving_wallet || '')} disabled help="Send native USDC on Solana mainnet to this address."/>{(paymentStatus === 'pending' || paymentStatus === 'expired') && <div className="form"><small className="help">After sending the exact USDC amount, tap below to check the finalized Solana transfer.</small><Button disabled={busy} onClick={() => void checkOnchainPayment()}>{busy ? "Checking recent transfers…" : "I’ve paid — check Solana"}</Button><small className="help">Only an exact verified match can activate automatically.</small></div>}<div className="section-row"><Badge good={paymentStatus === 'approved'}>{paymentStatus === 'approved' ? 'Plan active' : paymentStatus.replaceAll('_',' ')}</Badge><small aria-live="off">{remainingSeconds === 0 ? "Expired" : `Expires in ${countdown}`}</small></div>{paymentStatus !== "approved" && <><button type="button" className="btn payment-manual-review-toggle" aria-expanded={showManualReview} onClick={() => setShowManualReview((open) => !open)}>{showManualReview ? "Close manual review" : "Submit a transaction hash or deposit wallet for manual review (optional)"}</button>{showManualReview && <div className="payment-manual-review form" style={{ marginTop: 12 }}><p className="help">Use this only if automatic detection missed your transfer, the sent amount differed, or your payment has not appeared after 30 minutes.</p><Field label="Transaction hash / signature" placeholder="Paste the transaction signature from your wallet" value={txSignature} onChange={setTxSignature} help="A finalized transaction signature lets us verify your transfer."/><Button disabled={busy || !txSignature.trim()} onClick={() => void submitForReview()}>{busy ? "Verifying…" : "Submit transaction for review"}</Button><div className="field"><label htmlFor="payment-sender-details">Other sender or transfer information</label><textarea id="payment-sender-details" className="input" rows={5} maxLength={3000} value={senderDetails} onChange={(event) => setSenderDetails(event.target.value)} placeholder="For example: exchange or wallet used, sender wallet address, withdrawal reference, amount sent, and approximate date and time."/><small className="help">The administrator will also receive your account email and username. Do not include passwords, recovery phrases, or private keys.</small></div><Button disabled={busy || senderDetails.trim().length < 10} onClick={() => void submitSenderDetails()}>{busy ? "Submitting…" : "Send information for manual review"}</Button></div>}</>}<div className="actions"><Button onClick={() => copy(String(intent.receiving_wallet || ''))}>Copy deposit address</Button><Button onClick={() => { setIntent(null); setTxSignature(''); setStatus(''); }}>New request</Button></div></> : <Button kind="primary" className="btn-wide" disabled={busy} onClick={() => void createRequest()}>{busy ? 'Creating verified quote…' : `Create ${chosen.name} payment request`}</Button>}{status && <div className="notice" role="status">{status}</div>}</div></section><div className="card"><h3 className="section-title">How deposit review works</h3><p className="help" style={{ lineHeight: 1.75 }}>Exact, verified payments activate the plan automatically after Solana finalizes the transfer. If the amount does not match, submit the transaction signature and an administrator will review it; the target is within 24 hours.</p><div className="notice">Only send native USDC on Solana mainnet to the address shown for your active request. Copy the exact amount to avoid delays.</div></div></div>}</>;
+  return <><div className="pagehead"><h2>Subscribe with USDC</h2><p>Pay the exact server verified quote for automatic plan activation.</p></div><div className="mobile-shortcuts mobile-wallet-shortcut"><div><b>Wallet</b><span>Your wallet actions are here.</span></div><Link className="btn" href="/wallet"><Wallet size={16}/> My Wallet</Link></div>{!plansAvailable || !chosen ? <div className="notice">Subscription plan settings are unavailable. Try again shortly.</div> : <div className="grid2"><section className="card form-card" style={{ maxWidth: 'none' }}><h3 className="section-title" style={{ marginBottom: 20 }}>Payment request</h3><div className="form"><div className="field"><label>Membership plan</label><select className="input" value={chosen.id} disabled={Boolean(intent)} onChange={(e) => setSelectedPlan(e.target.value as PlanId)}>{paidPlans.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.monthlyPriceUsdc} USDC / 30 days</option>)}</select></div><Field label="Regular plan price" value={`${chosen.monthlyPriceUsdc.toFixed(2)} USDC`} disabled/>{!intent && <Field label="Promotion code (optional)" value={promoCode} onChange={setPromoCode} placeholder="Enter a coupon code"/>}<Field label="Network" value="Solana mainnet-beta" disabled/>{intent ? <><div className="notice"><b>Regular price: ${(Number(intent.regular_price_usd_cents || chosen.monthlyPriceUsdc * 100)/100).toFixed(2)} USDC</b>{Number(intent.discount_amount_usd_cents || 0) > 0 && <><br/><b>Promotion discount: −${(Number(intent.discount_amount_usd_cents)/100).toFixed(2)} USDC</b><br/><b>Final subscription price: ${(Number(intent.final_price_usd_cents)/100).toFixed(2)} USDC</b></>}</div><div className="payment-amount-panel" role="status"><span>Exact USDC amount to deposit</span><strong>{amount ? `${amount} USDC` : "Unavailable"}</strong><p>Send this exact amount of native USDC on Solana mainnet for faster automatic verification. Different amounts may need manual review.</p><Button disabled={!amount} onClick={() => { if (amount) void copy(amount); }}>Copy exact USDC amount</Button></div><Field label="Deposit address" value={String(intent.receiving_wallet || '')} disabled help="Send native USDC on Solana mainnet to this address."/>{(paymentStatus === 'pending' || paymentStatus === 'expired') && <div className="form"><small className="help">After sending the exact USDC amount, tap below to check the finalized Solana transfer.</small><Button disabled={busy} onClick={() => void checkOnchainPayment()}>{busy ? "Checking recent transfers…" : "I’ve paid — check Solana"}</Button><small className="help">Only an exact verified match can activate automatically.</small></div>}<div className="section-row"><Badge good={paymentStatus === 'approved'}>{paymentStatus === 'approved' ? 'Plan active' : paymentStatus.replaceAll('_',' ')}</Badge><small aria-live="off">{remainingSeconds === 0 ? "Expired" : `Expires in ${countdown}`}</small></div>{paymentStatus !== "approved" && <><button type="button" className="btn payment-manual-review-toggle" aria-expanded={showManualReview} onClick={() => setShowManualReview((open) => !open)}>{showManualReview ? "Close manual review" : "Submit a transaction hash or deposit wallet for manual review (optional)"}</button>{showManualReview && <div className="payment-manual-review form" style={{ marginTop: 12 }}><p className="help">Use this only if automatic detection missed your transfer, the sent amount differed, or your payment has not appeared after 30 minutes.</p><Field label="Transaction hash / signature" placeholder="Paste the transaction signature from your wallet" value={txSignature} onChange={setTxSignature} help="A finalized transaction signature lets us verify your transfer."/><Button disabled={busy || !txSignature.trim()} onClick={() => void submitForReview()}>{busy ? "Verifying…" : "Submit transaction for review"}</Button><div className="field"><label htmlFor="payment-sender-details">Other sender or transfer information</label><textarea id="payment-sender-details" className="input" rows={5} maxLength={3000} value={senderDetails} onChange={(event) => setSenderDetails(event.target.value)} placeholder="For example: exchange or wallet used, sender wallet address, withdrawal reference, amount sent, and approximate date and time."/><small className="help">The administrator will also receive your account email and username. Do not include passwords, recovery phrases, or private keys.</small></div><Button disabled={busy || senderDetails.trim().length < 10} onClick={() => void submitSenderDetails()}>{busy ? "Submitting…" : "Send information for manual review"}</Button></div>}</>}<div className="actions"><Button onClick={() => copy(String(intent.receiving_wallet || ''))}>Copy deposit address</Button><Button onClick={() => { setIntent(null); setTxSignature(''); setStatus(''); }}>New request</Button></div></> : <Button kind="primary" className="btn-wide" disabled={busy} onClick={() => void createRequest()}>{busy ? 'Creating verified quote…' : `Create ${chosen.name} payment request`}</Button>}{status && <div className="notice" role="status">{status}</div>}</div></section><div className="card"><h3 className="section-title">How deposit review works</h3><p className="help" style={{ lineHeight: 1.75 }}>Exact, verified payments activate the plan automatically after Solana finalizes the transfer. If the amount does not match, submit the transaction signature and an administrator will review it; the target is within 24 hours.</p><div className="notice">Only send native USDC on Solana mainnet to the address shown for your active request. Copy the exact amount to avoid delays.</div></div></div>}</>;
 }
 
-function Rewards({ diamonds, diamondBalanceLoaded, diamondBalanceUnavailable, todayEarned, activity, goto }: { diamonds: string; diamondBalanceLoaded: boolean; diamondBalanceUnavailable: boolean; todayEarned: number; activity: Activity[]; goto: (s: string) => void }) { return <><div className="pagehead"><h2>Diamond Rewards</h2><p>Your balance and activity are loaded from the account reward records.</p></div><div className="grid2"><div className="card balance"><div className="card-label">Total Diamond Balance <Diamond/></div><div className="big-number">{diamondBalanceLoaded ? formatTotalDiamonds(diamonds) : '—'} ◆</div><div className="card-foot">Includes admin gifts and reserved diamonds; completed withdrawals reduce this total.{diamondBalanceUnavailable ? ' Balance refresh failed; retrying automatically.' : ''}</div></div><div className="card"><div className="card-label">Today’s Diamonds <CalendarDays/></div><div className="big-number">+{todayEarned.toLocaleString()} ◆</div><div className="card-foot">Today’s confirmed activity, based on UTC.</div></div></div><div className="actions"><Button kind="primary" disabled={!diamondBalanceLoaded} onClick={() => goto('/withdraw')}><Gift/> Redeem diamonds</Button><Button onClick={() => goto('/chat')}><MessageCircle/> Start a chat</Button></div><div className="card" style={{ marginBottom: 22 }}><h3 className="section-title">When diamonds are credited</h3><p className="help" style={{ lineHeight: 1.8 }}>Only a completed chat response can earn chat diamonds. The server enforces daily chat limits, plan rates, and earning caps before crediting the wallet. Admin gifts are recorded with an administrator and reason. A verified plan payment activates plan benefits; it does not directly mint diamonds.</p><div className="notice">Chat earnings are capped by the active plan. Failed or repeated requests cannot credit the same chat twice.</div></div><div className="section-row"><h3 className="section-title">Diamond activity</h3></div><ActivityTable activity={activity}/></>; }
+function Rewards({ diamonds, diamondBalanceLoaded, diamondBalanceUnavailable, todayEarned, activity, goto }: { diamonds: string; diamondBalanceLoaded: boolean; diamondBalanceUnavailable: boolean; todayEarned: number | null; activity: Activity[]; goto: (s: string) => void }) { return <><div className="pagehead"><h2>Diamond Rewards</h2><p>Your balance and activity are loaded from the account reward records.</p></div><div className="grid2"><div className="card balance"><div className="card-label">Total Diamond Balance <Diamond/></div><div className="big-number">{diamondBalanceLoaded ? formatTotalDiamonds(diamonds) : '—'} ◆</div><div className="card-foot">Includes admin gifts and reserved diamonds; completed withdrawals reduce this total.{diamondBalanceUnavailable ? ' Balance refresh failed; retrying automatically.' : ''}</div></div><div className="card"><div className="card-label">Today’s Diamonds <CalendarDays/></div><div className="big-number">{todayEarned === null ? '—' : `+${todayEarned.toLocaleString()} ◆`}</div><div className="card-foot">Today’s confirmed activity, based on UTC.</div></div></div><div className="actions"><Button kind="primary" disabled={!diamondBalanceLoaded} onClick={() => goto('/withdraw')}><Gift/> Redeem diamonds</Button><Button onClick={() => goto('/chat')}><MessageCircle/> Start a chat</Button></div><div className="card" style={{ marginBottom: 22 }}><h3 className="section-title">When diamonds are credited</h3><p className="help" style={{ lineHeight: 1.8 }}>Only a completed chat response can earn chat diamonds. The server enforces daily chat limits, plan rates, and earning caps before crediting the wallet. Admin gifts are recorded with an administrator and reason. A verified plan payment activates plan benefits; it does not directly mint diamonds.</p><div className="notice">Chat earnings are capped by the active plan. Failed or repeated requests cannot credit the same chat twice.</div></div><div className="section-row"><h3 className="section-title">Diamond activity</h3></div><ActivityTable activity={activity}/></>; }
 
 type ReferralDashboardData = {
   code: string | null;
@@ -900,6 +1199,7 @@ function ReferralPage({ accessToken, refreshDiamondBalance }: { accessToken?: st
 
 function SettingsPage({ username, email, setUsername, wallet, setWallet, notify, accessToken, managementRole, goto, darkMode, setDarkMode }: { username: string; email: string; setUsername: (s: string) => void; wallet: string; setWallet: (s: string) => void; notify: (s: string) => void; accessToken: string | null; managementRole: 'super_admin' | 'moderator' | null; goto: (path: string) => void; darkMode: boolean; setDarkMode: (enabled: boolean) => void }) {
   const [name, setName] = useState(username);
+  useEffect(() => setName(username), [username]);
   const [productNotifications, setProductNotifications] = useState(true);
   const [emailUpdates, setEmailUpdates] = useState(true);
   const [marketingOptIn, setMarketingOptIn] = useState(false);
@@ -1009,6 +1309,7 @@ function SettingsPage({ username, email, setUsername, wallet, setWallet, notify,
     </div>
     <div className="settings-column settings-column-right">
     <section className="card form-card settings-profile" style={{ maxWidth: 'none' }}><h3 className="section-title" style={{ marginBottom: 19 }}>Profile</h3><div className="form"><div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><div className="avatar" style={{ width: 54, height: 54 }}><UserRound/></div><div><b>@{username}</b><div className="help">Your AI EARN account</div></div></div><Field label="Username" value={name} onChange={setName} help="3–20 characters; letters, numbers, underscores."/><Field label="Email address" value={email} disabled help="Your email on the signed-in account."/><Button kind="primary" onClick={async () => { if (!/^[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)*$/.test(name) || name.length < 3 || name.length > 20) { notify('Use 3–20 letters or numbers, with single underscores between words.'); return; } if (!accessToken) { notify('Sign in to save your username.'); return; } try { const response = await fetch('/api/profile/username', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ username: name }) }); if (!response.ok) throw new Error(); setUsername(name); notify('Username saved.'); } catch { notify('Username unavailable or could not be saved.'); } }}>Save profile</Button><hr className="divider"/><h3 className="section-title">Security</h3><p className="help">Change your password for this account. You’ll stay signed in on this device.</p><Button disabled={!accessToken || passwordBusy} onClick={() => setChangingPassword((value) => !value)}>{changingPassword ? 'Cancel password change' : 'Change password'}</Button>{changingPassword && <><Field label="New password" type="password" value={newPassword} onChange={setNewPassword} help="Use at least 8 characters."/><Field label="Confirm new password" type="password" value={confirmPassword} onChange={setConfirmPassword}/><Button kind="primary" disabled={passwordBusy} onClick={() => void savePassword()}>{passwordBusy ? 'Saving…' : 'Update password'}</Button></>}</div></section>
+    <FeedbackSettingsSection accessToken={accessToken}/>
     </div>
   </div></>;
 }
@@ -1045,7 +1346,7 @@ function AboutFaqSections() {
     ['When do my daily chat allowances reset?', <>{info?.dailyResetSchedule ? `Daily allowances reset at ${info.dailyResetSchedule}.` : 'The current reset schedule is unavailable. Check the dashboard for the applicable schedule.'}</>],
     ['How do referrals work?', <>Open the Referral section and copy your unique referral link or code. Share it with friends. When eligible referred users join and generate qualifying activity, referral commissions accrue according to the platform’s current referral rules.</>],
     ['How do I claim referral rewards?', <>Open the Referral page and check your available claimable referral rewards. If the “Claim Referral Rewards” action is available, use it to credit eligible settled referral diamonds to your existing reward balance. Pending or already claimed rewards cannot be claimed again.</>],
-    ['How do I withdraw my diamonds?', <>Open the Wallet or Withdraw page. Enter the amount you want to withdraw and a valid Solana receiving wallet address. Review the current conversion rate, withdrawal fee and estimated payout, then submit your request and monitor its status.</>],
+    ['How do I withdraw my diamonds?', <>Open the Wallet or Withdraw page. Enter the amount you want to withdraw and a valid Solana receiving wallet address. Review the withdrawal fee and estimated payout, then submit your request and monitor its status.</>],
     ['What cryptocurrency will I receive?', <>Eligible withdrawals are paid in USDC on the Solana network. You must provide a compatible Solana wallet address.</>],
     ['What is the minimum withdrawal amount?', <>{info?.minWithdrawalDiamonds !== null && info?.minWithdrawalDiamonds !== undefined ? `The current minimum is ${info.minWithdrawalDiamonds.toLocaleString()} diamonds.` : 'The current minimum withdrawal requirement is temporarily unavailable. Review the withdrawal screen before submitting.'}</>],
     ['Is there a withdrawal fee?', <>{info?.withdrawalFeeBps !== null && info?.withdrawalFeeBps !== undefined ? `The current fee is ${(info.withdrawalFeeBps / 100).toFixed(2)}%.` : 'The current withdrawal fee is temporarily unavailable. Review the withdrawal screen before submitting.'}</>],
@@ -1182,7 +1483,7 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
       const firstInvalid = (['username', 'email', 'password', 'confirm', 'terms'] as const).find(field => Boolean(errors[field]));
       if (firstInvalid) { focusRegistrationField(firstInvalid); return; }
       const captchaForRequest = beginCaptchaAttempt('signup'); if (!captchaForRequest) return;
-      setBusy(true); setError(''); setCaptchaError(''); try { const result = await registerEmail(email, enteredPassword, username, captchaForRequest, getAuthCallbackUrl('/auth/confirm'), referralCode); if (result.access_token) { setAccountEmail(email.trim()); setUsername(username); if (referralCode.trim()) await fetch('/api/referrals/attribute', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${result.access_token}` }, body: JSON.stringify({ referralCode }) }); goto('/dashboard'); notify('Account created and signed in.'); } else { sessionStorage.setItem('aiearn-pending-confirmation-email', email.trim()); setAccountEmail(email.trim()); goto('/verify-email'); } } catch (e) {
+      setBusy(true); setError(''); setCaptchaError(''); try { const result = await registerEmail(email, enteredPassword, username, captchaForRequest, getAuthCallbackUrl('/auth/confirm'), referralCode); if (result.access_token) { setAccountEmail(email.trim()); setUsername(username); if (referralCode.trim()) await fetch('/api/referrals/attribute', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${result.access_token}` }, body: JSON.stringify({ referralCode }) }); goto(getPostAuthDestination(window.location.search)); notify('Account created and signed in.'); } else { sessionStorage.setItem('aiearn-pending-confirmation-email', email.trim()); setAccountEmail(email.trim()); goto('/verify-email'); } } catch (e) {
         if (e instanceof SupabaseAuthError) {
           const field = signupFieldForAuthError(e.code, e.message);
           if (field) { setRegistrationFieldError(field, field === 'username' ? 'This username is unavailable. Try another.' : field === 'password' ? 'Password does not meet the required security rules.' : 'Enter a valid email address.'); focusRegistrationField(field); }
@@ -1199,7 +1500,7 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
       setAccountEmail(session.user?.email || email.trim());
       if (session.user?.user_metadata?.username) setUsername(session.user.user_metadata.username);
       else await loadAccountUsername(session.access_token, setUsername);
-      goto('/dashboard');
+      goto(getPostAuthDestination(window.location.search));
       notify('Signed in successfully.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Login failed. Please retry.'); } finally { finishCaptchaAttempt(); setBusy(false); }
   };

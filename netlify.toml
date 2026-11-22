@@ -17,3 +17,14 @@ from = "/xmlrpc.php"
 to = "/scanner-not-found.txt"
 status = 404
 force = true
+
+# The verification key is a static public file. Serve it directly as UTF-8 text.
+[[headers]]
+for = "/1ad3556254bc06eda104297042aadc4c2f26548399f7b5f8d342c575b956a0cb.txt"
+[headers.values]
+Content-Type = "text/plain; charset=utf-8"
+Cache-Control = "public, max-age=31536000, immutable"
+X-Content-Type-Options = "nosniff"
+
+[[plugins]]
+package = "./netlify/plugins/indexnow"

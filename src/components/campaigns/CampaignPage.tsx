@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useCampaignClock } from "./useCampaignClock";
 import { DiamondLoader } from "@/components/DiamondLoader";
@@ -22,6 +22,7 @@ export function CampaignPage({ path }: { path: string }) {
     [busy, setBusy] = useState(false),
     [page, setPage] = useState(0);
   const [scope, setScope] = useState("claims");
+  const actionInFlight = useRef(false);
   useEffect(() => {
     if (history) {
       const s = new URLSearchParams(window.location.search).get("scope");
@@ -43,6 +44,8 @@ export function CampaignPage({ path }: { path: string }) {
     void load().catch((e) => setError(e.message));
   }, [load]);
   const act = async (action: string, target = id, values: object = {}) => {
+    if (actionInFlight.current) return;
+    actionInFlight.current = true;
     setBusy(true);
     setError("");
     setMessage("");
@@ -54,11 +57,14 @@ export function CampaignPage({ path }: { path: string }) {
       await load();
     } catch (e) {
       setError(
-        e instanceof Error
+        e instanceof TypeError
+          ? "A network problem interrupted the request. Your proof is still here. Refresh task status before retrying."
+          : e instanceof Error
           ? e.message
           : "Action was not confirmed. Refresh to check status.",
       );
     } finally {
+      actionInFlight.current = false;
       setBusy(false);
     }
   };
@@ -330,13 +336,19 @@ function RequirementView({
   const s = c.submissions.find((x) => x.requirement_id === r.id),
     progress =
       c.progress.find((p) => p.requirement_id === r.id)?.current_value ?? 0;
+  const fields = r.config.proof_fields ?? [];
+  const requiresManualProof = r.type === "social_submission" || r.type === "custom_manual";
+  const isAutomatic = r.type === "subscription_purchase" || r.type === "referral_milestone" || r.type === "internal_chat";
+  const slotActive = c.kind !== "community" || Boolean(
+    c.participation?.reserved_until && Date.parse(c.participation.reserved_until) > Date.now(),
+  );
   return (
     <section className="card">
       <h3>{r.title}</h3>
       <p>
         {r.reward} ◆ maximum · {label(r.type)}
       </p>
-      {r.config.instructions && <p>{r.config.instructions}</p>}
+      {r.config.instructions && <p><strong>Proof instructions:</strong> {r.config.instructions}</p>}
       {r.config.disclosure && (
         <p className="help">
           Include appropriate promotional disclosure in compensated content.
@@ -374,9 +386,10 @@ function RequirementView({
       {s ? (
         <>
           <p>
-            Status: {label(s.status)}
+            Status: {s.status === "approved" ? "Approved · reward available to claim" : label(s.status)}
             {s.reason ? ` · ${s.reason}` : ""}
           </p>
+          {s.status === "approved" && <p className="help">Your submission is approved. Claim the available Diamonds above to credit them to your wallet.</p>}
           {["rejected", "unverifiable", "clarification"].includes(s.status) && (
             <>
               <label className="field">
@@ -409,19 +422,19 @@ function RequirementView({
             </>
           )}
         </>
-      ) : (
-        r.config.proof_fields && (
+      ) : requiresManualProof ? (
+        fields.length > 0 ? (
           <form
             onSubmit={(event) => {
               event.preventDefault();
               void act("submit", c.id, { requirement_id: r.id, proof });
             }}
           >
-            <p className="help">
-              Team review is required. A checkbox or destination visit does not
-              prove task completion.
-            </p>
-            {r.config.proof_fields.map((field) =>
+            <h4>Your submission</h4>
+            <p className="help">Provide the requested evidence. The team reviews submissions before any reward is made available.</p>
+            {c.kind === "community" && !c.participation && <p className="notice" role="status">Join this task first to reserve a participant slot. Your entered proof will stay here while you join.</p>}
+            {c.kind === "community" && c.participation && !slotActive && <p className="notice" role="status">Your slot reservation has expired. Renew your slot above before submitting.</p>}
+            {fields.map((field) =>
               field === "confirmation" ? (
                 <label key={field} className="campaign-check">
                   <input
@@ -439,7 +452,7 @@ function RequirementView({
                 </label>
               ) : (
                 <label className="field" key={field}>
-                  {label(field)}
+                  {field === "public_url" ? "Public URL" : field === "x_post_url" ? "X post URL" : field === "x_username" ? "X username" : field === "response" ? "Written response" : label(field)}
                   {field === "response" ? (
                     <textarea
                       className="input"
@@ -467,13 +480,13 @@ function RequirementView({
             )}
             <button
               className="btn btn-primary"
-              disabled={busy || !c.participation || c.display_status !== "open"}
+              disabled={busy || (c.kind === "community" && (!c.participation || !slotActive)) || c.display_status !== "open"}
             >
-              Submit for review
+              {busy ? "Submitting…" : c.kind === "community" && !c.participation ? "Join task to reserve a slot" : "Submit for Review"}
             </button>
           </form>
-        )
-      )}
+        ) : <p className="notice" role="status">Submission requirements are not configured for this task. Contact the task creator or AI EARN support so they can correct the task setup.</p>
+      ) : isAutomatic && <p className="help">This activity is verified automatically. No proof submission is needed.</p>}
     </section>
   );
 }

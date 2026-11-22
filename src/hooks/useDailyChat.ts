@@ -112,7 +112,7 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
     const request = (async () => {
     const sequence = ++daySyncSequence.current;
     let day = localUtcDay();
-    let latestResetAt: string | null = quotaResetAtRef.current;
+    let latestResetAt = dateRef.current === day ? quotaResetAtRef.current : null;
     try {
       const state = await getServerChatState();
       day = state.utcDate;
@@ -144,14 +144,15 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
       daySyncInFlight.current = null;
       quotaResetAtRef.current = null;
       setQuotaResetAt(null);
-      void loadPersistentHistory(nextUserId);
-      void syncServerDay();
+      if (nextUserId !== DEVELOPMENT_USER_ID) { void loadPersistentHistory(nextUserId); void syncServerDay(); }
+      else installSnapshot({ conversations: [], messages: [] });
     };
     const unsubscribe = subscribeAuthState(syncLocalUser);
     const interval = window.setInterval(() => { if (document.visibilityState === 'visible') void syncServerDay(); }, 30_000);
     const onVisibility = () => { if (document.visibilityState === 'visible') { syncLocalUser(); void syncServerDay(); } };
     document.addEventListener('visibilitychange', onVisibility);
-    return () => { unsubscribe(); window.clearInterval(interval); document.removeEventListener('visibilitychange', onVisibility); abortRef.current?.abort(); invalidatePendingLoads(); };
+    window.addEventListener('online', onVisibility);
+    return () => { unsubscribe(); window.clearInterval(interval); document.removeEventListener('visibilitychange', onVisibility); window.removeEventListener('online', onVisibility); abortRef.current?.abort(); invalidatePendingLoads(); daySyncInFlight.current = null; };
     // The chat store intentionally lives once in the app shell.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
@@ -160,6 +161,7 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
 
   const requestAnswer = async (conversation: Conversation, userMessage: ChatMessage) => {
     const requestDay = dateRef.current;
+    const requestUser = userIdRef.current;
     const assistantMessage: ChatMessage = { id: newChatId(), conversationId: conversation.id, role: 'assistant', content: '', createdAt: now(), status: 'streaming' };
     saveMessage(assistantMessage);
     const conversationMessages = messagesRef.current.filter((message) => message.conversationId === conversation.id);
@@ -174,8 +176,9 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
         conversationId: conversation.id, chatRequestId: userMessage.id, assistantMessageId: assistantMessage.id,
         utcDate: requestDay, conversationTitle: conversation.title, conversationCreatedAt: conversation.createdAt,
         userMessageCreatedAt: userMessage.createdAt, messages: bounded,
+        ...(userMessage.promptLaunchId ? { promptLaunchId: userMessage.promptLaunchId } : {}),
       }, controller.signal, (event) => {
-        if (dateRef.current !== requestDay) return;
+        if (dateRef.current !== requestDay || requestUser !== currentLocalUserId()) return;
         if (event.event === 'chunk') {
           const text = typeof event.data.text === 'string' ? event.data.text : '';
           if (!text) return;
@@ -186,7 +189,7 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
           historySaved = event.data.historySaved === true;
         }
       });
-      if (dateRef.current !== requestDay) return;
+      if (dateRef.current !== requestDay || requestUser !== currentLocalUserId()) return;
       const result = messagesRef.current.find((message) => message.id === assistantMessage.id) ?? assistantMessage;
       if (!result.content.trim()) throw new ChatRequestError('Gemini returned an empty response. Please retry.', 'EMPTY_RESPONSE');
       const completedAssistant = { ...result, status: 'complete' as const };
@@ -200,6 +203,7 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
       }
       onCompleted(userMessage.id, requestDay, diamondsCredited);
     } catch (failure) {
+      if (requestUser !== currentLocalUserId()) return;
       if (failure instanceof ChatRequestError && ['DAILY_CHAT_LIMIT', 'FREE_ROLLING_CAP', 'REWARD_CAPACITY_EXHAUSTED', 'DAY_CHANGED'].includes(failure.code)) onEligibilityChanged?.();
       const stopped = controller.signal.aborted;
       const current = messagesRef.current.find((message) => message.id === assistantMessage.id) ?? assistantMessage;
@@ -222,13 +226,15 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
     } finally { finishGeneration(); }
   };
 
-  const sendMessage = async (rawText: string, maxChatsPerDay: number): Promise<void> => {
+  const sendMessage = async (rawText: string, maxChatsPerDay: number, promptLaunchId?: string): Promise<void> => {
     const content = rawText.trim();
     if (!content || generatingRef.current) return;
     if (content.length > 3_000) { setError('Please keep your message under 3,000 characters.'); return; }
     generatingRef.current = true;
     setIsGenerating(true);
+    const requestUser = currentLocalUserId();
     const today = await syncServerDay();
+    if (requestUser !== currentLocalUserId()) { finishGeneration(); return; }
     const used = promptsSinceReset(messagesRef.current, quotaResetAtRef.current, conversationsRef.current);
     if (used >= maxChatsPerDay) { setError('Daily chat limit reached. Resets at 00:00 UTC.'); finishGeneration(); return; }
     const existing = conversationsRef.current.find((conversation) => conversation.id === activeRef.current && conversation.utcDate === today && (conversation.source === 'verified' || conversation.source === 'draft'));
@@ -239,7 +245,8 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
     saveConversation(conversation);
     activeRef.current = conversation.id;
     setActiveConversationId(conversation.id);
-    const userMessage: ChatMessage = { id: newChatId(), conversationId: conversation.id, role: 'user', content, createdAt: time, status: 'pending' };
+    const userMessage: ChatMessage = { id: promptLaunchId ?? newChatId(), conversationId: conversation.id,
+      role: 'user', content, createdAt: time, status: 'pending', ...(promptLaunchId ? { promptLaunchId } : {}) };
     saveMessage(userMessage);
     await requestAnswer(conversation, userMessage);
   };
@@ -250,7 +257,9 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
     if (!message || message.role !== 'user' || !['failed', 'stopped'].includes(message.status)) return;
     generatingRef.current = true;
     setIsGenerating(true);
+    const requestUser = currentLocalUserId();
     const today = await syncServerDay();
+    if (requestUser !== currentLocalUserId()) { finishGeneration(); return; }
     const conversation = conversationsRef.current.find((item) => item.id === message.conversationId && item.utcDate === today && (item.source === 'verified' || item.source === 'draft'));
     const used = promptsSinceReset(messagesRef.current, quotaResetAtRef.current, conversationsRef.current);
     if (!conversation || used >= maxChatsPerDay) { setError('This message cannot be retried in the current UTC day.'); finishGeneration(); return; }
@@ -275,8 +284,13 @@ export function useDailyChat(onCompleted: (userMessageId: string, utcDate: strin
     if (activeRef.current === id) { activeRef.current = conversationsRef.current[0]?.id ?? null; setActiveConversationId(activeRef.current); }
   };
 
-  const activeMessages = messagesForConversation(messages, activeConversationId);
-  const dailyChats = promptsSinceReset(messages, quotaResetAt, conversations);
-  const activeSource = conversations.find((conversation) => conversation.id === activeConversationId)?.source;
-  return { utcDate, conversations, activeConversationId, activeMessages, latestTwo: activeSource === 'verified' || activeSource === 'draft' ? latestTwoMessages(activeMessages) : [], dailyChats, isGenerating, error, sendMessage, retryMessage, stopGeneration, newChat, selectConversation, deleteConversation };
+  const accountConversations = conversations.filter(conversation => conversation.userId === currentLocalUserId());
+  const activeConversation = accountConversations.find(conversation => conversation.id === activeConversationId);
+  const activeId = activeConversation?.id ?? null;
+  const activeMessages = messagesForConversation(messages, activeId);
+  const dailyChats = promptsSinceReset(messages, quotaResetAt, accountConversations);
+  const activeSource = activeConversation?.source;
+  return { utcDate, conversations: accountConversations, activeConversationId: activeId, activeMessages,
+    latestTwo: activeSource === 'verified' || activeSource === 'draft' ? latestTwoMessages(activeMessages) : [],
+    dailyChats, isGenerating, error, sendMessage, retryMessage, stopGeneration, newChat, selectConversation, deleteConversation };
 }

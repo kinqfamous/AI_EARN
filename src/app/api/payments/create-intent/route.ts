@@ -1,3 +1,4 @@
+import { monitorFraudAttempt } from '@/lib/fraud/automatic';
 import { logPaymentConfigurationFailure, paymentConfiguration, paymentConfigurationIssues } from '@/lib/payments/config';
 import { databaseRpc, requireUser } from '@/lib/public-api';
 import { getFinancialOperationBlockResponse } from '@/lib/admin/auth';
@@ -33,6 +34,9 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof Error && error.message === 'PLAN_ALREADY_SUBSCRIBED') {
       return Response.json({ code: 'PLAN_ALREADY_SUBSCRIBED', message: 'You already have an active subscription to this plan.' }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
+    }
+    if (error && typeof error === 'object' && 'status' in error && [400, 409].includes(Number(error.status))) {
+      await monitorFraudAttempt(user, { type: 'payment_invoice_key', ref: body.idempotencyKey, planId: body.planId });
     }
     const errorCode = error instanceof Error && ['DATABASE_NOT_CONFIGURED', 'DATABASE_UNAVAILABLE'].includes(error.message)
       ? error.message

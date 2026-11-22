@@ -43,6 +43,7 @@ export const DEMO_CONFIG = {
 export const routes = [
   { label: 'Dashboard', href: '/dashboard', icon: 'home' },
   { label: 'AI Chat', href: '/chat', icon: 'chat' },
+  { label: 'My Wallet', href: '/wallet', icon: 'wallet' },
   { label: 'Deposit', href: '/deposit', icon: 'download' },
   { label: 'Withdraw', href: '/withdraw', icon: 'upload' },
   { label: 'Diamond Rewards', href: '/rewards', icon: 'gift' },

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { Plus } from "lucide-react";
 import { useCampaignClock } from "./useCampaignClock";
 import { useEffect, useState } from "react";
 import { useCampaignListing } from "./useCampaignListing";
@@ -28,15 +29,16 @@ export function CampaignCards({ community = false, onInitialSettled }: { communi
         <>
           {error && data && <p className="help campaign-list-notice" role="status">Saved listings are shown. Availability, rewards and eligibility need confirmation in task details.</p>}
           {data.campaigns.map((c) => (
-            <article className="card earn-activity campaign-list-card" key={c.id}>
+            <article className={community ? 'card earn-activity campaign-list-card' : 'earn-task-row'} key={c.id}>
               <div className="earn-activity-copy">
-                <p className="eyebrow">
-                  {c.kind === "community" ? label(c.category) : label(c.kind)} ·{" "}
-                  {unverified ? 'Checking status' : label(c.display_status)}
-                </p>
-                <h4>{campaignName(c)}</h4>
-                <p>{c.description}</p>
-                {!unverified && (community ? (
+                {community ? <>
+                  <p className="eyebrow">
+                    {c.kind === "community" ? label(c.category) : label(c.kind)} ·{" "}
+                    {unverified ? 'Checking status' : label(c.display_status)}
+                  </p>
+                  <h4>{campaignName(c)}</h4>
+                  <p>{c.description}</p>
+                  {!unverified && (
                   <>
                     <p className="help">
                       By {c.creator_name} · {c.funding?.reward} ◆ per approval
@@ -49,30 +51,13 @@ export function CampaignCards({ community = false, onInitialSettled }: { communi
                       slots available · {c.approved_completions} approved
                     </p>
                   </>
-                ) : (
-                  <>
-                    <p className="help">
-                      Up to {c.max_per_user} ◆ ·{" "}
-                      {c.audience === "subscribers"
-                        ? "Subscribers only"
-                        : "Everyone"}
-                    </p>
-                    <p className="help">
-                      {c.requirements.some((r) =>
-                        ["social_submission", "custom_manual"].includes(r.type),
-                      )
-                        ? "Manual team review"
-                        : "Verified platform events"}
-                    </p>
-                    {c.participation && (
-                      <p className="help">
-                        {c.entitlements.length} earned reward
-                        {c.entitlements.length === 1 ? "" : "s"}
-                      </p>
-                    )}
-                  </>
-                ))}
-                <p className="help">{unverified ? 'Open details to check current availability.' : deadline(c.ends_at, clock)}</p>
+                  )}
+                  <p className="help">{unverified ? 'Open details to check current availability.' : deadline(c.ends_at, clock)}</p>
+                </> : <>
+                  <h4 title={campaignName(c)}>{campaignName(c)}</h4>
+                  <p className="earn-task-reward">Up to {c.max_per_user} ◆</p>
+                  <span className="earn-task-status">{unverified ? 'Checking availability' : label(c.display_status)}</span>
+                </>}
               </div>
               <Link
                 className="btn btn-primary"
@@ -115,12 +100,10 @@ export function CampaignCards({ community = false, onInitialSettled }: { communi
       aria-labelledby="community-tasks-heading"
     >
       <div className="campaign-section-head">
-        <div>
-          <h3 id="community-tasks-heading">Community Tasks</h3>
-          <p>Explore tasks created and funded by the AI EARN community.</p>
-        </div>
-        <Link href="/earn-more/campaigns/create" className="btn btn-primary">
-          Create Task
+        <h4 id="community-tasks-heading">Community Campaigns</h4>
+        <p>Explore tasks created and funded by the AI EARN community.</p>
+        <Link href="/earn-more/campaigns/create" className="btn btn-primary campaign-create-button">
+          <Plus size={16} aria-hidden="true" /> Create Campaign
         </Link>
       </div>
       <div className="admin-actions">

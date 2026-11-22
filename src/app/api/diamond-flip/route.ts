@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     await flipRpc('diamond_flip_budget',{p_user:user,p_kind:'history'});
     const result = await flipRpc<Record<string, unknown>>('diamond_flip_snapshot', { p_user: user, p_testing: false, p_page: page });
     if (!Number.isInteger(result.traderFeeBps) || !Number.isInteger(result.claimFeeBps)) throw new Error('Diamond Flip fee migration unavailable');
-    return Response.json(normalizeTimestamps({ ...result, participationEnabled: flipEnabled() }), { headers: flipHeaders });
+    return Response.json(normalizeTimestamps({ ...result, participationEnabled: flipEnabled(), stakeEnabled: process.env.STAKE_ENABLED === 'true' }), { headers: flipHeaders });
   } catch (error) { return flipFailure(error); }
 }
 export async function POST(request: Request) {

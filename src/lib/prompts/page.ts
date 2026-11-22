@@ -1,0 +1,30 @@
+import 'server-only';
+import { notFound } from 'next/navigation';
+import type { Metadata } from 'next';
+import { emptyCatalog, libraryEnabled, promptSlug, readCatalog } from './server';
+
+export const libraryDescription='Discover useful AI prompts for business, learning, careers, and creativity. Explore fresh AI-generated suggestions every day.';
+export type PromptSearch = { q?: string | string[]; offset?: string | string[] };
+export function options(search:PromptSearch) {
+  const query=typeof search.q==='string'?search.q.trim().slice(0,120):'';
+  const raw=typeof search.offset==='string'?Number(search.offset):0;
+  return {query,offset:Number.isInteger(raw)&&raw>=0&&raw<=10000?raw:0};
+}
+export function promptMetadata(path:string,title:string,description:string,index:boolean):Metadata {
+  return {title:`${title} | AI EARN`,description,alternates:{canonical:path},
+    openGraph:{title,description,url:path,type:'website'},robots:{index,follow:true}};
+}
+export async function catalogForPage({slug,query,offset}:{slug?:string;query:string;offset:number}) {
+  if (!libraryEnabled() || (slug && !promptSlug.test(slug))) notFound();
+  try {
+    if (!slug) return {catalog:await readCatalog({query,offset}),unavailable:false};
+    const first=await readCatalog({slug});
+    if (first.categories.some(item=>item.slug===slug)) {
+      return {catalog:await readCatalog({query,offset,category:slug}),category:slug,unavailable:false};
+    }
+    return {catalog:first,selected:first.items[0],unavailable:false};
+  } catch {
+    const fallback=emptyCatalog.categories.some(item=>item.slug===slug)?slug:undefined;
+    return {catalog:emptyCatalog,category:fallback,unavailable:true};
+  }
+}

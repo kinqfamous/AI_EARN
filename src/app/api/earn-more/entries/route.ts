@@ -1,3 +1,4 @@
+import { monitorFraudAttempt } from '@/lib/fraud/automatic';
 import { getFinancialOperationBlockResponse } from '@/lib/admin/auth';
 import { gameEnabled, gameRpc, gameUser, headers, fail, uuidPattern } from '@/lib/earn-more/server';
 export async function POST(request: Request) {
@@ -12,5 +13,12 @@ export async function POST(request: Request) {
   try {
     const result = await gameRpc('prediction_enter', { p_user_id: userId, p_round_id: body?.roundId, p_numbers: entries.map((e) => e.number), p_keys: entries.map((e) => e.key) });
     return Response.json(result, { headers });
-  } catch (error) { return fail(error); }
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Idempotency key conflict') {
+      await monitorFraudAttempt(userId, {
+        type: 'prediction_wager', ref: String(body?.roundId), entries: entries.map(({ key, number }) => ({ key, number })),
+      });
+    }
+    return fail(error);
+  }
 }

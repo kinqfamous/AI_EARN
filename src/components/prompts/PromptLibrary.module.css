@@ -1,0 +1,33 @@
+.page { max-width: 1080px; margin: auto; display: grid; gap: 18px; color: #181818; }
+.page h1 { margin: 8px 0; font: 800 clamp(30px, 5vw, 46px) Manrope, sans-serif; letter-spacing: -.035em; }
+.page h2 { font: 750 21px Manrope, sans-serif; margin: 0 0 12px; }
+.row, .filters, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.row { justify-content: space-between; }
+.dashboardLink { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; padding: 9px 16px; border: 1px solid var(--yellow); border-radius: 10px; background: var(--yellow); color: #181818; font-weight: 750; text-decoration: none; transition: filter .15s ease, transform .15s ease; }
+.dashboardLink:hover { filter: brightness(.94); transform: translateY(-1px); }
+.dashboardLink:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
+.search { display: flex; gap: 8px; align-items: end; }
+.search label { display: grid; gap: 6px; flex: 1; min-width: 0; }
+.search label input { width: 100%; }
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%, 250px),1fr)); }
+.prompt { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 16px; }
+.prompt p, .prompt h3 { margin: 0; overflow-wrap: anywhere; }
+.prompt h3 { font-weight: 750; }
+.prompt small { color: #67501c; }
+.content { white-space: pre-wrap; max-height: 45vh; overflow: auto; overflow-wrap: anywhere; }
+.dialog { width: min(100%, 600px); max-height: 85dvh; overflow: auto; }
+.access { margin: -8px 0 0; color: var(--muted, #777); font-size: 12px; line-height: 1.4; }
+.prompt h3 a { color: inherit; text-decoration: none; }
+.prompt h3 a:hover { text-decoration: underline; text-decoration-color: var(--yellow); }
+.actions { gap: 7px; }
+.actions :global(.btn) { min-height: 36px; padding: 7px 10px; font-size: 13px; }
+.actions :global(.btn) svg { width: 15px; height: 15px; }
+.filters a[aria-current='page'] { border-color: var(--yellow); box-shadow: inset 0 0 0 1px var(--yellow); }
+:global(html.dark-mode) .page { color: #eee; }
+:global(html.dark-mode) .prompt small { color: #f5ce69; }
+@media (max-width: 560px) {
+  .page { gap: 15px; }
+  .search { flex-wrap: wrap; }
+  .search > button { min-height: 42px; }
+  .prompt { padding: 14px; }
+}

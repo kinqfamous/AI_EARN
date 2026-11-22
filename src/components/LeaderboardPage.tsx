@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Trophy, RefreshCw, ExternalLink, Medal } from 'lucide-react';
+import { estimateDiamondUsdc } from '@/lib/redemption/estimate';
 import { getAccessToken } from '@/lib/supabase/auth';
 
 type Leader = { rank: number; username: string; diamonds: string | number };
@@ -25,7 +26,7 @@ function formatUsdcBaseUnits(value: string) {
   return `$${(amount / 1_000_000n).toLocaleString()}.${String((amount % 1_000_000n) / 10_000n).padStart(2, '0')}`;
 }
 
-export function LeaderboardPage() {
+export function LeaderboardPage({ diamondsPerUsdc }: { diamondsPerUsdc: number | null }) {
   const [tab, setTab] = useState<'earners' | 'payouts'>('earners');
   const [period, setPeriod] = useState<Period>('all_time');
   const [offset, setOffset] = useState(0);
@@ -41,6 +42,9 @@ export function LeaderboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const activeRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('tab') === 'payouts') setTab('payouts');
+  }, []);
   const refresh = useCallback(async () => {
     activeRequest.current?.abort();
     const controller = new AbortController();
@@ -89,23 +93,32 @@ export function LeaderboardPage() {
       activeRequest.current?.abort();
     };
   }, [refresh]);
-  return <>
-    <div className="pagehead"><h2><Trophy size={23} style={{ verticalAlign: 'middle', color: '#e9ad00' }}/> Leaderboard</h2><p>Top diamond earners and verified USDC payouts.</p></div>
-    <section className="card" style={{ marginBottom: 20 }}><div className="section-row" style={{ margin: 0 }}><div><h3 className="section-title">Your ranking</h3><p className="help">{mine ? `@${mine.username} · ${mine.rank ? `Rank #${mine.rank}` : 'Not ranked yet'} · ${mine.lifetimeDiamonds.toLocaleString()} lifetime diamonds` : 'Sign in to view your private lifetime total and rank.'}</p></div>{!mine && <a className="subtle-link" href="/login">Log in <ExternalLink size={14}/></a>}</div></section>
-    <section className="card payout-totals" aria-label="Global lifetime statistics">
+  const mintedEstimate = diamondTotals && estimateDiamondUsdc(diamondTotals.totalDiamondsMinted, diamondsPerUsdc);
+  const burnedEstimate = diamondTotals && estimateDiamondUsdc(diamondTotals.totalDiamondsBurned, diamondsPerUsdc);
+  return <div className="account-page leaderboard-overview">
+    <div className="account-row"><p>Top Diamond earners and verified USDC payouts.</p><Trophy className="account-accent" size={22} aria-hidden="true"/></div>
+    <section className="card">
+      <h2 className="section-title">Your ranking</h2>
+      {mine ? <div className="leaderboard-personal-rank">
+        <strong className="account-accent">{mine.rank ? `#${mine.rank}` : '—'}</strong>
+        <div><b>@{mine.username}</b><p className="help">{mine.lifetimeDiamonds.toLocaleString()} lifetime Diamonds{!mine.rank && ' · Unranked'}</p></div>
+      </div> : <p className="help">{loading ? 'Loading your rank…' : 'Your rank is temporarily unavailable.'}</p>}
+    </section>
+    <section className="card payout-totals" aria-labelledby="platform-statistics-heading">
+      <h2 className="section-title" id="platform-statistics-heading">Platform statistics</h2>
       <div><small>Total verified USDC paid out</small><b>{totalsLoading && !payoutTotals ? 'Loading…' : payoutTotals ? formatUsdcBaseUnits(payoutTotals.totalPaidUsdcBaseUnits) : '—'}</b></div>
       <div><small>Verified payouts</small><b>{totalsLoading && !payoutTotals ? 'Loading…' : payoutTotals ? BigInt(payoutTotals.payoutCount).toLocaleString() : '—'}</b></div>
-      <div><small>Total diamonds minted</small><b>{totalsLoading && !diamondTotals ? 'Loading…' : diamondTotals ? `${formatDiamonds(diamondTotals.totalDiamondsMinted)} ◆` : '—'}</b></div>
-      <div><small>Total diamonds burned</small><b>{totalsLoading && !diamondTotals ? 'Loading…' : diamondTotals ? `${formatDiamonds(diamondTotals.totalDiamondsBurned)} ◆` : '—'}</b></div>
+      <div><small>Total diamonds minted</small><b>{totalsLoading && !diamondTotals ? 'Loading…' : diamondTotals ? `${formatDiamonds(diamondTotals.totalDiamondsMinted)} ◆` : '—'}</b>{mintedEstimate && <small className="leaderboard-estimate">Estimate {mintedEstimate}</small>}</div>
+      <div><small>Total diamonds burned</small><b>{totalsLoading && !diamondTotals ? 'Loading…' : diamondTotals ? `${formatDiamonds(diamondTotals.totalDiamondsBurned)} ◆` : '—'}</b>{burnedEstimate && <small className="leaderboard-estimate">Estimate {burnedEstimate}</small>}</div>
       {totalsError && <p className="help" role="status" style={{ gridColumn: '1 / -1', margin: 0 }}>{totalsError}</p>}
     </section>
-    <div className="tabs"><button className={tab === 'earners' ? 'active' : ''} onClick={() => { setLoading(true); setTab('earners'); }}>Top Earners</button><button className={tab === 'payouts' ? 'active' : ''} onClick={() => { setLoading(true); setTab('payouts'); }}>Live Payouts</button></div>
-    <section className="card" style={{ marginTop: 14 }}>
+    <div className="account-pair account-filters" role="group" aria-label="Leaderboard views"><button className="btn" aria-pressed={tab === 'earners'} onClick={() => { if (tab !== 'earners') { setLoading(true); setTab('earners'); } }}>Top Earners</button><button className="btn" aria-pressed={tab === 'payouts'} onClick={() => { if (tab !== 'payouts') { setLoading(true); setTab('payouts'); } }}>Live Payouts</button></div>
+    <section className="card leaderboard-results">
       <div className="section-row"><h3 className="section-title">{tab === 'earners' ? 'Diamond earnings' : 'Verified payouts'}</h3><div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>{tab === 'earners' && <select aria-label="Leaderboard period" className="input" style={{ width: 140 }} value={period} onChange={e => { setLoading(true); setOffset(0); setPeriod(e.target.value as Period); }}><option value="all_time">All time</option><option value="daily">Today (UTC)</option><option value="weekly">This week (UTC)</option><option value="monthly">This month (UTC)</option></select>}<button className="iconbtn" onClick={() => { setLoading(true); void refresh(); }} aria-label="Refresh"><RefreshCw size={16}/></button></div></div>
       {error && <div className="notice" role="status">{error}</div>}
       {loading ? <p className="help">Loading {tab === 'earners' ? 'diamond earnings' : 'verified payouts'}…</p> : tab === 'earners' ? leaders.length ? <div className="tablewrap leaderboard-tablewrap"><table className="table leaderboard-table"><thead><tr><th scope="col">Rank</th><th scope="col">Username</th><th scope="col">{period === 'all_time' ? 'Lifetime diamonds' : 'Diamonds earned'}</th></tr></thead><tbody>{leaders.map(row => <tr key={row.rank}><td><span className="leaderboard-rank">{row.rank <= 3 && <Medal size={17} color="#dca900"/>}<b>#{row.rank}</b></span></td><td>{row.username || 'Anonymous'}</td><td className="leaderboard-diamonds">{formatDiamonds(row.diamonds)} ◆</td></tr>)}</tbody></table></div> : <div className="notice">No eligible earnings yet.</div> : payouts.length ? <div className="leaderboard-payouts">{payouts.map(row => <article className="leaderboard-payout" key={row.signature}><div><span className="status success">Verified payout</span><b>{row.username} received {row.amountUsdc} USDC</b><small>{new Date(row.completedAt).toLocaleString()}</small></div><a className="subtle-link" href={`https://explorer.solana.com/tx/${encodeURIComponent(row.signature)}`} target="_blank" rel="noreferrer">View transaction <ExternalLink size={13}/></a></article>)}</div> : <div className="notice">No public verified payouts yet.</div>}
       {tab === 'earners' && <div className="actions" style={{ justifyContent: 'space-between' }}><button type="button" className="btn" disabled={loading || offset === 0} onClick={() => { setLoading(true); setOffset(current => Math.max(0, current - LEADERBOARD_PAGE_SIZE)); }}>Previous</button><button type="button" className="btn" disabled={loading || !hasNextPage} onClick={() => { setLoading(true); setOffset(current => current + LEADERBOARD_PAGE_SIZE); }}>Next</button></div>}
       <p className="footer-note">{updated ? `Last updated ${updated.toLocaleTimeString()}` : 'Updates every 30 seconds.'} · Public usernames are masked. Payouts appear only with account holder consent.</p>
     </section>
-  </>;
+  </div>;
 }

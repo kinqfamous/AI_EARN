@@ -1,9 +1,11 @@
+import { libraryEnabled } from '@/lib/prompts/server';
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import Script from 'next/script';
 import { App } from '@/components/App';
 import { THEME_STORAGE_KEY } from '@/lib/theme';
 import './globals.css';
+import './account-overview.css';
 
 const title = 'AI EARN — Chat, Earn & Redeem Rewards';
 const description = 'Chat with AI, earn diamonds through eligible conversations, and redeem rewards in Solana USDC.';
@@ -45,6 +47,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <head>
       <Script id="aiearn-theme-init" strategy="beforeInteractive">{themeInitScript}</Script>
     </head>
-    <body><App/>{children}</body>
+    <body><App promptLibraryEnabled={libraryEnabled()}>{children}</App></body>
   </html>;
 }

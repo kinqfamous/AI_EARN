@@ -1,3 +1,4 @@
+import { monitorFraudAttempt } from '@/lib/fraud/automatic';
 import { knowledgeForChat } from '@/lib/knowledge/server';
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
@@ -28,6 +29,7 @@ const messageSchema = z.object({
 const chatRequestSchema = z.object({
   conversationId: z.string().uuid(),
   chatRequestId: z.string().uuid(),
+  promptLaunchId: z.string().uuid().optional(),
   assistantMessageId: z.string().uuid(),
   utcDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   conversationTitle: z.string().trim().min(1).max(120),
@@ -191,12 +193,29 @@ export async function POST(request: Request) {
   const serverDay = utcDate();
   if (parsed.data.utcDate !== serverDay) return respond(409, { code: 'DAY_CHANGED', utcDate: serverDay, message: 'A new UTC day has started. Please send your message again.' });
 
+  const launchId = parsed.data.promptLaunchId;
+  if (launchId) {
+    if (process.env.PROMPT_LIBRARY_ENABLED !== 'true' || launchId !== parsed.data.chatRequestId) {
+      return respond(403, { code: 'PROMPT_LAUNCH_UNAVAILABLE', message: 'This prompt launch is no longer available.' });
+    }
+    try {
+      const launch = await chatRpc<{ completed: boolean } | null>('prompt_library_launch', {
+        p_user: authenticatedUserId, p_token: launchId, p_content: parsed.data.messages.at(-1)?.content,
+      });
+      if (!launch || launch.completed) return respond(409, { code: 'PROMPT_LAUNCH_UNAVAILABLE', message: 'This prompt has already been used or is no longer available.' });
+    } catch {
+      return respond(503, { code: 'PROMPT_LAUNCH_UNAVAILABLE', message: 'Unable to verify the selected prompt. Try again later.' });
+    }
+  }
   if (authenticatedUserId) {
     try {
       const reservation = await chatRpc<{ state: string; claimed?: boolean }>('reserve_eligible_chat_request', {
         p_user_id: authenticatedUserId, p_chat_request_id: parsed.data.chatRequestId, p_utc_date: serverDay,
       });
-      if (reservation.state === 'completed') return respond(409, { code: 'CHAT_ALREADY_REWARDED', message: 'This chat request has already been completed.' });
+      if (reservation.state === 'completed') {
+        await monitorFraudAttempt(authenticatedUserId, { type: 'reward_replay', ref: parsed.data.chatRequestId, conversationId: parsed.data.conversationId });
+        return respond(409, { code: 'CHAT_ALREADY_REWARDED', message: 'This chat request has already been completed.' });
+      }
       if (reservation.state === 'in_progress') return respond(409, { code: 'CHAT_REQUEST_IN_PROGRESS', message: 'This chat request is already being answered. Wait a moment before trying again.' });
       if (reservation.state !== 'reserved' || reservation.claimed !== true) {
         // The RPC may have written a reservation but returned an older response
@@ -225,6 +244,9 @@ export async function POST(request: Request) {
       const rewardCapacity = error instanceof Error && error.message === 'Reward capacity exhausted';
       const dayChanged = error instanceof Error && error.message === 'UTC day changed';
       const rpcError = error as (Error & { databaseCode?: string; rpcName?: string }) | null;
+      if (rpcError?.databaseCode === '23505') {
+        await monitorFraudAttempt(authenticatedUserId, { type: 'reward_replay', ref: parsed.data.chatRequestId, conversationId: parsed.data.conversationId });
+      }
       const migrationMissing = rpcError?.databaseCode === 'PGRST202' || rpcError?.databaseCode === '42883' ||
         /reserve_eligible_chat_request.*(does not exist|could not find|schema cache)/i.test(rpcError?.message ?? '');
       console.error('Chat reward reservation failed', {
@@ -256,6 +278,9 @@ export async function POST(request: Request) {
   } catch (error) {
     if (authenticatedUserId) await chatRpc('release_eligible_chat_request', { p_user_id: authenticatedUserId, p_chat_request_id: parsed.data.chatRequestId }).catch(() => {});
     const databaseError = error as (Error & { status?: number; databaseCode?: string; databaseDetails?: string; databaseHint?: string }) | null;
+    if (databaseError?.databaseCode === '23505' || ['Chat history owner cannot be changed', 'Chat message conversation cannot be changed'].includes(databaseError?.message ?? '')) {
+      await monitorFraudAttempt(authenticatedUserId, { type: 'reward_replay', ref: parsed.data.chatRequestId, conversationId: parsed.data.conversationId });
+    }
     console.error('Chat history write failed', {
       requestId,
       status: databaseError?.status ?? 'unknown', code: databaseError?.databaseCode ?? 'unknown',
@@ -347,6 +372,12 @@ export async function POST(request: Request) {
             p_user_id: authenticatedUserId, p_chat_request_id: parsed.data.chatRequestId, p_completed_at: completedAt,
           }));
           rewardCompleted = true;
+          if (launchId) {
+            await adminDb('rpc/prompt_library_complete', {
+              method: 'POST', body: JSON.stringify({ p_user: authenticatedUserId, p_token: launchId }),
+              signal: AbortSignal.timeout(1500),
+            }).catch(() => console.warn('[prompt-library] Successful launch could not be recorded', { requestId }));
+          }
           phase = 'chat_history';
           let historySaved = false;
           try {
@@ -377,6 +408,9 @@ export async function POST(request: Request) {
           emit('error', { code: mapped.code, message: mapped.message });
         } else if (!request.signal.aborted && phase === 'reward_completion') {
           const databaseError = error as (Error & { status?: number; databaseCode?: string; rpcName?: string }) | null;
+          if (databaseError?.message === 'Eligible chat earning already exists for this request' || databaseError?.databaseCode === '23505') {
+            await monitorFraudAttempt(authenticatedUserId, { type: 'reward_replay', ref: parsed.data.chatRequestId, conversationId: parsed.data.conversationId });
+          }
           console.error('[chat-reward]', { event: 'chat_reward_completion_failed', requestId, rpc: databaseError?.rpcName ?? 'complete_eligible_chat_reward', databaseCode: databaseError?.databaseCode ?? 'unknown' });
           emit('error', serverDay !== utcDate()
             ? { code: 'DAY_CHANGED', message: 'The UTC day changed while this reply was generated. This reservation was not credited; send a new message for the current reward period.' }

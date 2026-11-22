@@ -4,8 +4,8 @@ export type ClaimQuote = { id: string; gross: string; feeBps: number; fee: strin
 export type Flip = { id: string; status: string; choice: CoinFace; outcome: CoinFace | null; wager: string; fee: string; feeBps: number; payout: string | null; commitment: string; seed_reveal: string | null; client_seed: string; created_at: string; last_error: string | null; protocol?:string; receipt?:AcceptedFlipReceipt|null };
 export type LiquidityWithdrawal = { id: string; amount: string; status: string; requested_at: string; eligible_at: string; completed_at: string | null; last_error: string | null };
 export type FlipSnapshot = {
- serverTime: string; state: LaunchState; participationEnabled: boolean; launchAt: string | null; audience: string; availabilityVersion: string;
- globalStats?: { availableLiquidity: string; totalDiamondsWagered: string; totalDiamondsBurned: string };
+ serverTime: string; state: LaunchState; stakeEnabled?: boolean; participationEnabled: boolean; launchAt: string | null; audience: string; availabilityVersion: string;
+ globalStats?: { availableLiquidity: string; legacyAvailableLiquidity?: string; totalDiamondsWagered: string; totalDiamondsBurned: string };
  gameFeesBurned?: string;
  hasPaidMembership: boolean; terms: { version: string; body: string }; termsAccepted: boolean;
  minWager: string; maxWager: string; wagerIncrement: string; minDeposit: string; availableDiamonds: string; traderFeeBps: number; claimFeeBps: number; totalBurned: string;

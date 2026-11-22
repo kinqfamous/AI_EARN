@@ -55,13 +55,19 @@ test('returns available plus reserved wallet balance even when a supplemental ac
   assert.deepEqual(await response.json(), {
     availableDiamonds: '7', reservedDiamonds: '3', totalDiamonds: '10', activity: [], chatEntitlements: null, subscriptions: [],
   });
+  const sectionRequest = section => new Request(`http://localhost/api/diamonds?section=${section}`, { headers: request.headers });
+  assert.deepEqual(await (await getDiamonds(sectionRequest('balance'))).json(), {
+    availableDiamonds: '7', reservedDiamonds: '3', totalDiamonds: '10',
+  });
+  assert.equal((await getDiamonds(sectionRequest('activity'))).status, 503);
+  assert.equal((await getDiamonds(sectionRequest('plans'))).status, 200);
   institutional = true;
   assert.equal((await getDiamonds(new Request(request))).status, 401);
-  assert.equal(walletReads, 1, 'institutional identity never reaches individual wallet data');
+  assert.equal(walletReads, 2, 'institutional identity never reaches individual wallet data');
   institutional = false;
   registryUnavailable = true;
   assert.equal((await getDiamonds(new Request(request))).status, 401);
-  assert.equal(walletReads, 1, 'registry failure denies ordinary wallet access');
+  assert.equal(walletReads, 2, 'registry failure denies ordinary wallet access');
 });
 
 test('admin adjustments credit the same wallet balance and completed withdrawals burn reserved diamonds', () => {

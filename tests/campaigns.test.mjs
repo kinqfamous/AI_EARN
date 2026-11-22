@@ -60,6 +60,12 @@ test("proof accepts lightweight evidence and rejects spoofed URLs, scripts, uplo
       response: "Original disclosed content",
     }).success,
   );
+  const sharedPost = proofSchema.parse({
+    x_post_url: "https://www.twitter.com/member/status/123/?s=20&t=share",
+    x_username: "@member",
+  });
+  assert.equal(sharedPost.x_post_url, "https://x.com/member/status/123");
+  assert.equal(sharedPost.x_username, "member");
   for (const proof of [
     { x_post_url: "https://x.com.evil.test/member/status/123" },
     { public_url: "javascript:alert(1)" },
@@ -89,6 +95,7 @@ test("campaign validation rejects manipulated financial values and preserves req
     ],
   };
   assert.ok(definitionSchema.safeParse(v).success);
+  assert.equal(definitionSchema.safeParse({ ...v, requirements: [{ ...v.requirements[0], config: { proof_fields: [] } }] }).success, false, "manual requirements must configure evidence inputs");
   assert.equal(
     definitionSchema.safeParse({ ...v, max_per_user: 9 }).success,
     false,

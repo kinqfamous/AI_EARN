@@ -1,3 +1,5 @@
+import { recordCommittedMonitoringSignal } from '../../src/lib/fraud/worker-signal.mjs';
+
 export const config = { schedule: '* * * * *' };
 export default async function diamondFlipScheduled() {
   const startedAt = Date.now();
@@ -12,7 +14,10 @@ export default async function diamondFlipScheduled() {
   if (!response.ok) throw new Error(`DIAMOND_FLIP_TICK_FAILED_${response.status}`);
   const result = await response.json();
   if (!result || !Number.isInteger(result.processed) || result.processed < 0 || !Number.isInteger(result.failed) || result.failed < 0) throw new Error('DIAMOND_FLIP_TICK_INVALID_RESULT');
-  if (result.failed > 0) throw new Error('DIAMOND_FLIP_RECOVERY_REQUIRES_ATTENTION');
+  if (result.failed > 0) {
+    await recordCommittedMonitoringSignal(url, key, 'game_retry', []);
+    throw new Error('DIAMOND_FLIP_RECOVERY_REQUIRES_ATTENTION');
+  }
   console.log(JSON.stringify({ job: 'diamond-flip', outcome: result.processed === 0 ? 'idle' : 'processed', processed: result.processed, durationMs: Date.now() - startedAt }));
   return Response.json(result);
 }

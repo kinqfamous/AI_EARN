@@ -21,7 +21,7 @@ export function middleware(request: NextRequest) {
   if (isApiRequest) correlationHeaders['X-Correlation-ID'] = correlationId;
   // Only public reporting routes bypass stale-token checks.
   const publicRoadmapRead = ['GET', 'HEAD'].includes(request.method) &&
-    ['/roadmap', '/api/public/roadmap/supply'].includes(request.nextUrl.pathname);
+    ['/roadmap', '/api/public/roadmap/supply', '/api/public/roadmap/ecosystem-stats'].includes(request.nextUrl.pathname);
   const isHeliusWebhook = request.nextUrl.pathname === '/api/webhooks/helius';
   const freshLoginAfter = Number(process.env.AUTH_FRESH_LOGIN_AFTER || process.env.NEXT_PUBLIC_AUTH_FRESH_LOGIN_AFTER || 0);
   const bearer = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
@@ -51,7 +51,7 @@ export function middleware(request: NextRequest) {
     ? NextResponse.next({ request: { headers: forwardedHeaders } })
     : NextResponse.next();
   if (isApiRequest) response.headers.set('X-Correlation-ID', correlationId);
-  if (process.env.CONTEXT && process.env.CONTEXT !== 'production' && request.nextUrl.pathname === '/roadmap') {
+  if (process.env.CONTEXT && process.env.CONTEXT !== 'production' && (request.nextUrl.pathname === '/roadmap' || request.nextUrl.pathname === '/prompts' || request.nextUrl.pathname.startsWith('/prompts/'))) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   }
   response.headers.set('X-Content-Type-Options', 'nosniff');

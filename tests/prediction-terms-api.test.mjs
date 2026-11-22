@@ -6,20 +6,21 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 
 const require = createRequire(import.meta.url);
-let user = null, rejectEntryTerms = true;
+let user = null, entryError = 'Prediction terms not accepted';
 const calls = [];
 const server = {
   gameUser: async () => user, gameEnabled: () => true, headers: {},
   uuidPattern: /^[0-9a-f-]{36}$/,
   gameRpc: async (name, args) => {
     calls.push({ name, args });
-    if (name === 'prediction_enter' && rejectEntryTerms) throw new Error('Prediction terms not accepted');
+    if (name === 'prediction_enter' && entryError) throw new Error(entryError);
     return {};
   },
   fail: error => Response.json({ message: error.message }, { status: 400 }),
 };
 const originalLoad = Module._load, originalTs = require.extensions['.ts'];
 Module._load = function (name, ...args) {
+  if (name === '@/lib/fraud/automatic') return { monitorFraudAttempt: async (userId, attempt) => calls.push({ name: 'monitor', userId, attempt }) };
   if (name === '@/lib/earn-more/server') return server;
   if (name === '@/lib/admin/auth') return { getFinancialOperationBlockResponse: async () => null };
   return originalLoad.call(this, name, ...args);
@@ -47,10 +48,21 @@ test('Predict Number acceptance requires authentication and explicit consent and
 });
 
 test('direct Predict Number participation surfaces backend terms rejection and ignores forged acceptance fields', async () => {
-  calls.length = 0; rejectEntryTerms = true;
+  calls.length = 0; entryError = 'Prediction terms not accepted';
   const body = { roundId: '22222222-2222-4222-8222-222222222222', entries: [{ number: 1, key: '33333333-3333-4333-8333-333333333333' }], termsAccepted: true, userId: 'forged-user' };
   const response = await entries.POST(request(body));
   assert.equal(response.status, 400);
   assert.equal((await response.json()).message, 'Prediction terms not accepted');
   assert.deepEqual(calls, [{ name: 'prediction_enter', args: { p_user_id: user, p_round_id: body.roundId, p_numbers: [1], p_keys: [body.entries[0].key] } }]);
+});
+
+
+test('wager key conflicts emit only the authenticated account and validated entry references', async () => {
+  calls.length = 0; entryError = 'Idempotency key conflict';
+  const body = { roundId: '22222222-2222-4222-8222-222222222222', entries: [{ number: 1, key: '33333333-3333-4333-8333-333333333333', extra: 'ignore' }] };
+  const response = await entries.POST(request(body));
+  assert.equal(response.status,400);
+  assert.deepEqual(calls.at(-1), { name: 'monitor', userId: user, attempt: {
+    type: 'prediction_wager', ref: body.roundId, entries: [{ number: 1, key: body.entries[0].key }],
+  } });
 });

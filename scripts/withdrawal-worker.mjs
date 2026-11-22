@@ -4,6 +4,7 @@ import {
   createTransferCheckedInstruction, getAccount, getAssociatedTokenAddressSync,
   TOKEN_PROGRAM_ID,
 } from '@solana/spl-token';
+import { recordCommittedMonitoringSignal } from '../src/lib/fraud/worker-signal.mjs';
 import { MAINNET_USDC_MINT, isFinalizedPayout, validateUsdcDestination } from '../src/lib/withdrawals/solana.ts';
 import { mainnetConnection, supabaseServiceRequest, withdrawalServerConfig } from '../src/lib/withdrawals/server.ts';
 
@@ -13,6 +14,7 @@ if (!config.configured) {
   process.exit(1);
 }
 const connection = mainnetConnection(config);
+const reviewSignals = new Set();
 
 const rpc = (name, body) => supabaseServiceRequest(config, `rpc/${name}`, {
   method: 'POST', body: JSON.stringify(body),
@@ -73,13 +75,17 @@ async function processApproved(item, signer) {
         p_attempt_id: attemptId, p_outcome: 'uncertain',
         p_verification: { reason: 'broadcast_result_uncertain', signature: durableSignature },
       });
+      reviewSignals.add(item.id);
     }
   } catch (error) {
     // Known and terminal conditions can be placed into review. Transient RPC
     // failures leave the unsigned attempt preparing so the next run retries it.
     const message = error instanceof Error ? error.message : '';
     if (/Insufficient payout USDC|Insufficient SOL|Destination token account changed|native USDC token account|destination USDC account is (incompatible|frozen)/i.test(message)) {
-      try { await rpc('fail_withdrawal_preparation', { p_attempt_id: attemptId, p_reason: 'Payout wallet or destination cannot safely receive this request' }); }
+      try {
+        await rpc('fail_withdrawal_preparation', { p_attempt_id: attemptId, p_reason: 'Payout wallet or destination cannot safely receive this request' });
+        reviewSignals.add(item.id);
+      }
       catch { /* A persisted or concurrently updated attempt stays for reconciliation. */ }
     } else {
       process.stderr.write(`Unsigned payout preparation will retry: ${item.id}\n`);
@@ -114,6 +120,7 @@ async function reconcile(item, payoutAddress) {
       p_attempt_id: item.attemptId, p_outcome: 'failed_final',
       p_verification: { reason: 'finalized_transaction_error', signature: item.signature, slot: status.slot },
     });
+    reviewSignals.add(item.withdrawalId);
     return;
   }
   if (!await isFinalizedPayout(connection, expected)) {
@@ -121,6 +128,7 @@ async function reconcile(item, payoutAddress) {
       p_attempt_id: item.attemptId, p_outcome: 'uncertain',
       p_verification: { reason: 'finalized_transaction_did_not_match_payout', signature: item.signature, slot: status.slot },
     });
+    reviewSignals.add(item.withdrawalId);
     return;
   }
   if (item.status !== 'verified_finalized') {
@@ -159,7 +167,11 @@ async function run() {
   for (const item of approved) await processApproved(item, signer);
 }
 
-run().catch(() => {
+run().finally(async () => {
+  if (reviewSignals.size) {
+    await recordCommittedMonitoringSignal(config.supabaseUrl, config.serviceKey, 'withdrawal_outcome', [...reviewSignals]);
+  }
+}).catch(() => {
   process.stderr.write('Withdrawal worker stopped; review configuration, RPC, and database state.\n');
   process.exitCode = 1;
 });

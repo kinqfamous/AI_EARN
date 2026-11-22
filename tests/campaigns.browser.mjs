@@ -1,12 +1,20 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { browser, setup, origin, id, rid, fits } from "./helpers/campaign-browser.mjs";
-await mkdir("docs/campaigns-evidence", { recursive: true });
+import { browser, setup, origin, id, rid, fits, community } from "./helpers/campaign-browser.mjs";
+const evidenceDirectory = process.env.CAMPAIGNS_EVIDENCE_DIRECTORY ?? "docs/campaigns-evidence";
+await mkdir(evidenceDirectory, { recursive: true });
 try {
-  for (const width of [320, 390, 768, 1280])
+  for (const width of [320, 375, 390, 430, 768, 1024, 1440])
     for (const dark of [false, true]) {
       const t = await setup(width, dark);
       try {
+        const longTitle = "Prompt Battle — Write a creative prompt that helps your community learn something new and share what they discover";
+        await t.context.route("**/api/social-tasks", route => route.fulfill({ json: {
+          tasks: [
+            { id: "prompt-battle", title: longTitle, reward_diamonds: "20", is_open: false, submission: null },
+            { id: "x_follow_promote", title: "Follow & Promote AI EARN", reward_diamonds: "10", is_open: false, submission: { status: "approved" } },
+          ],
+        } }));
         await t.page.goto(origin + "/earn-more");
         await t.page
           .getByRole("heading", { name: "Community Tasks", exact: true })
@@ -18,12 +26,12 @@ try {
           });
         const headings = await t.page
           .locator(
-            ".earn-hub-section>h3,.earn-hub-section .campaign-section-head h3",
+            ".earn-hub > section > h3",
           )
           .allTextContents();
         assert.deepEqual(headings, [
+          "Stake",
           "Games",
-          "AI EARN Tasks & Quests",
           "Community Tasks",
         ]);
         assert.equal(
@@ -38,13 +46,55 @@ try {
             .count(),
           1,
         );
-        await t.page
-          .getByRole("link", { name: "View Quest", exact: true })
-          .waitFor();
+        const campaignIntro=t.page.locator('.campaign-section-head');
+        const createCampaign=campaignIntro.getByRole('link',{name:'Create Campaign',exact:true});
+        const introLayout=await campaignIntro.evaluate(node=>{
+          const heading=node.querySelector('h4'),description=node.querySelector('p'),button=node.querySelector('.campaign-create-button');
+          return {heading:heading.getBoundingClientRect().toJSON(),description:description.getBoundingClientRect().toJSON(),button:button.getBoundingClientRect().toJSON(),
+            gridAreas:getComputedStyle(node).gridTemplateAreas};
+        });
+        assert.ok(introLayout.heading.y<introLayout.description.y);
+        if(width<=640){
+          assert.ok(introLayout.description.y<introLayout.button.y);
+          const introWidth=await campaignIntro.evaluate(node=>node.getBoundingClientRect().width);
+          assert.ok(Math.abs(introLayout.button.width-introWidth)<1);
+        }else{
+          assert.ok(Math.abs(introLayout.heading.y-introLayout.button.y)<12);
+          assert.ok(introLayout.button.x>introLayout.heading.x);
+          assert.ok(introLayout.description.y>introLayout.heading.y);
+        }
+        for(const label of ['My Created Tasks','My Participations','My Claims'])
+          await t.page.getByRole('link',{name:label,exact:true}).waitFor();
+        await t.page.getByRole("link", { name: "View Quest", exact: true }).waitFor();
+        const taskRows = t.page.locator(
+          '.earn-hub-section[aria-labelledby="earn-tasks-heading"] .earn-task-row',
+        );
+        await taskRows.first().waitFor();
+        assert.equal(await taskRows.count(), 3);
+        const promptBattle = taskRows.filter({ hasText: longTitle });
+        assert.equal(await promptBattle.locator("h4").innerText(), longTitle);
+        assert.equal(await promptBattle.locator(".earn-task-status").innerText(), "Unavailable");
+        if (width === 320) assert.ok(await promptBattle.locator("h4").evaluate(node => node.offsetHeight > parseFloat(getComputedStyle(node).lineHeight) * 2));
+        const completed = taskRows.filter({ hasText: "Follow & Promote AI EARN" });
+        assert.equal(await completed.locator(".earn-task-status").innerText(), "Completed");
+        assert.equal(await completed.getByRole("link").getAttribute("href"), "/earn-more/social/x_follow_promote");
+        for (const row of await taskRows.all()) {
+          assert.equal(await row.locator("h4").count(), 1);
+          assert.equal(await row.getByRole("link").count(), 1);
+          assert.equal(await row.locator(".earn-task-status").count(), 1);
+          assert.equal(await row.locator(".card").count(), 0);
+          assert.match(await row.locator(".earn-task-reward").innerText(), /(?:\+|Up to )\d+ ◆/);
+          assert.doesNotMatch(await row.innerText(), /instructions|eligibility|submissions/i);
+        }
+        assert.equal(await t.page.locator(".earn-task-list").evaluate(node => getComputedStyle(node).gridTemplateColumns.split(" ").length), 1);
+        assert.equal(await taskRows.first().locator("h4").evaluate(node => getComputedStyle(node).webkitLineClamp), "none");
+        assert.equal(await taskRows.first().locator("h4").evaluate(node => getComputedStyle(node).overflowWrap), "anywhere");
+        assert.equal(await taskRows.first().getByRole("link").evaluate(node => getComputedStyle(node).backgroundColor), "rgb(255, 196, 0)");
+        await t.page.getByRole("link", { name: "View Quest", exact: true }).click();
+        await t.page.waitForURL(`**/earn-more/campaigns/${id}`);
+        await t.page.goBack();
         await fits(t.page);
-        await t.page
-          .getByRole("link", { name: "Create Task", exact: true })
-          .click();
+        await createCampaign.click();
         await t.page
           .getByLabel("Task category")
           .waitFor()
@@ -90,7 +140,7 @@ try {
         await fits(t.page);
         await t.page.evaluate(() => window.scrollTo(0, 0));
         await t.page.screenshot({
-          path: `docs/campaigns-evidence/create-${width}-${dark ? "dark" : "light"}.png`,
+          path: `${evidenceDirectory}/create-${width}-${dark ? "dark" : "light"}.png`,
           fullPage: true,
         });
         assert.deepEqual(t.state.errors, []);
@@ -108,10 +158,10 @@ try {
       .getByRole("button", { name: "Join campaign", exact: true })
       .click();
     await t.page
-      .getByLabel("x post url", { exact: true })
+      .getByLabel("X post URL", { exact: true })
       .fill("https://x.com/member/status/12345");
-    await t.page.getByLabel("x username", { exact: true }).fill("member");
-    await t.page.getByRole("button", { name: "Submit for review" }).click();
+    await t.page.getByLabel("X username", { exact: true }).fill("member");
+    await t.page.getByRole("button", { name: "Submit for Review" }).click();
     await t.page.getByText("Status: pending", { exact: true }).waitFor();
     assert.equal(
       t.state.calls.find((c) => c.action === "submit").values.proof.x_username,
@@ -130,6 +180,58 @@ try {
     );
   } finally {
     await t.context.close();
+  }
+  {
+    const t = await setup();
+    try {
+      t.state.c.requirements = ["subscription_purchase", "referral_milestone", "internal_chat"].map((type, index) => ({
+        ...t.state.c.requirements[0],
+        id: `automatic-${index}`,
+        type,
+        title: `Fixture ${type}`,
+        config: {},
+      }));
+      await t.page.goto(origin + `/earn-more/campaigns/${id}`);
+      const automaticNotice = t.page.getByText("This activity is verified automatically. No proof submission is needed.");
+      await automaticNotice.first().waitFor();
+      assert.equal(await automaticNotice.count(), 3);
+      assert.equal(await t.page.getByText(/Submission requirements are not configured/).count(), 0);
+      assert.equal(await t.page.getByRole("button", { name: "Submit for Review" }).count(), 0);
+
+      t.state.c.requirements[0] = {
+        ...t.state.c.requirements[0],
+        type: "social_submission",
+        config: {},
+      };
+      await t.page.reload();
+      await t.page.getByText(/Submission requirements are not configured/).waitFor();
+      assert.equal(await t.page.getByRole("button", { name: "Submit for Review" }).count(), 0);
+      console.log("PASS: automatic milestones avoid manual-proof warnings; manual tasks still reject missing proof configuration");
+    } finally {
+      await t.context.close();
+    }
+  }
+  for (const width of [320, 390, 1280]) {
+    const t = await setup(width);
+    t.state.c = structuredClone({ ...community, participation: null });
+    try {
+      await t.page.goto(origin + `/earn-more/campaigns/${community.id}`);
+      await t.page.getByText("Join this task first to reserve a participant slot.").waitFor();
+      const submit = t.page.getByRole("button", { name: "Join task to reserve a slot" });
+      assert.equal(await submit.isDisabled(), true, "proof cannot submit without a reservation");
+      await t.page.getByLabel("X post URL", { exact: true }).fill("https://x.com/member/status/12345");
+      await t.page.getByLabel("X username", { exact: true }).fill("member");
+      await t.page.getByRole("button", { name: "Join campaign", exact: true }).click();
+      await t.page.getByRole("button", { name: "Submit for Review" }).click();
+      await t.page.getByText("Status: pending", { exact: true }).waitFor();
+      assert.equal(t.state.calls.filter((call) => call.action === "submit").length, 1);
+      assert.equal(t.state.calls.find((call) => call.action === "submit").values.proof.x_username, "member");
+      await fits(t.page);
+      assert.deepEqual(t.state.errors, []);
+      console.log(`PASS: ${width}px community task join, retained proof, submit and pending status`);
+    } finally {
+      await t.context.close();
+    }
   }
   for (const width of [320, 1280]) {
    for (const dark of [false, true]) {
@@ -202,7 +304,7 @@ try {
       await fits(t.page);
       await t.page.evaluate(() => window.scrollTo(0, 0));
       await t.page.screenshot({
-        path: `docs/campaigns-evidence/admin-${width}-${dark ? "dark" : "light"}.png`,
+        path: `${evidenceDirectory}/admin-${width}-${dark ? "dark" : "light"}.png`,
         fullPage: true,
       });
       console.log(
@@ -212,6 +314,25 @@ try {
       await t.context.close();
     }
    }
+  }
+
+  const deletion = await setup();
+  try {
+    await deletion.page.goto(origin + "/admin/social-tasks");
+    const activeQuest = deletion.page.locator(".campaign-admin > section.card:not(.campaign-deleted-section)").filter({
+      has: deletion.page.getByRole("heading", { name: /^Quest 001/ }),
+    });
+    await activeQuest.getByRole("button", { name: "Delete", exact: true }).click();
+    await deletion.page.getByRole("region", { name: "Confirm campaign action" }).getByRole("button", { name: "Confirm action" }).click();
+    const deletedList = deletion.page.locator(".campaign-deleted-section");
+    await deletedList.getByText("Quest 001", { exact: false }).waitFor();
+    await activeQuest.waitFor({ state: "detached" });
+    assert.equal(await deletedList.locator(".campaign-deleted-list li").count(), 1);
+    assert.equal(await deletedList.getByRole("button", { name: "Restore", exact: true }).count(), 1);
+    assert.equal(await deletedList.getByText(deletion.state.c.description, { exact: true }).count(), 0, "deleted entry does not show campaign details");
+    console.log("PASS: deleted task leaves active list and remains as a compact name-only entry");
+  } finally {
+    await deletion.context.close();
   }
 
   const legacy = await setup();

@@ -150,7 +150,11 @@ async function setup(width = 1280, dark = false, role = "super_admin") {
     },
     { session, dark },
   );
-  const state = { c: structuredClone(base), pricing: structuredClone(pricing), calls: [], errors: [] };
+  const state = {
+    c: structuredClone(base),
+    adminCampaigns: [structuredClone({ ...base, status: "draft", display_status: "draft", first_opened_at: null })],
+    pricing: structuredClone(pricing), calls: [], errors: [],
+  };
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   page.on("pageerror", (e) => state.errors.push(e.message));
@@ -277,7 +281,16 @@ async function setup(width = 1280, dark = false, role = "super_admin") {
             },
           });
         if (body.action === "join")
-          state.c.participation = { reserved_until: null };
+          state.c.participation = { reserved_until: later };
+        if (["delete", "restore"].includes(body.action)) {
+          const campaign = state.adminCampaigns.find((item) => item.id === body.id);
+          if (campaign) {
+            campaign.deleted_at = body.action === "delete" ? now : null;
+            campaign.hidden = body.action === "delete";
+            campaign.status = body.action === "delete" ? "closed" : "draft";
+            campaign.display_status = campaign.status;
+          }
+        }
         if (body.action === "submit")
           state.c.submissions = [
             { id: rid, requirement_id: rid, status: "pending", reason: null },
@@ -293,14 +306,7 @@ async function setup(width = 1280, dark = false, role = "super_admin") {
         u.searchParams.get("kind") === "community"
           ? [community]
           : u.pathname.includes("/admin/")
-            ? [
-                {
-                  ...base,
-                  status: "draft",
-                  display_status: "draft",
-                  first_opened_at: null,
-                },
-              ]
+            ? state.adminCampaigns
             : [state.c];
       return route.fulfill({
         json: {
@@ -341,4 +347,4 @@ const fits = async (page) =>
     "page has horizontal overflow",
   );
 
-export { browser, setup, origin, id, rid, fits };
+export { browser, setup, origin, id, rid, fits, community };

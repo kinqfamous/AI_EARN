@@ -50,6 +50,10 @@ export function CampaignAdminPanel({
     | null
   >(null);
   const operationId = useRef<string | null>(null);
+  const listedCampaigns = data?.campaigns ?? [];
+  const serverTime = data?.serverTime ?? new Date().toISOString();
+  const activeCampaigns = listedCampaigns.filter((campaign) => !campaign.deleted_at);
+  const deletedCampaigns = listedCampaigns.filter((campaign) => Boolean(campaign.deleted_at));
   const load = useCallback(async () => {
     const q = new URLSearchParams({
       page: String(page),
@@ -132,9 +136,12 @@ export function CampaignAdminPanel({
       } else if (command.action === "approve_campaign" && typeof command.id === "string") {
         await refreshFinancialStatus({ action: "approve_campaign", id: command.id, acknowledged: true, failure: "" });
       } else {
-        setMessage("Changes saved.");
+        setMessage(command.action === "delete"
+          ? "Task or quest removed from public discovery. It remains in the Deleted filter so its history can be restored or reviewed."
+          : "Changes saved.");
         await load();
       }
+      setConfirmation(null);
       setBuilder(null);
       setEditing(undefined);
       setPending(null);
@@ -353,7 +360,7 @@ export function CampaignAdminPanel({
           </select>
         </label>
       </div>
-      {data?.campaigns.map((c) => (
+      {activeCampaigns.map((c) => (
         <section className="card" key={c.id}>
           <div className="campaign-section-head">
             <div>
@@ -363,7 +370,7 @@ export function CampaignAdminPanel({
                 {c.hidden ? " · Hidden" : ""}
                 {c.archived ? " · Archived" : ""}
                 {c.deleted_at ? " · Deleted" : ""} ·{" "}
-                {deadline(c.ends_at, data.serverTime)}
+                {deadline(c.ends_at, serverTime)}
               </p>
             </div>
             <button className="btn" onClick={() => setSelected(c.id)}>
@@ -520,6 +527,23 @@ export function CampaignAdminPanel({
           </div>
         </section>
       ))}
+      {(filter === "all" || filter === "deleted") && (
+        <section className="card campaign-deleted-section" aria-labelledby="deleted-campaigns-heading">
+          <h3 id="deleted-campaigns-heading">Deleted tasks &amp; quests</h3>
+          {deletedCampaigns.length === 0 ? (
+            <p className="help">No deleted tasks or quests.</p>
+          ) : (
+            <ul className="campaign-deleted-list">
+              {deletedCampaigns.map((campaign) => (
+                <li key={campaign.id}>
+                  <span>{campaignName(campaign)}</span>
+                  {!moderator && <button className="btn" disabled={busy} onClick={() => void act("restore", campaign.id)}>Restore</button>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       {confirmation && (
         <section
           className="card"

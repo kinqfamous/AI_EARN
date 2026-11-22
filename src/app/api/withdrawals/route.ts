@@ -1,3 +1,4 @@
+import { monitorCommittedWithdrawal } from '@/lib/fraud/automatic';
 import { parseDiamondAmount } from '@/lib/redemption/pricing';
 import { validateUsdcDestination } from '@/lib/withdrawals/solana';
 import { authenticateSupabaseUser, mainnetConnection, supabaseServiceRequest, withdrawalServerConfig } from '@/lib/withdrawals/server';
@@ -92,6 +93,7 @@ export async function POST(request: Request) {
         p_idempotency_key: body.idempotencyKey,
       }),
     });
+    monitorCommittedWithdrawal(id);
     return Response.json({ id, status: 'pending_review' }, { status: 201, headers: noStore });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';

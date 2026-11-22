@@ -42,7 +42,7 @@ assert.match(migration, /grant execute on function public\.get_public_diamond_to
 assert.match(endpoint, /get_public_diamond_totals/);
 assert.match(endpoint, /diamondTotals/);
 
-assert.match(page, /aria-label="Global lifetime statistics"/);
+assert.match(page, /aria-labelledby="platform-statistics-heading"/);
 for (const label of ['Total verified USDC paid out', 'Verified payouts', 'Total diamonds minted', 'Total diamonds burned']) {
   assert.ok(page.includes(`<small>${label}</small>`), `missing ${label}`);
 }

@@ -59,8 +59,8 @@ export function TurnstileWidget({ onToken, onError, onExpired, onStatus, onRetry
       setStatus('ready'); callbacks.current.onStatus?.('ready');
       widgetId = window.turnstile.render(container.current, {
         sitekey: siteKey,
-        // Compact stays fully visible even on 320px phones; flexible requires 300px.
-        size: 'compact',
+        // Cloudflare's standard horizontal widget is 300 × 65px.
+        size: 'normal',
         callback: (token: string) => {
           if (cancelled) return;
           window.clearTimeout(expiryTimer);

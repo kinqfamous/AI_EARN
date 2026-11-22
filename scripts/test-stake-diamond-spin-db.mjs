@@ -1,0 +1,235 @@
+import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
+import assert from 'node:assert/strict';
+
+if (process.env.STAKE_SPIN_TEST_TARGET !== 'disposable-local-postgres') {
+  throw new Error('Opt in with STAKE_SPIN_TEST_TARGET=disposable-local-postgres. Only the test socket in /tmp/aiearn-spin-pg is accepted.');
+}
+const socket = '/tmp/aiearn-spin-pg';
+const environment = { PATH: process.env.PATH, PGCONNECT_TIMEOUT: '3' };
+const claims = 'set request.jwt.claims=\'{"role":"service_role"}\';';
+const migrationPath = 'supabase/migrations/';
+const user = userInfo().username;
+let database = 'postgres';
+const args = () => ['-X','-qAt','-h',socket,'-p','55483','-U',user,'-d',database,'-v','ON_ERROR_STOP=1','-c',claims];
+
+function sql(input) {
+  const run = spawnSync('psql', [...args(), '-f', '-'], { input, env: environment, encoding: 'utf8', timeout: 180000 });
+  if (run.error) throw run.error;
+  if (run.status !== 0) throw new Error(run.stderr.trim());
+  return run.stdout.trim();
+}
+
+function file(path) {
+  try { return sql(readFileSync(path, 'utf8')); }
+  catch (error) { throw new Error(path + '\n' + error.message); }
+}
+function parallelSql(input) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn('psql', [...args(), '-f', '-'], { env: environment });
+    let stdout = '';
+    let stderr = '';
+    proc.stdout.on('data', data => { stdout += data; });
+    proc.stderr.on('data', data => { stderr += data; });
+    proc.on('error', reject);
+    proc.on('close', code => resolve({ ok: code === 0, stdout: stdout.trim(), stderr }));
+    proc.stdin.end(input);
+  });
+}
+
+assert.equal(sql('show data_directory'), socket+'/data');
+assert.equal(sql('show listen_addresses'), '');
+const target = 'stake_spin_'+randomUUID().replaceAll('-', '');
+sql('create database '+target);
+database = target;
+
+try {
+  file('tests/sql/free_reward_policy_bootstrap.sql');
+  file('tests/sql/stake_diamond_spin_bootstrap.sql');
+  const referral = readFileSync(migrationPath+'202610300002_referrals.sql','utf8');
+  sql(referral.slice(referral.indexOf('create or replace function public.record_eligible_chat_earning('),
+    referral.indexOf('\n\ncreate or replace function public.settle_referral_rewards')));
+
+  for (const fileName of [
+    '202611010008_subscription_reward_policy.sql',
+    '202611100001_diamond_flip.sql',
+    '202611100002_diamond_flip_configurable_fees.sql',
+    '202611100003_diamond_flip_staging_availability.sql',
+    '202611100004_diamond_flip_shared_database_access.sql',
+    '202611100005_diamond_flip_three_state_launch.sql',
+    '202611100006_diamond_flip_ui_terms_and_global_stats.sql',
+    '202611110002_configurable_free_reward_policy.sql',
+    '202611110005_released_reward_capacity.sql',
+    '202611110007_diamond_flip_audit_remediation.sql',
+  ]) file(migrationPath+fileName);
+  file('tests/sql/stake_diamond_spin_legacy_before.sql');
+  for (const fileName of [
+    '202611210001_stake_foundations.sql',
+    '202611210002_diamond_spin_reels.sql',
+    '202611210003_stake_diamond_flip.sql',
+    '202611210004_diamond_spin_settlement.sql',
+    '202611210005_diamond_spin_chat_and_burn.sql',
+    '202611210006_diamond_spin_promotions.sql',
+  ]) file(migrationPath+fileName);
+  file('tests/sql/stake_diamond_spin_financial.sql');
+  console.log('PASS legacy financial records, shared funding, paid and complimentary settlement, reservation, cooldown, and conservation');
+  file('tests/sql/diamond_spin_rewards.sql');
+  console.log('PASS Gold deferral and renewal, UTC Crown quota, fee carry, promotion availability, batch grants, audit, and RPC grants');
+
+  file('tests/sql/diamond_spin_fractional_before.sql');
+  const fractionalMigration = migrationPath+'202611210007_diamond_spin_fractional_accounting.sql';
+  sql('update game_private.diamond_spin_fee_carry set remainder=0');
+  assert.throws(()=>file(fractionalMigration),/Existing Diamond Spin history requires reconciliation/);
+  assert.equal(sql("select to_regclass('game_private.diamond_spin_fraction_sequence') is null"),'t');
+  sql('update game_private.diamond_spin_fee_carry set remainder=5');
+  file(fractionalMigration);
+  file('tests/sql/diamond_spin_fractional.sql');
+  console.log('PASS exact fractional accounting, legacy cutover, property sweep, proportional PNL, and independent reconciliation');
+
+  const provider = '11111111-1111-4111-8111-111111111111';
+  const admin = '33333333-3333-4333-8333-333333333333';
+  const accounts = Array.from({length:21}, () => randomUUID());
+  sql(`
+    insert into auth.users(id,email,email_confirmed_at)
+      select id,id::text||'@example.test',now() from unnest(array[${accounts.map(id => `'${id}'`).join(',')}]::uuid[]) ids(id);
+    insert into diamond_wallets(user_id,available_diamonds)
+      select id,1000 from auth.users where email like '%@example.test' on conflict do nothing;
+    select stake_manage('${provider}','${randomUUID()}','general','deposit',true,2000);
+    select stake_manage('${provider}','${randomUUID()}','diamond_spin','deposit',true,2000);
+    update game_private.stake_games set general_enabled=true;
+    update game_private.diamond_spin_settings set state='active';
+    select diamond_spin_accept_terms(id) from auth.users;
+  `);
+  const promoId = sql(`select diamond_spin_admin('${admin}','${randomUUID()}','promotion',
+    jsonb_build_object('title','Concurrency','description','First ten verified users','capacity',10,
+      'spins',1,'denomination',50,'startsAt',now()-interval '1 minute','endsAt',now()+interval '1 day'))->>'id'`);
+  const claimsResult = await Promise.all(accounts.map(id => parallelSql(`select diamond_spin_claim_promotion('${id}','${promoId}',true)`)));
+  assert.ok(claimsResult.every(result => result.ok), JSON.stringify(claimsResult.filter(result => !result.ok)));
+  assert.equal(claimsResult.filter(result => JSON.parse(result.stdout).ok).length,10);
+  assert.equal(sql(`select count(*) from game_private.diamond_spin_entitlements where source_id='${promoId}'`), '10');
+  assert.equal(sql(`select claimed from game_private.diamond_spin_promotions where id='${promoId}'`), '10');
+  const [account] = accounts;
+  const key = randomUUID();
+  const spins = await Promise.all(Array.from({length:6}, () => parallelSql(
+    `select diamond_spin_play('${account}','${key}',10,null,true)`
+  )));
+  assert.ok(spins.every(result => result.ok), JSON.stringify(spins.filter(result => !result.ok)));
+  assert.equal(new Set(spins.map(result => result.stdout)).size,1);
+  assert.equal(sql(`select count(*) from game_private.diamond_spin_results where request_id='${key}'`),'1');
+  const token = JSON.parse(sql(`select to_jsonb(e) from game_private.diamond_spin_entitlements e
+    where source_id='${promoId}' and user_id<>'${account}' limit 1`));
+  const redemptions = await Promise.all(Array.from({length:4}, () => parallelSql(
+    `select diamond_spin_play('${token.user_id}','${randomUUID()}',null,'${token.id}',true)`
+  )));
+  assert.equal(redemptions.filter(result => result.ok).length,1);
+  assert.equal(sql(`select count(*) from game_private.diamond_spin_results where entitlement_id='${token.id}'`),'1');
+
+  // Admission starts with a fresh shared account and two independent database connections.
+  // At most one of these reservations can fit its game allocation and the aggregate General exposure.
+  const generalRisk = await Promise.all([
+    parallelSql(`select (game_private.stake_reserve('diamond_flip','${randomUUID()}',900,0,0)).general_risk`),
+    parallelSql(`select (game_private.stake_reserve('diamond_spin','${randomUUID()}',900,null,null)).general_risk`),
+  ]);
+  assert.ok(generalRisk.some(result => result.ok),JSON.stringify(generalRisk));
+  assert.equal(sql('select exposure<=equity/2 from game_private.stake_pools where id=\'general\''),'t');
+  assert.equal(sql(`select sum(game_private.stake_general_allocation(id)) <=
+    (select equity from game_private.stake_pools where id='general') from game_private.stake_games`),'t');
+  console.log('PASS concurrent first-ten claims, duplicate paid settlement, complimentary redemption, and shared exposure bounds');
+
+  const fractionalUser = accounts.find(id => id !== account && id !== token.user_id);
+  const fractionalKeys = [randomUUID(),randomUUID()];
+  const fractionalTokens = [randomUUID(),randomUUID()];
+  const originalGrid = sql("select pg_get_functiondef('game_private.diamond_spin_grid(integer)'::regprocedure)");
+  const fractionalSql = (key,id) => `select diamond_spin_play('${fractionalUser}','${key}',null,'${id}',true)`;
+  const accountState = () => JSON.parse(sql(`select jsonb_build_array(
+    to_jsonb(w),(select jsonb_agg(to_jsonb(p) order by p.id) from game_private.stake_pools p),
+    (select jsonb_agg(to_jsonb(e) order by e.id) from game_private.diamond_spin_entitlements e where e.user_id=w.user_id),
+    (select count(*) from game_private.diamond_spin_results where user_id=w.user_id))
+    from public.diamond_wallets w where user_id='${fractionalUser}'`));
+  try {
+    sql(`
+      create or replace function game_private.diamond_spin_grid(p_version integer)
+      returns smallint[] language sql volatile strict as $$
+        select array[1,1,1,2,3,5,2,4,5,3,2,3,5,4,1]::smallint[]
+      $$;
+      insert into game_private.diamond_spin_entitlements(id,user_id,kind,denomination,source,source_id,ordinal)
+      select id,'${fractionalUser}','free',10,'admin',gen_random_uuid(),1
+      from unnest(array['${fractionalTokens.join("','")}']::uuid[]) u(id);
+    `);
+    const offers = await Promise.all(fractionalKeys.map((key,i) => parallelSql(fractionalSql(key,fractionalTokens[i]))));
+    assert.equal(offers.filter(offer=>offer.ok).length,1);
+    const first = JSON.parse(offers.find(offer=>offer.ok).stdout);
+    assert.equal(first.credit,'13');
+    const secondIndex = offers.findIndex(offer=>!offer.ok);
+    assert.match(offers[secondIndex].stderr,/Please wait before your next spin/);
+    sql(`update game_private.diamond_spin_results set created_at=clock_timestamp()-interval '2 seconds'
+      where request_id='${first.requestId}'`);
+    // Fail after the wallet and pools were updated, then verify the entire transaction rolled back.
+    const beforeFault = accountState();
+    if (process.env.STAKE_SPIN_TEST_RESTART === '1') {
+      const restarted = spawnSync('pg_ctl', [
+        '-D', socket+'/data', '-l', socket+'/postgres.log', '-m', 'fast', '-w', 'restart',
+      ], { env: { ...environment, LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH }, encoding: 'utf8', timeout: 30000 });
+      assert.equal(restarted.status,0,restarted.stderr || restarted.error?.message);
+      assert.equal(sql('show listen_addresses'),'');
+      assert.deepEqual(accountState(),beforeFault);
+      assert.equal(sql(`select diamond_spin_snapshot('${fractionalUser}')->>'pendingPlayerTenths'`),'5');
+      console.log('PASS committed fractional ownership survives a PostgreSQL restart');
+    }
+    sql(`
+      create function game_private.test_fail_spin_journal() returns trigger language plpgsql as $$
+      begin raise exception 'Injected journal failure'; end $$;
+      create trigger test_fail_spin_journal before insert on game_private.diamond_spin_ledger
+      for each row execute function game_private.test_fail_spin_journal();
+    `);
+    const second = fractionalSql(fractionalKeys[secondIndex],fractionalTokens[secondIndex]);
+    assert.throws(()=>sql(second),/Injected journal failure/);
+    assert.deepEqual(accountState(),beforeFault);
+    sql('drop trigger test_fail_spin_journal on game_private.diamond_spin_ledger');
+    const recovered = JSON.parse(sql(second));
+    assert.equal(recovered.credit,'14');
+    assert.equal(recovered.fee,'2');
+    assert.deepEqual(JSON.parse(sql(second)),recovered);
+    const audit = JSON.parse(sql(`select diamond_spin_financial_audit('${fractionalUser}')`));
+    assert.equal(audit.ok,true);
+    assert.equal(audit.complimentaryWalletCredits,'27');
+    assert.equal(audit.complimentaryBurned,'3');
+    assert.equal(audit.escrowDiamonds,'0');
+    console.log('PASS simultaneous fractional submissions, transaction rollback, persisted carry, and replay after recovery');
+  } finally {
+    sql(originalGrid);
+  }
+
+  const consolidationSql = readFileSync(migrationPath+'202611210009_universal_stake_pool.sql','utf8');
+  const equityBeforeFailedCutover = sql("select equity from game_private.stake_pools where id='general'");
+  const failedCutover = spawnSync('psql', [...args(), '-f', '-'], {
+    input: `begin; update game_private.stake_pools set equity=equity+1 where id='general';\n${consolidationSql}`,
+    env: environment, encoding: 'utf8', timeout: 180000,
+  });
+  assert.notEqual(failedCutover.status,0,'A source reconciliation failure must stop the cutover');
+  assert.match(failedCutover.stderr,/Source Stake or Diamond Flip accounting does not reconcile/);
+  assert.equal(sql("select equity from game_private.stake_pools where id='general'"),equityBeforeFailedCutover);
+  assert.equal(sql("select to_regclass('game_private.stake_consolidation_runs') is null"),'t');
+  assert.equal(sql('select game_private.stake_reconciled()'),'t');
+
+  file('tests/sql/universal_stake_before.sql');
+  sql(consolidationSql);
+  file('tests/sql/universal_stake_consolidation.sql');
+  const sharedRiskRace = await Promise.all(['diamond_flip','diamond_spin'].map(game => parallelSql(`
+    select (game_private.stake_reserve('${game}','${randomUUID()}',
+      greatest(1,(select equity/2-exposure from game_private.stake_pools where id='general')),null,null)).id`)));
+  assert.ok(sharedRiskRace.some(result => result.ok), JSON.stringify(sharedRiskRace));
+  assert.equal(sql("select exposure<=equity/2 from game_private.stake_pools where id='general'"),'t');
+  console.log('PASS universal Stake cutover, preserved Flip cooldown, one-pool ownership, unified PNL, risk cap, fee carry, and idempotent operations');
+
+  if (process.env.STAKE_SPIN_PROBABILITY === '1') {
+    console.log('Probability simulation (500,000 independent PostgreSQL draws)');
+    console.log('samples|none|regular|special|rare|D3|D4|D5|moon|crown|boost|gold|overlaps|initial payout|mean children|pool cost|player RTP');
+    console.log(file('tests/sql/diamond_spin_probability.sql'));
+  }
+} finally {
+  database = 'postgres';
+  sql('drop database '+target);
+}

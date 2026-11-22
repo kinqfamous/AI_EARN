@@ -2,14 +2,14 @@ import { adminDb, adminRpc, getManagementContext, noStoreHeaders } from '@/lib/a
 
 export const dynamic = 'force-dynamic';
 
-type NotificationCategory = 'withdrawals' | 'payments' | 'socialTasks' | 'prediction' | 'communityTasks' | 'fraud';
-type Counts = { withdrawals: number; payments: number; socialTasks: number; prediction: number; communityTasks: number; fraud: number };
-const emptyCounts: Counts = { withdrawals: 0, payments: 0, socialTasks: 0, prediction: 0, communityTasks: 0, fraud: 0 };
+type NotificationCategory = 'withdrawals' | 'payments' | 'socialTasks' | 'prediction' | 'communityTasks' | 'fraud' | 'feedback';
+type Counts = { withdrawals: number; payments: number; socialTasks: number; prediction: number; communityTasks: number; fraud: number; feedback: number };
+const emptyCounts: Counts = { withdrawals: 0, payments: 0, socialTasks: 0, prediction: 0, communityTasks: 0, fraud: 0, feedback: 0 };
 const headers = noStoreHeaders();
 
 async function availableCategories(userId: string, role: string): Promise<Set<NotificationCategory>> {
   const available = new Set<NotificationCategory>(['payments','communityTasks','fraud']);
-  if (role === 'super_admin') { available.add('socialTasks'); available.add('prediction'); }
+  if (role === 'super_admin') { available.add('socialTasks'); available.add('prediction'); available.add('feedback'); }
   try {
     const grants = await adminDb<Array<{ can_review: boolean }>>(
       `withdrawal_admins?select=can_review&user_id=eq.${userId}&limit=1`,

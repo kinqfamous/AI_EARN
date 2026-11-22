@@ -1,3 +1,4 @@
+import { monitorFraudAttempt } from '@/lib/fraud/automatic';
 import { databaseRpc, requireUser } from '@/lib/public-api';
 import { logPaymentConfigurationFailure, paymentConfiguration, paymentConfigurationIssues } from '@/lib/payments/config';
 import { verifyFinalizedUsdcSignature } from '@/lib/payments/server';
@@ -23,12 +24,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ pay
   if (!body || typeof body.signature !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(body.signature)) {
     return Response.json({ code: 'INVALID_SIGNATURE' }, { status: 400, headers: noStore });
   }
+  let finalizedPayment = false;
   try {
     const verified = await verifyFinalizedUsdcSignature(body.signature);
     if (!verified.ok) {
       if (verified.reason === 'NOT_FOUND' || verified.reason === 'NOT_FINALIZED') return Response.json({ code: 'PAYMENT_NOT_FINALIZED' }, { status: 409, headers: noStore });
       return Response.json({ code: 'PAYMENT_NOT_VERIFIED' }, { status: 400, headers: noStore });
     }
+    finalizedPayment = true;
     const result = await databaseRpc<string>('record_verified_usdc_payment', {
       p_signature: body.signature, p_amount: verified.amountBaseUnits.toString(),
       p_token_account: paymentConfiguration().receivingTokenAccount,
@@ -40,4 +43,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ pay
     });
     return Response.json({ status }, { headers: noStore });
   } catch { return Response.json({ code: 'PAYMENT_REVIEW_SUBMISSION_FAILED' }, { status: 409, headers: noStore }); }
+  finally {
+    if (finalizedPayment) await monitorFraudAttempt(userId, { type: 'payment_signature', ref: paymentIntentId, signature: body.signature });
+  }
 }

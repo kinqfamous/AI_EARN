@@ -11,6 +11,7 @@ function sessionHeaders(): HeadersInit {
 export type ChatContextMessage = { role: ChatRole; content: string };
 export type ChatRequest = {
   conversationId: string; chatRequestId: string; utcDate: string; messages: ChatContextMessage[];
+  promptLaunchId?: string;
   conversationTitle: string; conversationCreatedAt: string; userMessageCreatedAt: string; assistantMessageId: string;
 };
 type ChatEvent = { event: 'meta' | 'chunk' | 'done'; data: Record<string, unknown> };

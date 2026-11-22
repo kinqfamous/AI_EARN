@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
-import { getFreeChatUpgrade, entitlementValidUntil } from '../src/lib/subscriptions/free-chat-upgrade.ts';
+import { getFreeChatUpgrade, entitlementValidUntil, entitlementSnapshotCurrent } from '../src/lib/subscriptions/free-chat-upgrade.ts';
 
 const now = Date.parse('2026-11-11T12:00:00Z');
 const userId = 'isolated-user';
@@ -44,6 +44,14 @@ test('logged out, loading, failed and missing entitlement snapshots remain hidde
 test('evidence belongs to the signed-in account and expires at its deadline', () => {
   assert.equal(show(free(), { ...ready, userId: 'previous-account' }), null);
   for (const validUntil of [now, now - 1, NaN, Infinity]) assert.equal(show(free(), { ...ready, validUntil }), null);
+});
+test('dashboard snapshot readiness is scoped to account, server UTC day and freshness', () => {
+  const snapshot = free();
+  assert.equal(entitlementSnapshotCurrent(ready, snapshot, userId, '2026-11-11', now), true);
+  assert.equal(entitlementSnapshotCurrent(ready, snapshot, 'another-account', '2026-11-11', now), false);
+  assert.equal(entitlementSnapshotCurrent(ready, snapshot, userId, '2026-11-12', now), false);
+  assert.equal(entitlementSnapshotCurrent({ ...ready, validUntil: now }, snapshot, userId, '2026-11-11', now), false);
+  assert.equal(entitlementSnapshotCurrent({ ...ready, status: 'loading' }, snapshot, userId, '2026-11-11', now), false);
 });
 test('malformed or incomplete authoritative eligibility cannot trigger the promotion', () => {
   for (const changes of [

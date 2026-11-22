@@ -117,7 +117,7 @@ try {
    grant usage on schema auth to fraud_migration_runner with grant option;
    grant execute on function auth.jwt() to fraud_migration_runner with grant option;`);
   for (const table of ['auth.users','public.admin_staff_roles','public.withdrawals','public.eligible_chat_earning_events',
-    'public.referral_relationships','public.referral_reward_ledger','public.crypto_payments','public.earning_entitlements',
+    'public.profiles','public.chat_messages','public.earning_submissions','public.social_task_submissions','public.payment_intents','public.referral_relationships','public.referral_reward_ledger','public.crypto_payments','public.earning_entitlements',
     'public.earning_claims','public.diamond_flip_flips','public.prediction_entries']) {
     await db.exec(`alter table ${table} owner to fraud_migration_runner`);
   }
@@ -147,6 +147,10 @@ try {
     await db.exec('reset role');
   }
   pass('primary-admin account enumeration is cursor-paged, capped, and inaccessible to browser roles');
+  await db.exec('reset role');
+  await db.exec('set role fraud_migration_runner');
+  await db.exec(readFileSync('supabase/migrations/202611200001_event_driven_fraud_monitoring.sql','utf8'));
+  await db.exec(readFileSync('supabase/migrations/202611200002_independent_fraud_rules.sql','utf8'));
   await db.exec('reset role');
   assert.equal(await scalar(`select has_schema_privilege('aiearn_fraud_monitor','auth','usage')`),false);
   assert.equal(await scalar(`select pg_get_userbyid(proowner) from pg_proc where oid='fraud_private.sample_activity(uuid,uuid)'::regprocedure`),'fraud_migration_runner');
@@ -214,6 +218,95 @@ try {
   await assert.rejects(sql(`select fraud_review_case(${q(moderator)},${q(saved.caseId)},'resolved','Stale reviewer decision',2)`), /Version conflict/);
   assert.deepEqual(await financialSnapshot(), beforeFinancial);
   pass('100/100 finding, deduplicated alerts, independent unread markers and false-positive dismissal never change operational records');
+  const observe = (subject, network, windowHours = 168) =>
+    scalar(`select fraud_process_activity(${q(subject)},${q(network)},${windowHours})`);
+  const network = 'b'.repeat(64), otherNetwork = 'c'.repeat(64);
+  const newRpcs = ['fraud_process_activity(uuid,text,integer)','fraud_record_attempt(uuid,text,text,jsonb)','fraud_record_committed_signal(text,uuid[])','fraud_independent_page(uuid,integer)','fraud_shared_ip_page(uuid,integer)','fraud_case_details(uuid,uuid,integer)','fraud_compare_accounts(uuid,uuid,uuid)'];
+  await db.exec('reset role');
+  for (const role of ['anon','authenticated']) {
+    for (const rpc of newRpcs) assert.equal(await scalar(`select has_function_privilege(${q(role)},${q(rpc)},'execute')`),false);
+    assert.equal(await scalar(`select has_table_privilege(${q(role)},'fraud_private.network_observations','select')`),false);
+  }
+  assert.equal(await scalar(`select has_table_privilege('service_role','fraud_private.network_observations','select')`),false);
+  assert.equal(await scalar(`select has_function_privilege('service_role','fraud_private.read_activity(uuid)','execute')`),false);
+  await db.exec("set role service_role; set request.jwt.claims='{}';");
+  await assert.rejects(observe(user,network),/Service role required/);
+  await db.exec(`begin; ${service};`);
+  try {
+    const dashboard = () => scalar(`select fraud_dashboard_page(${q(actor)},0)`);
+    const notice = () => scalar(`select fraud_notification_counts(${q(actor)})`);
+    const sharedCase = async () => (await dashboard()).cases.find(c => c.user_id === null);
+    await observe(user,network); await observe(user,network); await observe(actor,otherNetwork);
+    assert.equal(await sharedCase(),undefined);
+    // Household or public carrier usage requires only independently authenticated traffic.
+    await observe(actor,network);
+    const finding = await sharedCase();
+    assert.equal(finding.score,0); assert.equal(finding.severity,'low');
+    const sharedPage = await scalar(`select fraud_shared_ip_page(${q(actor)},0)`);
+    assert.deepEqual(sharedPage.cases.map(c=>c.id),[finding.id]);
+    await observe(user,'x'.repeat(64));
+    assert.equal((await dashboard()).health.shared_ip.lastErrorCode,'P0001');
+    assert.equal(await notice(),1);
+    await observe(actor,network); await observe(user,network);
+    assert.equal(await notice(),1); assert.equal((await sharedCase()).id,finding.id);
+
+    const getDetails = (staff = actor) => scalar(`select fraud_case_details(${q(staff)},${q(finding.id)},0)`);
+    await db.exec('savepoint denied_detail');
+    await assert.rejects(getDetails(moderator),/Assigned investigator required/);
+    await db.exec('rollback to denied_detail');
+    assert.equal((await scalar(`select fraud_dashboard_page(${q(moderator)},0)`)).health,null);
+    const details = await getDetails();
+    assert.equal(await notice(),0);
+    assert.equal(details.sharedIp.accountCount,2);
+    assert.deepEqual(details.sharedIp.accounts.map(a=>a.username).sort(),['fraud_admin','fraud_user']);
+    assert.deepEqual(details.sharedIp.accounts.map(a=>a.userId).sort(),[actor,user].sort());
+    assert.ok(details.sharedIp.accounts.every(a=>a.firstEventId && a.latestEventId));
+    assert.ok(details.sharedIp.lastNearTimeAt);
+    assert.equal(JSON.stringify(details).includes(network),false);
+
+    const compare = (staff = actor) => scalar(`select fraud_compare_accounts(${q(staff)},${q(user)},${q(actor)})`);
+    await db.exec('savepoint denied_comparison');
+    await assert.rejects(compare(moderator),/Authorized staff required/);
+    await db.exec('rollback to denied_comparison');
+    assert.equal((await compare()).networkMatches.length,1);
+    assert.equal((await compare()).withdrawalMatches.length,0);
+    await sql(`select fraud_review_case(${q(actor)},${q(finding.id)},'dismissed','Legitimate household shared network',1)`);
+    await observe(user,network); await observe(actor,network);
+    assert.equal((await sharedCase()).status,'dismissed');
+    assert.equal(await notice(),0);
+    await observe(moderator,network);
+    assert.equal((await sharedCase()).status,'open');
+    assert.equal((await sharedCase()).id,finding.id);
+    assert.equal((await sharedCase()).version,3);
+    assert.equal(await notice(),1);
+    assert.equal((await getDetails()).sharedIp.accountCount,3);
+    assert.equal((await dashboard()).health.shared_ip.findings,2);
+
+    // Age a fixture without waiting. The old alert disappears before storage cleanup.
+    await db.exec(`reset role;
+      update fraud_private.network_groups set visible_until=now()-interval '1 hour',last_seen=now()-interval '31 days' where network_key=${q(network)};
+      update fraud_private.network_observations set last_seen=now()-interval '31 days' where network_key=${q(network)};
+      set local role service_role;`);
+    assert.equal(await sharedCase(),undefined);
+    assert.deepEqual(await getDetails(),{});
+    assert.equal(await notice(),0);
+    const historical = 'd'.repeat(64);
+    await observe(user,historical,24);
+    await db.exec(`reset role;
+      update fraud_private.network_groups set episode_started_at=now()-interval '1 hour',last_seen=now()-interval '1 hour' where network_key=${q(historical)};
+      update fraud_private.network_observations set first_seen=now()-interval '1 hour',last_seen=now()-interval '1 hour' where network_key=${q(historical)};
+      set local role service_role;`);
+    await observe(actor,historical,24);
+    const historicalCase = await sharedCase();
+    const history = await scalar(`select fraud_case_details(${q(actor)},${q(historicalCase.id)},0)`);
+    assert.equal(history.sharedIp.lastNearTimeAt,null);
+    assert.equal(history.sharedIp.accountCount,2);
+    await db.exec('reset role');
+    assert.equal(await scalar(`select count(*)::int from fraud_private.network_observations where network_key=${q(network)}`),0);
+    assert.deepEqual(await financialSnapshot(), beforeFinancial);
+    pass('automatic Shared IP cases, low confidence, names and reference access, deduplication, dismissal, reopening, retention, and historical classification');
+  } finally { await db.exec('rollback'); }
+  await db.exec(service);
   const sample = await scalar(`select fraud_sample_activity(${q(user)},${q(actor)})`);
   assert.equal(sample.userId, user); assert.equal(sample.truncated, true);
   assert.equal(sample.accounts.length, 1); assert.equal(sample.events.length, 0);
@@ -237,13 +330,149 @@ try {
     assert.equal(linked.events[0].category,'withdrawal');
     assert.equal(JSON.stringify(linked).includes('destination_wallet'),false);
     assert.equal(JSON.stringify(linked).includes('requested_diamonds'),false);
+    await sql(`select fraud_record_committed_signal('withdrawal_submitted',array[${q(linked.events[0].sourceId)}::uuid])`);
+    await sql(`select fraud_process_activity(${q(user)},null,168)`);
+    const dashboard = await scalar(`select fraud_dashboard_page(${q(actor)},0)`);
+    assert.equal(dashboard.cases.filter(c=>c.rule==='shared_solana_destination_v1').length,1);
+    assert.equal(dashboard.cases.find(c=>c.rule==='shared_solana_destination_v1').score,0);
+    assert.equal(dashboard.unreadAlerts,1);
+    assert.equal(dashboard.health.activity.findings,1);
+    pass('withdrawal association alone automatically creates one informational case and notification');
     const payload=assessment;
     await sql(`select fraud_save_assessment(${q(actor)},${q(user)},${q(JSON.stringify(payload))}::jsonb,${q(JSON.stringify(linked.events))}::jsonb,repeat('a',64))`);
     await sql(`select fraud_save_assessment(${q(actor)},${q(user)},${q(JSON.stringify(payload))}::jsonb,${q(JSON.stringify(linked.events))}::jsonb,repeat('a',64))`);
     await db.exec('reset role');
-    assert.equal(await scalar('select count(*)::int from fraud_private.events'),1);
+    assert.equal(await scalar(`select count(*)::int from fraud_private.events where user_id=${q(user)}`),1);
   } finally { await db.exec('rollback'); }
   pass('real source collection excludes stale and transitive associations, keeps restricted fields private and deduplicates event retries');
+  const attempt = (type,ref,context={},subject=moderator) =>
+    sql(`select fraud_record_attempt(${q(subject)},${q(type)},${q(ref)},${q(JSON.stringify(context))}::jsonb)`);
+  await assert.rejects(attempt('device',randomUUID()),/Invalid monitoring attempt/);
+  const processSubject = (subject=user) => sql(`select fraud_process_activity(${q(subject)},null,168)`);
+  const isolatedRule = async (rule, confidence, setup, observeRule) => {
+    await db.exec('begin; reset role;');
+    try {
+      await setup();
+      await db.exec(`set local role service_role; ${service};`);
+      await observeRule();
+      await observeRule();
+      const page = await scalar(`select fraud_dashboard_page(${q(actor)},0)`);
+      const independent = page.cases.filter(row=>row.kind==='rule');
+      assert.deepEqual(independent.map(row=>row.rule),[rule], JSON.stringify(page.health));
+      assert.equal(page.cases.some(row=>row.kind==='shared_ip'),false);
+      assert.equal(page.unreadAlerts,1);
+      assert.equal((await scalar(`select fraud_notification_counts(${q(actor)})`)),1);
+      const detail = await scalar(`select fraud_case_details(${q(actor)},${q(independent[0].id)},0)`);
+      assert.equal(detail.case.assessment.confidence,confidence);
+      assert.deepEqual((await scalar(`select fraud_independent_page(${q(actor)},0)`)).cases.map(row=>row.rule),[rule]);
+      assert.ok(detail.case.assessment.accountIds.length > 0);
+      assert.ok(detail.case.assessment.findings[0].sourceIds.length > 0);
+      assert.ok(detail.case.assessment.sampledAt);
+      assert.equal('rule_key' in detail.case,false);
+      assert.equal((await scalar(`select fraud_notification_counts(${q(actor)})`)),0);
+      await db.exec('reset role');
+      assert.equal(await scalar(`select count(*)::int from fraud_private.alerts where case_id=${q(independent[0].id)}`),1);
+      pass(`${rule} independently creates one ${confidence.toLowerCase()} confidence finding with source evidence`);
+    } finally { await db.exec('rollback'); }
+  };
+
+  await isolatedRule('rewarded_conversation_cadence_v1','Low',async () => {
+    await sql(`insert into eligible_chat_earning_events(user_id,chat_request_id,eligible_diamonds,reward_reference,earned_at)
+      select ${q(user)},gen_random_uuid(),1,'cadence fixture',date_trunc('day',now())-d*interval '1 day'+interval '10 hours'+s*interval '2 seconds'
+      from generate_series(1,3) d cross join generate_series(0,6) s`);
+  }, () => processSubject());
+
+  await isolatedRule('referral_activation_burst_v1','Low',async () => {
+    for (const i of [1,2,3]) {
+      const id = randomUUID();
+      await sql(`insert into auth.users(id,email,email_confirmed_at,created_at,raw_user_meta_data) values(${q(id)},${q(`fixture-${i}@example.invalid`)},now(),
+       date_bin('10 minutes',now(),'2000-01-01 UTC'::timestamptz)-interval '30 minutes',
+       ${q(JSON.stringify({ username: `invite_fixture_${i}`, terms_version: '2026-10-30', terms_accepted: true }))})`);
+      await sql(`insert into referral_relationships(referrer_user_id,referred_user_id,referral_code_used,attributed_at)
+       values(${q(user)},${q(id)},'fixture',date_bin('10 minutes',now(),'2000-01-01 UTC'::timestamptz)-interval '20 minutes'+${i}*interval '1 minute')`);
+      await sql(`insert into eligible_chat_earning_events(user_id,chat_request_id,eligible_diamonds,reward_reference,earned_at)
+       values(${q(id)},gen_random_uuid(),1,'referral fixture',date_bin('10 minutes',now(),'2000-01-01 UTC'::timestamptz)-interval '15 minutes')`);
+    }
+  }, () => processSubject());
+
+  const reward = randomUUID(), conversation = randomUUID();
+  await isolatedRule('chat_reward_replay_v1','High',async () => {
+    await sql(`insert into eligible_chat_earning_events(user_id,chat_request_id,eligible_diamonds,reward_reference,earned_at)
+     values(${q(user)},${q(reward)},1,'replay fixture',now())`);
+  }, async () => {
+    await attempt('reward_replay',reward,{conversationId:conversation},user);
+    await attempt('reward_replay',reward,{conversationId:conversation});
+  });
+
+  const campaign = randomUUID(), requirement = randomUUID(), entitlement = randomUUID();
+  const setupCampaign = async () => {
+    await sql(`insert into earning_campaigns(id,kind,title,description,creator_id,mint_actor,max_per_user,status)
+     values(${q(campaign)},'task','Proof fixture','Authorized synthetic task',${q(actor)},${q(actor)},10,'open')`);
+    await sql(`insert into earning_requirements(id,campaign_id,position,title,type,reward)
+     values(${q(requirement)},${q(campaign)},0,'Record evidence','custom_manual',10)`);
+    await sql(`insert into earning_participations(campaign_id,user_id) values(${q(campaign)},${q(user)})`);
+  };
+  const proof = 'https://x.com/fixture/status/123456';
+  await isolatedRule('campaign_proof_reuse_v1','Moderate',async () => {
+    await setupCampaign();
+    await sql(`insert into earning_submissions(campaign_id,requirement_id,user_id,proof,proof_key)
+     values(${q(campaign)},${q(requirement)},${q(user)},${q(JSON.stringify({x_post_url:proof}))}::jsonb,'x:123456')`);
+  }, async () => {
+    await attempt('task_proof',campaign,{xPostUrl:proof},user);
+    await attempt('task_proof',campaign,{xPostUrl:proof});
+  });
+
+  await isolatedRule('social_post_reuse_v1','Moderate',async () => {
+    await sql(`insert into social_task_submissions(task_id,user_id,post_id,post_url,x_username,confirmed_follow,confirmed_post,reward_diamonds)
+     values('x_follow_promote',${q(user)},'123456',${q(proof)},'fixture',true,true,10)`);
+  }, () => attempt('social_proof','x_follow_promote',{postId:'123456'}));
+
+  await isolatedRule('foreign_reward_entitlement_v1','High',async () => {
+    await setupCampaign();
+    await sql(`insert into earning_entitlements(id,campaign_id,requirement_id,user_id,amount,source_key,qualified_at)
+     values(${q(entitlement)},${q(campaign)},${q(requirement)},${q(user)},10,'eligibility fixture',now())`);
+  }, () => attempt('foreign_entitlement',entitlement));
+
+  await isolatedRule('diamond_flip_settlement_stalled_v1','Moderate',async () => {
+    await sql(`insert into diamond_flip_flips(user_id,status,commitment,client_seed,choice,wager,fee,net_wager,accepted_at,attempts,last_attempt_at,fee_bps)
+     values(${q(user)},'accepted',repeat('a',64),repeat('b',64),'heads',10,1,9,now()-interval '1 hour',3,now()-interval '30 seconds',1000)`);
+  }, () => sql("select fraud_record_committed_signal('game_retry','{}'::uuid[])"));
+
+  const round = randomUUID(), wagerKey = randomUUID();
+  await isolatedRule('prediction_wager_key_conflict_v1','Moderate',async () => {
+    await sql(`insert into prediction_rounds(id,status,entry_cost,max_user_diamonds,max_pool,fee_bps,audience,number_min,number_max,terms_version,opens_at,closes_at,seed_commitment)
+     values(${q(round)},'open',10,30,1000,1000,'everyone',0,9,'2026-11-08',now()-interval '1 minute',now()+interval '1 hour',repeat('a',64))`);
+    await sql(`insert into prediction_entries(round_id,user_id,idempotency_key,number,stake) values(${q(round)},${q(user)},${q(wagerKey)},2,10)`);
+  }, async () => {
+    await attempt('prediction_wager',round,{entries:[{key:wagerKey,number:2}]},user);
+    await attempt('prediction_wager',round,{entries:[{key:wagerKey,number:3}]},user);
+  });
+
+  const sourceIntent = randomUUID(), attemptedIntent = randomUUID(), invoiceKey = randomUUID(), signature = '5'.repeat(88);
+  const setupInvoices = async () => {
+    await sql(`insert into payment_intents(id,idempotency_key,user_id,plan_id,amount_usdc_base_units,receiving_wallet,receiving_token_account,status,expires_at)
+     values(${q(sourceIntent)},${q(invoiceKey)},${q(user)},'starter',3000000,repeat('2',32),repeat('3',32),'approved',now()+interval '1 hour'),
+      (${q(attemptedIntent)},gen_random_uuid(),${q(moderator)},'starter',3000001,repeat('2',32),repeat('3',32),'pending',now()+interval '1 hour')`);
+  };
+  await isolatedRule('cross_account_payment_signature_v1','High',async () => {
+    await setupInvoices();
+    await sql(`insert into crypto_payments(signature,intent_id,user_id,amount_usdc_base_units,receiving_token_account,slot,status)
+     values(${q(signature)},${q(sourceIntent)},${q(user)},3000000,repeat('3',32),123,'approved')`);
+  }, async () => {
+    await attempt('payment_signature',sourceIntent,{signature},user);
+    await attempt('payment_signature',attemptedIntent,{signature});
+  });
+  await isolatedRule('payment_invoice_key_conflict_v1','Moderate',setupInvoices,
+    () => attempt('payment_invoice_key',invoiceKey,{planId:'starter'}));
+
+  let withdrawalFixture;
+  await isolatedRule('withdrawal_reconciliation_v1','Moderate',async () => {
+    await db.exec(`update withdrawal_settings set withdrawals_enabled=true where id=1; ${service};`);
+    withdrawalFixture = await scalar(`select submit_withdrawal(${q(user)},repeat('2',32),repeat('3',32),100,${q(randomUUID())})`);
+    await sql(`update withdrawals set status='reconciliation_required' where id=${q(withdrawalFixture)}`);
+  }, () => sql(`select fraud_record_committed_signal('withdrawal_outcome',array[${q(withdrawalFixture)}::uuid])`));
+
+  assert.deepEqual(await financialSnapshot(), beforeFinancial);
   const withCritical = await activity();
   assert.deepEqual(withCritical, baselineActivity);
   pass('100/100 critical score preserves every baseline activity result, daily allowance and available/reserved balance');

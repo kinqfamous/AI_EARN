@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { adminSessionRpc, getManagementContext, isSuperAdmin, noStoreHeaders } from '@/lib/admin/auth';
+import { submitIndexNow } from '@/lib/indexnow';
 export const dynamic = 'force-dynamic';
 const headers = noStoreHeaders();
 const releaseId = z.string().regex(/^[a-z0-9-]{1,100}$/);
@@ -26,9 +27,21 @@ export async function POST(request: Request) {
   if (!parsed.success) return Response.json({ code: 'INVALID_RELEASE_ACTION' }, { status: 400, headers });
   const data = parsed.data;
   try {
+    // Only releases carrying an approved roadmap document change the public
+    // /roadmap page. Read this before the atomic sync/rollback action.
+    let hasRoadmap = false;
+    try {
+      const state = await adminSessionRpc<{ selected?: { has_roadmap?: boolean; roadmap?: unknown } }>(context, 'admin_ai_knowledge_release_state', { p_release_id: data.releaseId });
+      hasRoadmap = state.selected?.has_roadmap === true || state.selected?.roadmap != null;
+    } catch { /* Publishing remains authoritative; indexing notification is best effort. */ }
     const result = await adminSessionRpc(context, data.action === 'approve_sync' ? 'admin_sync_ai_knowledge_release' : 'admin_rollback_ai_knowledge_release', {
       p_release_id: data.releaseId, p_confirm_public: true, p_expected_revision: data.expectedRevision,
     });
+    const state = result && typeof result === 'object' ? (result as { state?: unknown }).state : null;
+    if (hasRoadmap && ((data.action === 'approve_sync' && state === 'synchronized') || (data.action === 'rollback' && state === 'rolled_back'))) {
+      try { await submitIndexNow({ paths: ['/roadmap'], eventId: `release-${data.releaseId}-${data.action}-${data.expectedRevision}` }); }
+      catch { /* A published release remains successful if external indexing is unavailable. */ }
+    }
     return Response.json(result, { headers });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';

@@ -1,8 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DiamondLoader } from '@/components/DiamondLoader';
-import { ArrowRight, LockKeyhole, X } from 'lucide-react';
+import Link from 'next/link';
+import { AccessibleDialog } from '@/components/AccessibleDialog';
+import { ArrowRight, Clock3, Gem, Info, LockKeyhole, X } from 'lucide-react';
 import { formatUsdcBaseUnits, parseDiamondAmount } from '@/lib/redemption/pricing';
 import { getAccessToken } from '@/lib/supabase/auth';
 import {
@@ -45,6 +47,7 @@ export function WithdrawalPage() {
   const [destination, setDestination] = useState('');
   const [reviewing, setReviewing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [requestKey, setRequestKey] = useState<string | null>(null);
@@ -89,6 +92,12 @@ export function WithdrawalPage() {
     return () => { active = false; };
   }, [accessToken, authResolved, load]);
 
+  useEffect(() => {
+    if (authResolved && !withdrawalLoading && window.location.hash === '#withdrawal-history') {
+      document.getElementById('withdrawal-history')?.scrollIntoView();
+    }
+  }, [authResolved, withdrawalLoading]);
+
   const settings = dashboard?.settings;
   const parsedAmount = parseDiamondAmount(amount);
   const terms = settings && {
@@ -105,9 +114,24 @@ export function WithdrawalPage() {
   }
   const remaining = dashboard && terms ? remainingDailyAllowance(terms.maxDailyWithdrawalDiamonds, BigInt(dashboard.submittedTodayDiamonds)) : null;
   const enabled = Boolean(accessToken && settings?.withdrawalsEnabled && dashboard);
+  const available = dashboard ? BigInt(dashboard.balance.availableDiamonds) : null;
+  const maximum = available !== null && remaining !== null ? (available < remaining ? available : remaining) : null;
+  const balanceBelowMinimum = available !== null && terms !== undefined && available < terms.minWithdrawalDiamonds;
+  const allowanceBelowMinimum = remaining !== null && terms !== undefined && remaining < terms.minWithdrawalDiamonds;
+  const belowMinimum = balanceBelowMinimum || allowanceBelowMinimum;
+  const feePercent = terms ? `${Number((terms.feeBps / 100).toFixed(2))}%` : '—';
+  const processingNotice = settings ? `Requests are normally processed within ${settings.processingNoticeHours} hours. Verification may cause delays.` : '';
+  const updateAmount = (value: string) => {
+    setAmount(value);
+    setError('');
+    if (value.trim() !== amount.trim()) {
+      setRequestKey(null);
+      sessionStorage.removeItem('aiearn-withdrawal-pending');
+    }
+  };
 
   if (!authResolved || withdrawalLoading) return <>
-    <div className="pagehead"><h2>Withdraw diamonds</h2><p>Redeem eligible, settled diamonds for native USDC on Solana.</p></div>
+    <p className="help">Redeem your available Diamonds for Solana USDC.</p>
     <DiamondLoader mode="content" size="small" message="Loading wallet"/>
   </>;
 
@@ -118,17 +142,18 @@ export function WithdrawalPage() {
     if (parsedAmount < terms.minWithdrawalDiamonds) { setError('The amount is below the minimum withdrawal.'); return; }
     if (remaining !== null && parsedAmount > remaining) { setError('The amount exceeds your remaining UTC daily allowance.'); return; }
     if (parsedAmount > BigInt(dashboard.balance.availableDiamonds)) { setError('Insufficient available diamonds.'); return; }
-    if (!destination.trim()) { setError('Enter a Solana wallet address.'); return; }
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(destination.trim())) { setError('Enter a valid Solana wallet address.'); return; }
     setReviewing(true);
   };
 
   const submit = async () => {
-    if (!accessToken || !parsedAmount || !breakdown) return;
+    if (submitting.current || !accessToken || !parsedAmount || !breakdown) return;
+    submitting.current = true;
     setBusy(true); setError(''); setNotice('');
     const key = requestKey ?? crypto.randomUUID();
     setRequestKey(key);
-    sessionStorage.setItem('aiearn-withdrawal-pending', JSON.stringify({ key, amount: parsedAmount.toString(), destination: destination.trim() }));
     try {
+      sessionStorage.setItem('aiearn-withdrawal-pending', JSON.stringify({ key, amount: parsedAmount.toString(), destination: destination.trim() }));
       const response = await fetch('/api/withdrawals', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
@@ -146,58 +171,60 @@ export function WithdrawalPage() {
       setNotice(`Withdrawal ${result.id ?? ''} is pending review. Your diamonds are reserved.`);
       await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Withdrawal request failed.'); }
-    finally { setBusy(false); window.dispatchEvent(new Event('diamond-wallet-changed')); }
+    finally { submitting.current = false; setBusy(false); window.dispatchEvent(new Event('diamond-wallet-changed')); }
   };
 
-  return <>
-    <div className="pagehead"><h2>Withdraw diamonds</h2><p>Click <b>Redeem diamonds</b> to start a withdrawal request. Only eligible, settled diamonds that are available to redeem can be withdrawn for native USDC on Solana.</p><button className="btn btn-primary" type="button" disabled={!enabled} onClick={() => document.getElementById('withdrawal-request-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>Redeem diamonds <ArrowRight size={16}/></button></div>
-    {!enabled && <div className="notice" role="status" style={{ marginBottom: 18 }}><b>Withdrawals are unavailable.</b> {settings?.withdrawalsUnavailableReason || error || (accessToken ? 'Withdrawal settings are loading or the server is not configured yet.' : 'Sign in to load your withdrawal account.')}</div>}
-    <div className="three">
-      <div className="mini-card"><small>Available diamonds</small><b>{dashboard ? `${displayDiamonds(dashboard.balance.availableDiamonds)} ◆` : 'Unavailable'}</b></div>
-      <div className="mini-card"><small>Reserved diamonds</small><b>{dashboard ? `${displayDiamonds(dashboard.balance.reservedDiamonds)} ◆` : 'Unavailable'}</b></div>
-      <div className="mini-card"><small>Total unburned balance</small><b>{dashboard ? `${displayDiamonds(dashboard.balance.totalUnburnedDiamonds)} ◆` : 'Unavailable'}</b></div>
-    </div>
-    <div className="grid2" style={{ marginTop: 18 }}>
-      <section id="withdrawal-request-form" className="card form-card" style={{ maxWidth: 'none' }}>
-        <h3 className="section-title">Request a withdrawal</h3>
-        <p className="help">Enter a Solana wallet that can already receive native USDC. Exchange deposit addresses may not support this transfer.</p>
-        <div className="form" style={{ marginTop: 18 }}>
-          <div className="field"><label htmlFor="withdrawal-amount">Diamonds to withdraw</label><input id="withdrawal-amount" className="input" inputMode="numeric" value={amount} onChange={(event) => { setAmount(event.target.value); setRequestKey(null); sessionStorage.removeItem('aiearn-withdrawal-pending'); }} placeholder="Whole diamonds" disabled={!enabled}/></div>
-          <div className="field"><label htmlFor="withdrawal-wallet">Destination Solana wallet</label><input id="withdrawal-wallet" className="input" value={destination} onChange={(event) => { setDestination(event.target.value); setRequestKey(null); sessionStorage.removeItem('aiearn-withdrawal-pending'); }} placeholder="Solana USDC wallet address" autoComplete="off" disabled={!enabled}/></div>
-          <div className="plan-stat"><span>Conversion rate</span><b>{terms ? `${terms.diamondsPerUsdc.toString()} ◆ = 1 USDC` : 'Unavailable'}</b></div>
-          <div className="plan-stat"><span>Minimum withdrawal</span><b>{terms ? `${terms.minWithdrawalDiamonds.toLocaleString()} ◆` : 'Unavailable'}</b></div>
-          <div className="plan-stat"><span>Remaining today (UTC)</span><b>{remaining !== null ? `${remaining.toLocaleString()} ◆` : 'Unavailable'}</b></div>
-          <div className="plan-stat"><span>Withdrawal fee</span><b>{terms ? `${(terms.feeBps / 100).toFixed(2)}%` : 'Unavailable'}</b></div>
-          <div className="plan-stat"><span>Gross USDC</span><b>{breakdown ? formatUsdcBaseUnits(breakdown.grossUsdcBaseUnits) : '—'}</b></div>
-          <div className="plan-stat"><span>Fee in USDC</span><b>{breakdown ? formatUsdcBaseUnits(breakdown.feeUsdcBaseUnits) : '—'}</b></div>
-          <div className="plan-stat"><span>Net USDC sent</span><b>{breakdown ? formatUsdcBaseUnits(breakdown.netUsdcBaseUnits) : '—'}</b></div>
-          {error && <div className="error" role="alert">{error}</div>}
-          {notice && <div className="notice" role="status">{notice}</div>}
-          <button className="btn btn-primary btn-wide" disabled={!enabled || busy} onClick={review}>Review withdrawal <ArrowRight size={16}/></button>
+  const summary = (confirming = false) => <section className={confirming ? 'withdrawal-summary' : 'card withdrawal-summary'} aria-label="Withdrawal summary">
+    {!confirming && <h3 className="section-title">Withdrawal summary</h3>}
+    <dl>
+      <div><dt>Diamonds to burn</dt><dd>{parsedAmount && breakdown ? `${parsedAmount.toLocaleString()} ◆` : '—'}</dd></div>
+      <div><dt>Withdrawal fee ({feePercent})</dt><dd>{breakdown ? `−$${formatUsdcBaseUnits(breakdown.feeUsdcBaseUnits)}` : '—'}</dd></div>
+      <div className="withdrawal-net"><dt>You will receive<small>Solana USDC</small></dt><dd className="account-accent">{breakdown ? `${formatUsdcBaseUnits(breakdown.netUsdcBaseUnits)} USDC` : '—'}</dd></div>
+    </dl>
+  </section>;
+
+  return <div className="account-page withdrawal-page">
+    <div className="account-row"><p>Redeem your available Diamonds for Solana USDC.</p><Gem className="account-accent" size={21} aria-hidden="true"/></div>
+    {!enabled && <div className="notice" role="status"><b>Withdrawals are unavailable.</b> {settings?.withdrawalsUnavailableReason || error || (accessToken ? 'Withdrawal settings are loading or the server is not configured yet.' : 'Sign in to load your withdrawal account.')}</div>}
+    <dl className="card withdrawal-balance">
+      <div><dt>Available Diamonds</dt><dd className="account-value">{available !== null ? `${available.toLocaleString()} ◆` : '—'}</dd></div>
+      <div className="account-stat-divider account-row"><dt>Reserved Diamonds</dt><dd>{dashboard ? `${displayDiamonds(dashboard.balance.reservedDiamonds)} ◆` : '—'}</dd></div>
+    </dl>
+    <form className="withdrawal-form form" aria-labelledby="withdrawal-form-title" onSubmit={event => { event.preventDefault(); review(); }}>
+      <h2 id="withdrawal-form-title" className="section-title">Request withdrawal</h2>
+      <div className="field">
+        <label htmlFor="withdrawal-amount">Diamonds to withdraw</label>
+        <div className="withdrawal-amount">
+          <input id="withdrawal-amount" className="input" inputMode="numeric" value={amount} onChange={event => updateAmount(event.target.value)} placeholder="Whole Diamonds" disabled={!enabled || busy} aria-describedby="withdrawal-limits"/>
+          <button className="btn" type="button" onClick={() => { if (maximum !== null) updateAmount(maximum.toString()); }} disabled={!enabled || busy || maximum === null || belowMinimum}>MAX</button>
         </div>
-      </section>
-      <section className="card">
-        <h3 className="section-title">How processing works</h3>
-        <p className="help" style={{ lineHeight: 1.8 }}>The full diamond amount is reserved when your request is accepted. An administrator reviews the request before a payout is sent. Diamonds are burned only after the USDC transfer is verified as finalized.</p>
-        <div className="notice" style={{ marginTop: 16 }}>{settings ? `Withdrawal requests are normally processed within ${settings.processingNoticeHours} hours of submission. Verification, security reviews, or network issues may cause delays.` : 'Processing times will be shown when the withdrawal service is available.'}</div>
-        <div className="notice" style={{ marginTop: 12 }}>{settings ? `A ${(settings.feeBps / 100).toFixed(2)}% withdrawal fee applies. Make sure your Solana wallet address can receive native USDC. Completed blockchain transfers cannot be reversed.` : 'Fee terms will be shown when the withdrawal service is available.'}</div>
-        <p className="help" style={{ lineHeight: 1.8, marginTop: 16 }}>If a payout fails or its status is uncertain, the request requires review and your diamonds remain reserved until it is resolved.</p>
-        <div className="mini-card" style={{ marginTop: 16 }}><small>Network</small><b style={{ fontSize: 16 }}>Solana mainnet · native USDC</b></div>
-      </section>
-    </div>
-    <div className="section-row"><h3 className="section-title">Withdrawal history</h3></div>
+        <small id="withdrawal-limits" className="help">Minimum {terms ? `${terms.minWithdrawalDiamonds.toLocaleString()} ◆` : '—'} · Daily remaining (UTC) {remaining !== null ? `${remaining.toLocaleString()} ◆` : '—'}</small>
+        {enabled && belowMinimum && <small className="help" role="status">{balanceBelowMinimum ? 'Your available balance is below the minimum withdrawal.' : 'Your remaining daily allowance is below the minimum withdrawal.'}</small>}
+      </div>
+      <div className="field">
+        <label htmlFor="withdrawal-wallet">Destination Solana wallet</label>
+        <input id="withdrawal-wallet" className="input" value={destination} onChange={event => { setDestination(event.target.value); setError(''); setRequestKey(null); sessionStorage.removeItem('aiearn-withdrawal-pending'); }} placeholder="Enter Solana wallet address" autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={!enabled || busy} aria-describedby="withdrawal-wallet-help"/>
+        <small id="withdrawal-wallet-help" className="help">Use a wallet that can receive native USDC on Solana.</small>
+      </div>
+      {summary()}
+      <p className="account-inline help withdrawal-processing"><Info size={15} className="account-accent" aria-hidden="true"/><span>The full amount is reserved on acceptance and burned after the payout is finalized and verified. {processingNotice}</span></p>
+      {error && enabled && !reviewing && <div className="error" role="alert">{error}</div>}
+      {notice && <div className="notice" role="status">{notice}</div>}
+      <button className="btn btn-primary btn-wide" type="submit" disabled={!enabled || busy || belowMinimum}>Review withdrawal <ArrowRight size={16} aria-hidden="true"/></button>
+    </form>
+    <Link href="#withdrawal-history" className="subtle-link withdrawal-history-link"><Clock3 size={15} aria-hidden="true"/> View withdrawal history</Link>
+    <h2 id="withdrawal-history" className="section-title">Withdrawal history</h2>
     <div className="tablewrap"><table className="table"><thead><tr><th>Request</th><th>Submitted</th><th>Diamonds</th><th>Gross</th><th>Fee</th><th>Net USDC</th><th>Destination</th><th>Status</th></tr></thead><tbody>
-      {dashboard?.history.length ? dashboard.history.map((item) => <tr key={item.id}><td title={item.id}>{item.id.slice(0, 8)}…</td><td>{new Date(item.submittedAt).toLocaleString()}</td><td>{displayDiamonds(item.requestedDiamonds)} ◆</td><td>{formatUsdcBaseUnits(BigInt(item.grossUsdcBaseUnits))}</td><td>{formatUsdcBaseUnits(BigInt(item.feeUsdcBaseUnits))}</td><td>{formatUsdcBaseUnits(BigInt(item.netUsdcBaseUnits))}</td><td title={item.destinationWallet}>{shortAddress(item.destinationWallet)}</td><td><span className="status">{WITHDRAWAL_STATUS_LABEL[item.status] ?? item.status}</span>{item.status === 'completed' && item.verifiedPayoutSignature && <div><a className="subtle-link" href={`https://explorer.solana.com/tx/${encodeURIComponent(item.verifiedPayoutSignature)}`} target="_blank" rel="noopener noreferrer">View transfer</a></div>}</td></tr>) : <tr><td colSpan={8}>No authenticated withdrawal history is available.</td></tr>}
+      {dashboard?.history.length ? dashboard.history.map((item) => <tr key={item.id}><td title={item.id}>{item.id.slice(0, 8)}…</td><td>{new Date(item.submittedAt).toLocaleString()}</td><td>{displayDiamonds(item.requestedDiamonds)} ◆</td><td>{formatUsdcBaseUnits(BigInt(item.grossUsdcBaseUnits))}</td><td>{formatUsdcBaseUnits(BigInt(item.feeUsdcBaseUnits))}</td><td>{formatUsdcBaseUnits(BigInt(item.netUsdcBaseUnits))}</td><td title={item.destinationWallet}>{shortAddress(item.destinationWallet)}</td><td><span className="status">{item.status === 'completed' && !(item.completedAt && item.verifiedPayoutSignature) ? 'Verification unavailable' : WITHDRAWAL_STATUS_LABEL[item.status] ?? item.status}</span>{item.status === 'completed' && item.completedAt && item.verifiedPayoutSignature && <div><a className="subtle-link" href={`https://explorer.solana.com/tx/${encodeURIComponent(item.verifiedPayoutSignature)}`} target="_blank" rel="noopener noreferrer">View transfer</a></div>}</td></tr>) : <tr><td colSpan={8}>No authenticated withdrawal history is available.</td></tr>}
     </tbody></table></div>
-    {reviewing && breakdown && parsedAmount && settings && <div className="overlay" role="dialog" aria-modal="true" aria-label="Confirm withdrawal"><div className="dialog">
-      <button className="close" onClick={() => setReviewing(false)} aria-label="Close"><X size={18}/></button><h3>Confirm withdrawal</h3>
-      <div className="plan-stat"><span>Destination</span><b style={{ overflowWrap: 'anywhere' }}>{destination.trim()}</b></div>
-      <div className="plan-stat"><span>Diamonds reserved</span><b>{parsedAmount.toLocaleString()} ◆</b></div>
-      <div className="plan-stat"><span>Gross USDC</span><b>{formatUsdcBaseUnits(breakdown.grossUsdcBaseUnits)}</b></div>
-      <div className="plan-stat"><span>Fee ({(settings.feeBps / 100).toFixed(2)}%)</span><b>{formatUsdcBaseUnits(breakdown.feeUsdcBaseUnits)}</b></div>
-      <div className="plan-stat"><span>Net USDC sent</span><b>{formatUsdcBaseUnits(breakdown.netUsdcBaseUnits)}</b></div>
-      <p className="help">Check the full address. Completed USDC transfers cannot be reversed. A failed or rejected request keeps diamonds reserved until an administrator reviews a refund.</p>
-      <div className="actions"><button className="btn" onClick={() => setReviewing(false)}>Back</button><button className="btn btn-primary" disabled={busy} onClick={() => void submit()}><LockKeyhole size={16}/> {busy ? 'Submitting…' : 'Confirm and reserve'}</button></div>
-    </div></div>}
-  </>;
+    {reviewing && breakdown && parsedAmount && settings && <AccessibleDialog busy={busy} titleId="withdrawal-review-title" descriptionId="withdrawal-review-description" onClose={() => setReviewing(false)} className="withdrawal-dialog">
+      <button className="close" disabled={busy} onClick={() => setReviewing(false)} aria-label="Close"><X size={18}/></button>
+      <h3 id="withdrawal-review-title">Confirm withdrawal</h3>
+      <p className="withdrawal-destination"><strong>Destination Solana wallet</strong><span>{destination.trim()}</span></p>
+      {summary(true)}
+      <p id="withdrawal-review-description" className="help">Check the full address. Completed USDC transfers cannot be reversed. {processingNotice} Failed or rejected requests keep Diamonds reserved until an administrator reviews a refund.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions"><button className="btn" disabled={busy} onClick={() => setReviewing(false)}>Back</button><button className="btn btn-primary" disabled={busy} onClick={() => void submit()}><LockKeyhole size={16}/> {busy ? 'Submitting…' : 'Confirm and reserve'}</button></div>
+    </AccessibleDialog>}
+  </div>;
 }

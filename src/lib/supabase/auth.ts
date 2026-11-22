@@ -49,6 +49,7 @@ let initialized = false;
 let initialization: Promise<Session | null> | null = null;
 let currentSession: Session | null = null;
 let sdkListenerAttached = false;
+let authSessionVerification: Promise<Session | null> | null = null;
 const listeners = new Set<AuthListener>();
 
 function browserStorage() {
@@ -77,6 +78,7 @@ function browserStorage() {
 }
 
 function notifyAuthListeners(session: Session | null, event: string) {
+  if (event === 'SIGNED_OUT') authSessionVerification = null;
   if (session && (event === 'SIGNED_IN' || (event === 'INITIAL_SESSION' && !browserStorage().getItem(issuedAtStorageKey)))) {
     const issuedAt = tokenIssuedAt(session.access_token);
     if (issuedAt !== null) browserStorage().setItem(issuedAtStorageKey, String(issuedAt));
@@ -235,6 +237,38 @@ export async function refreshAuthSession() {
     if (status === 429 && cached?.expires_at && cached.expires_at > Math.floor(Date.now() / 1000)) return cached;
     throw error;
   }
+}
+
+/** Verify identity before restoring private browser display data. */
+export async function verifyDisplayIdentity(session: Session): Promise<boolean> {
+  const result = await getSupabaseBrowserClient().auth.getUser(session.access_token);
+  if (getAuthSession()?.access_token !== session.access_token) return false;
+  if ([401, 403, 404].includes(result.error?.status ?? 0)) clearAuthSession();
+  return !result.error && result.data.user?.id === session.user.id;
+}
+
+/** Confirm a persisted session with Supabase Auth before using it for navigation. */
+export async function verifyAuthSession() {
+  const session = await refreshAuthSession();
+  if (!session) return null;
+  if (authSessionVerification) return authSessionVerification;
+  const verification = (async () => {
+    const result = await getSupabaseBrowserClient().auth.getUser();
+    if (getAuthSession()?.user?.id !== session.user.id) return null;
+    if (!result.error && result.data.user?.id === session.user.id) return session;
+    if ([401, 403, 404].includes(result.error?.status ?? 0) || (!result.error && !result.data.user)) {
+      clearAuthSession();
+      return null;
+    }
+    // Temporary auth/network failures must not erase a still-stored Supabase
+    // session or force a returning user to re-enter credentials.
+    return session;
+  })();
+  const trackedVerification = verification.finally(() => {
+    if (authSessionVerification === trackedVerification) authSessionVerification = null;
+  });
+  authSessionVerification = trackedVerification;
+  return trackedVerification;
 }
 
 /** Force one SDK-managed refresh after the server confirms the access JWT is invalid. */
@@ -440,11 +474,16 @@ export function clearAuthSession() {
 
 export async function logout() {
   await initializeAuthSession();
+  // Keep Supabase's global revocation behavior, but update local subscribers
+  // immediately so navigation and public CTAs do not wait on the network.
+  const auth = getSupabaseBrowserClient().auth;
+  const signOut = auth.signOut();
+  notifyAuthListeners(null, 'SIGNED_OUT');
   try {
-    const result = await getSupabaseBrowserClient().auth.signOut();
-    if (result.error) await getSupabaseBrowserClient().auth.signOut({ scope: 'local' });
+    const result = await signOut;
+    if (result.error) await auth.signOut({ scope: 'local' });
   } catch {
-    await getSupabaseBrowserClient().auth.signOut({ scope: 'local' }).catch(() => {});
+    await auth.signOut({ scope: 'local' }).catch(() => {});
   } finally {
     removeLegacySession();
     browserStorage().removeItem(issuedAtStorageKey);

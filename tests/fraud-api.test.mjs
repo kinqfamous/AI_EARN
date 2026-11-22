@@ -15,7 +15,7 @@ test('fraud API authorizes staff, records only monitoring actions and isolates m
     getManagementContext: async () => context, noStoreHeaders: () => ({ 'Cache-Control': 'no-store' }),
     adminRpc: async (name, args) => {
       calls.push({ name, args });
-      assert.ok(['fraud_sample_activity','fraud_save_assessment','fraud_dashboard','fraud_dashboard_page','fraud_review_case','fraud_assign_case','fraud_account_batch'].includes(name), `Unauthorized RPC: ${name}`);
+      assert.ok(['fraud_sample_activity','fraud_save_assessment','fraud_dashboard','fraud_compare_accounts','fraud_case_details','fraud_dashboard_page','fraud_shared_ip_page','fraud_independent_page','fraud_review_case','fraud_assign_case','fraud_account_batch'].includes(name), `Unauthorized RPC: ${name}`);
       if (unavailable) throw Object.assign(new Error('Private upstream diagnostic: fixture-secret'), { databaseCode, status: 403 });
       if (name === 'fraud_sample_activity') return { userId: user, sampledAt: new Date().toISOString(), truncated: true, events: [], accounts: [{ userId: user, createdAt: new Date().toISOString(), rewards: [], sharedWithdrawalIds: [], referralIds: [] }] };
       if (name === 'fraud_account_batch') return [];
@@ -54,6 +54,15 @@ test('fraud API authorizes staff, records only monitoring actions and isolates m
   assert.equal((await route.POST(req({ action: 'inspect', userId: user, score: 100, actionEndpoint: '/api/admin/enforce' }))).status, 200);
   assert.equal(calls.at(-1).name, 'fraud_save_assessment');
   assert.equal(calls.at(-1).args.p_assessment.score, 0, 'client-supplied risk is ignored');
+  assert.equal((await route.GET(req(null, '?type=shared_ip'))).status, 200);
+  assert.equal(calls.at(-1).name, 'fraud_shared_ip_page');
+  assert.equal((await route.GET(req(null, '?type=rule'))).status, 200);
+  assert.equal(calls.at(-1).name, 'fraud_independent_page');
+  const comparison = await route.POST(req({ action: 'compare', firstUserId: actor, secondUserId: user }));
+  assert.equal(comparison.status, 200);
+  assert.equal(calls.at(-1).name, 'fraud_compare_accounts');
+  assert.equal((await route.GET(req(null, `?caseId=${user}&accountPage=1`))).status, 200);
+  assert.equal(calls.at(-1).args.p_account_page, 1);
   const batch = await route.POST(req({ action: 'scan_batch', after: null }));
   assert.equal(batch.status, 200);
   assert.deepEqual(await batch.json(), { inspected: 0, lastUserId: null, done: true });

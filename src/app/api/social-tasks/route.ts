@@ -1,3 +1,4 @@
+import { monitorFraudAttempt } from '@/lib/fraud/automatic';
 import { adminDb, adminRpc, getFinancialOperationBlockResponse, noStoreHeaders } from '@/lib/admin/auth';
 import { requireUser } from '@/lib/public-api';
 import { parseXPostUrl } from '@/lib/social-tasks/x-post';
@@ -31,7 +32,10 @@ export async function POST(request: Request) {
   return Response.json({ submission, message: 'Your X task has been submitted for manual review.' }, { status: 201, headers });
  } catch (error) {
   const message = error instanceof Error ? error.message : '';
-  if (/duplicate key|unique constraint/i.test(message)) return Response.json({ code: 'ALREADY_SUBMITTED_OR_POST_USED', message: 'This account or X post has already been submitted.' }, { status: 409, headers });
+  if (/duplicate key|unique constraint/i.test(message)) {
+    await monitorFraudAttempt(userId, { type: 'social_proof', ref: taskId, postId: post.postId });
+    return Response.json({ code: 'ALREADY_SUBMITTED_OR_POST_USED', message: 'This account or X post has already been submitted.' }, { status: 409, headers });
+  }
   if (/Task currently closed/i.test(message)) return Response.json({ code: 'TASK_CLOSED', message: 'Task Currently Closed. Please check back later.' }, { status: 409, headers });
   return Response.json({ code: 'SUBMISSION_FAILED', message: 'The submission could not be saved. Please try again.' }, { status: 503, headers });
  }

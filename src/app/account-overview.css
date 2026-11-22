@@ -1,0 +1,223 @@
+.sidebar { overflow-y: auto; }
+
+.main-account-overview > .topbar {
+  height: 62px;
+}
+
+.main-account-overview > .content {
+  max-width: 1000px;
+  padding-top: 22px;
+}
+
+.account-page {
+  --account-accent: #765700;
+  --account-inset: #f4f4f4;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.dark-mode .account-page, .dark-mode .withdrawal-dialog {
+  --account-accent: var(--yellow);
+  --account-inset: var(--surface-raised);
+}
+
+.withdrawal-dialog { --account-accent: #765700; }
+
+.account-page h2, .account-page h3, .account-page h4, .account-page dl,
+.account-page dd, .account-page p, .withdrawal-summary dl, .withdrawal-summary dd {
+  margin: 0;
+}
+
+.account-page p, .account-page dt, .account-page small, .dashboard-chat-count {
+  color: var(--text-secondary);
+}
+
+.account-page > .card, .account-page .chat-card, .account-page .membership-plan,
+.account-page .earn-stake-card, .account-page .account-balance-breakdown > .card,
+.account-page .withdrawal-summary {
+  min-width: 0;
+  padding: clamp(14px, 3vw, 20px);
+  overflow-wrap: anywhere;
+}
+
+.account-page .pagehead { margin: 0; }
+.account-page .pagehead h2 { margin-bottom: 4px; }
+.account-page .btn, .withdrawal-dialog .btn { min-height: 44px; }
+.account-page .btn svg, .withdrawal-dialog .btn svg { flex: none; }
+
+.account-page :is(button, a, summary):focus-visible,
+.withdrawal-dialog :is(button, a):focus-visible,
+.mobile-nav a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.account-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.account-row, .account-inline { display: flex; align-items: center; gap: 8px; }
+.account-row { justify-content: space-between; }
+.account-row svg, .account-inline svg { flex: none; }
+.account-page .account-accent, .withdrawal-dialog .account-accent { color: var(--account-accent); }
+.account-page .subtle-link { color: var(--account-accent); display: inline-flex; align-items: center; gap: 5px; min-height: 44px; }
+.account-page .account-value { color: var(--text-primary); font: 800 clamp(27px, 7vw, 42px)/1.15 Manrope, sans-serif; letter-spacing: -.04em; }
+.account-page dd { color: var(--text-primary); font: 750 19px/1.25 Manrope, sans-serif; margin-top: 4px; }
+.account-page dt { font-size: 13px; }
+.account-stat-divider { border-top: 1px solid var(--border); padding-top: 12px; }
+
+.account-page [hidden] { display: none; }
+.account-page .notice, .account-page .notice p { color: var(--warning-text); }
+
+.dashboard-welcome { min-width: 0; overflow-wrap: anywhere; }
+.dashboard-welcome h2 { font: 800 clamp(22px, 6vw, 29px) Manrope, sans-serif; margin: 2px 0 4px; }
+.dashboard-welcome p { font-size: 14px; }
+.dashboard-overview .announcement-ticker { margin: 0; min-height: 44px; }
+.dashboard-balance, .dashboard-activity, .account-chat { display: grid; gap: 10px; }
+.dashboard-balance h3, .wallet-balance h2 { font-size: 15px; font-weight: 650; }
+.dashboard-balance-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.dashboard-balance-value span { font-size: 13px; color: var(--text-secondary); }
+.dashboard-chat-count { font-size: 13px; }
+.dashboard-chat-skeleton { display: grid; gap: 10px; min-height: 72px; align-content: center; }
+.dashboard-chat-skeleton span { display: block; height: 13px; border-radius: 999px; background: var(--disabled-bg); animation: dashboard-chat-pulse 1.4s ease-in-out infinite; }
+.dashboard-chat-skeleton span:first-child { width: 74%; }
+.dashboard-chat-skeleton span:nth-child(2) { width: 100%; height: 8px; }
+.dashboard-chat-skeleton span:last-child { width: 48%; }
+@keyframes dashboard-chat-pulse { 50% { opacity: .48; } }
+@media (prefers-reduced-motion: reduce) { .dashboard-chat-skeleton span { animation: none; } }
+.dashboard-activity progress {
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--disabled-bg);
+  color: var(--yellow);
+}
+.dashboard-activity progress::-webkit-progress-bar { border-radius: 999px; background: var(--disabled-bg); }
+.dashboard-activity progress::-webkit-progress-value { border-radius: 999px; background: var(--yellow); }
+.dashboard-activity progress::-moz-progress-bar { border-radius: 999px; background: var(--yellow); }
+.dashboard-actions .earn-more-dashboard-action .btn { width: 100%; }
+.dashboard-actions .btn { text-align: center; }
+.dashboard-overview .table { min-width: 0; }
+.dashboard-chat-preview .preview-line > span { min-width: 0; }
+
+.account-page .wallet-balance {
+  display: grid;
+  gap: 8px;
+  padding: clamp(16px, 4vw, 24px);
+  background: var(--yellow);
+  border-color: var(--yellow);
+  color: #181818;
+}
+
+.account-page .wallet-balance :is(h2, p, .account-value) { color: #181818; }
+.wallet-actions .btn { min-height: 57px; }
+.wallet-activity-list { list-style: none; margin: 8px 0; padding: 0; }
+.wallet-activity-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.wallet-activity-list li > :last-child { max-width: 15ch; text-align: right; }
+.wallet-activity-list strong { font-size: 14px; }
+.wallet-activity-list small { display: block; margin-top: 3px; }
+.wallet-activity-list svg { color: var(--account-accent); }
+.account-history-links { display: flex; gap: 0 16px; flex-wrap: wrap; }
+
+.account-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.account-filters.account-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.account-filters .btn { padding-inline: 4px; text-align: center; background: var(--account-inset); }
+.account-filters .btn[aria-pressed="true"] { background: var(--yellow); border-color: var(--yellow); color: #181818; }
+
+.earn-hub.account-page .earn-hub-section { margin: 0; min-width: 0; }
+.earn-hub.account-page .earn-hub-section > h3 { margin: 0 0 8px; }
+.earn-hub.account-page .earn-stake-card { display: grid; gap: 10px; margin: 0; }
+.earn-stake-card h4 { font: 800 19px Manrope, sans-serif; }
+.earn-stake-card p { font-size: 14px; }
+.earn-hub.account-page .earn-activity { padding: 12px; gap: 8px; }
+.earn-hub.account-page .earn-activity-top { min-height: 24px; }
+.earn-hub.account-page .earn-activity h4 { margin: 0 0 4px; }
+.earn-hub.account-page .earn-activity-grid { gap: 10px; }
+.earn-hub.account-page .campaign-section-head { margin-top: 16px; }
+.earn-hub.account-page .campaign-section-head h4 { font: 700 17px Manrope, sans-serif; }
+
+.account-page .membership-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 12px 8px;
+}
+
+.membership-page .plan-grid { grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr)); }
+.membership-plan { display: flex; flex-direction: column; gap: 10px; }
+.membership-plan-heading { flex-wrap: wrap; }
+.membership-plan-heading h3 { font: 800 22px Manrope, sans-serif; }
+.membership-plan-heading > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.membership-plan .plan-price { color: var(--text-primary); }
+.membership-plan .plan-price small { white-space: nowrap; }
+.membership-plan-benefits > div { background: var(--account-inset); border-radius: 11px; padding: 9px; }
+.membership-plan-benefits small { display: block; margin-top: 5px; }
+.membership-plan-benefits > div small { color: var(--text-secondary); }
+.membership-plan .plan-stat { padding-block: 4px 9px; border-color: var(--border); }
+.membership-plan .btn { margin-top: auto; }
+.membership-rules summary { cursor: pointer; font-weight: 700; }
+.membership-rules p { margin-top: 9px; font-size: 14px; }
+.membership-page .notice { margin-top: 8px; }
+
+.leaderboard-overview .payout-totals { margin: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.leaderboard-overview .payout-totals > h2 { grid-column: 1 / -1; }
+.leaderboard-overview .payout-totals b { margin-top: 4px; }
+.leaderboard-personal-rank { display: flex; gap: 14px; align-items: center; margin-top: 10px; }
+.leaderboard-personal-rank > strong { font: 800 28px Manrope, sans-serif; }
+.leaderboard-estimate { margin-top: 4px; }
+.leaderboard-overview .leaderboard-results .section-row { flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+
+.withdrawal-page { max-width: 680px; margin-inline: auto; }
+.withdrawal-balance { display: grid; gap: 12px; }
+.withdrawal-balance > div:first-child dd { margin-top: 6px; }
+.withdrawal-balance .account-row dd { margin: 0; }
+.withdrawal-form { gap: 13px; }
+.withdrawal-form .input { min-height: 48px; font-size: 16px; }
+.withdrawal-form .field small { display: block; margin-top: 6px; }
+.withdrawal-amount { position: relative; }
+.withdrawal-amount .input { padding-right: 74px; min-height: 54px; }
+.withdrawal-amount .btn { position: absolute; right: 5px; top: 5px; background: var(--account-inset); color: var(--account-accent); }
+.withdrawal-summary dl { display: grid; gap: 8px; }
+.withdrawal-summary h3 { margin-bottom: 10px; }
+.withdrawal-summary dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.withdrawal-summary dd { text-align: right; font-weight: 750; font-size: 14px; overflow-wrap: anywhere; }
+.withdrawal-summary dt { color: var(--text-secondary); font-size: 14px; }
+.withdrawal-summary dt small { display: block; margin-top: 3px; }
+.withdrawal-summary .withdrawal-net { border-top: 1px solid var(--border); padding-top: 10px; }
+.withdrawal-net dd { font-size: clamp(17px, 5vw, 26px); }
+.withdrawal-processing { align-items: start; line-height: 1.5; }
+.withdrawal-history-link { justify-self: center; }
+#withdrawal-history { scroll-margin-top: 76px; }
+.withdrawal-dialog { max-height: 90dvh; overflow-y: auto; }
+.withdrawal-dialog .actions { margin: 14px 0 0; }
+.withdrawal-dialog .withdrawal-destination span { display: block; overflow-wrap: anywhere; margin-top: 4px; }
+
+@media (max-width: 680px) {
+  .main-account-overview > .topbar { height: 56px; padding-inline: 14px; }
+  .main-account-overview > .content { padding: 14px 12px calc(90px + env(safe-area-inset-bottom)); }
+  .mobile-nav { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+  .mobile-nav a { min-height: 44px; text-align: center; }
+  .mobile-nav a:focus-visible { outline-offset: -3px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-page .btn { transition: none; }
+  .account-page .btn:hover { transform: none; }
+}

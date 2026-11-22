@@ -1,4 +1,5 @@
 import "server-only";
+import { monitorFraudAttempt } from '@/lib/fraud/automatic';
 import { isAllowedMutationOrigin } from "@/lib/security/request-origin";
 import {
   adminRpc,
@@ -25,6 +26,11 @@ const financialActions = new Set([
   "refund",
 ]);
 export const headers = noStoreHeaders();
+function sameProof(left: unknown, right: unknown) {
+  if (!left || typeof left !== "object" || Array.isArray(left) || !right || typeof right !== "object" || Array.isArray(right)) return false;
+  const canonical = (value: Record<string, unknown>) => JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))));
+  return canonical(left as Record<string, unknown>) === canonical(right as Record<string, unknown>);
+}
 const userActions = new Set([
   "community_quote",
   "fund",
@@ -188,6 +194,7 @@ export async function campaignPost(request: Request, admin = false) {
     const block = await getFinancialOperationBlockResponse(session.userId);
     if (block) return block;
     let validated: Record<string, unknown> = values;
+    let submittedProof: ReturnType<typeof proofSchema.parse> | undefined;
     if (["create_task", "create_quest", "edit"].includes(action))
       validated = definitionSchema.parse(values);
     if (action === "community_quote") validated = communitySchema.parse(values);
@@ -209,10 +216,8 @@ export async function campaignPost(request: Request, admin = false) {
         !/^[0-9a-f-]{36}$/i.test(values.requirement_id)
       )
         throw new Error("Invalid requirement");
-      validated = {
-        requirement_id: values.requirement_id,
-        proof: proofSchema.parse(values.proof),
-      };
+      submittedProof = proofSchema.parse(values.proof);
+      validated = { requirement_id: values.requirement_id, proof: submittedProof };
     }
     if (
       action === "fee_refund" &&
@@ -238,27 +243,84 @@ export async function campaignPost(request: Request, admin = false) {
         p_id: id ?? null,
         p_values: validated,
       });
-    else
-      result = await adminRpc("earning_command", {
-        p_actor: session.userId,
-        p_action: action,
-        p_id: id ?? null,
-        p_values: validated,
-      });
+    else {
+      try {
+        result = await adminRpc("earning_command", {
+          p_actor: session.userId,
+          p_action: action,
+          p_id: id ?? null,
+          p_values: validated,
+        });
+      } catch (error) {
+        if (!admin && id && action === "submit" && submittedProof && (error as { databaseCode?: string } | null)?.databaseCode === "23505") {
+          // The insert may have committed while its response was lost. Return only
+          // the caller's own matching submission; a different proof still conflicts.
+          let priorRequirementExists = false;
+          try {
+            const snapshot = await adminRpc<{ campaigns?: Array<{ submissions?: Array<{ id: string; requirement_id: string; proof: Record<string, unknown> }> }> }>("earning_snapshot", {
+              p_actor: session.userId, p_scope: "public", p_id: id, p_page: 0, p_kind: null, p_filter: "all",
+            });
+            const previous = snapshot.campaigns?.[0]?.submissions ?? [];
+            priorRequirementExists = previous.some((submission) => submission.requirement_id === values.requirement_id);
+            const prior = previous.find((submission) =>
+              submission.requirement_id === values.requirement_id && sameProof(submission.proof, submittedProof),
+            );
+            if (prior) {
+              result = { saved: true, campaign_id: id, submission: prior, idempotent: true };
+            }
+          } catch {
+            // Preserve the original conflict if status cannot be confirmed.
+          }
+          if (result) {
+            // Continue to the common success response below.
+          } else if (priorRequirementExists) {
+            throw new Error("Participation already submitted");
+          } else {
+            if (submittedProof.public_url || submittedProof.x_post_url) {
+              await monitorFraudAttempt(session.userId, {
+                type: "task_proof", ref: id, publicUrl: submittedProof.public_url, xPostUrl: submittedProof.x_post_url,
+              });
+            }
+            throw error;
+          }
+        } else {
+        if (!admin && id && (error as { databaseCode?: string } | null)?.databaseCode === "23505" && submittedProof
+          && (submittedProof.public_url || submittedProof.x_post_url)) {
+          await monitorFraudAttempt(session.userId, {
+            type: "task_proof", ref: id, publicUrl: submittedProof.public_url, xPostUrl: submittedProof.x_post_url,
+          });
+        }
+        if (!admin && id && action === "claim" && error instanceof Error && error.message === "Entitlement not found") {
+          await monitorFraudAttempt(session.userId, { type: "foreign_entitlement", ref: id });
+        }
+        throw error;
+        }
+      }
+    }
     return Response.json({ result }, { headers });
   } catch (cause) {
-    if (
-      cause instanceof SyntaxError ||
-      (cause && typeof cause === "object" && "issues" in cause)
-    )
+    if (cause instanceof SyntaxError || (cause && typeof cause === "object" && "issues" in cause)) {
+      const issues = (cause as { issues?: Array<{ path?: unknown[] }> }).issues ?? [];
+      const paths = issues.map((issue) => (issue.path ?? []).map(String).join("."));
+      const proofMessage = paths.some((path) => path.endsWith("x_post_url"))
+        ? "Enter a public X post link, such as https://x.com/username/status/123456. Copied links with tracking text are supported."
+        : paths.some((path) => path.endsWith("x_username"))
+          ? "Enter a valid X username. You may include the leading @."
+          : paths.some((path) => path.endsWith("public_url"))
+            ? "Enter a valid public HTTPS link for your proof."
+            : paths.some((path) => path.endsWith("response"))
+              ? "Enter a written response of up to 2,000 characters."
+              : "Check the task's required proof fields and try again.";
       return Response.json(
         {
           code: "INVALID_INPUT",
-          message:
-            "Check the required fields, proof format, dates and whole diamond amounts.",
+          message: actionForError === "submit"
+            ? proofMessage
+            : "Check the required fields, proof format, dates and whole diamond amounts.",
         },
         { status: 400, headers },
       );
+    }
     const message = cause instanceof Error ? cause.message : "";
     const databaseCode = cause && typeof cause === "object" && "databaseCode" in cause
       ? String((cause as { databaseCode?: unknown }).databaseCode ?? "")
@@ -301,7 +363,7 @@ export async function campaignPost(request: Request, admin = false) {
       );
     // Only expose expected application errors, never raw database/schema details.
     const expected =
-      /^(Campaign (closed or participant ineligible|not found|cannot reopen|budget exhausted)|Participant reward cap exceeded|Insufficient (available diamonds|escrow|platform funds)|All reward slots are reserved|Slot reservation expired|Join campaign first|Community funding is not enabled|Category requires authorization|Package unavailable|Funding limit exceeded|Quote expired|Pricing changed; request a new quote|Creator cannot (participate|approve own campaign)|Self review prohibited|Review already final|Unresolved submissions block refund|Reserved slots block refund|Close campaign before refund|Fee refund exceeds fee|Quest 001 already exists|Quest numbering has already begun|Required proof missing|Invalid (public URL|X post URL|X username)|Choose a community title without official impersonation|Only unpublished drafts can be edited|Participant cap must equal requirement reward maxima|Resubmission not allowed|Explain dispute|Treasury reserved obligations do not reconcile)$/;
+      /^(Campaign (closed or participant ineligible|not found|cannot reopen|budget exhausted)|Participant reward cap exceeded|Insufficient (available diamonds|escrow|platform funds)|All reward slots are reserved|Slot reservation expired|Join campaign first|Participation already submitted|Manual requirement not found|Invalid proof|Community funding is not enabled|Category requires authorization|Package unavailable|Funding limit exceeded|Quote expired|Pricing changed; request a new quote|Creator cannot (participate|approve own campaign)|Self review prohibited|Review already final|Unresolved submissions block refund|Reserved slots block refund|Close campaign before refund|Fee refund exceeds fee|Quest 001 already exists|Quest numbering has already begun|Required proof missing|Invalid (public URL|X post URL|X username)|Choose a community title without official impersonation|Only unpublished drafts can be edited|Participant cap must equal requirement reward maxima|Resubmission not allowed|Explain dispute|Treasury reserved obligations do not reconcile)$/;
     return Response.json(
       {
         code: "CAMPAIGN_ACTION_FAILED",
