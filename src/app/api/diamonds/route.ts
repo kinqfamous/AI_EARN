@@ -1,17 +1,37 @@
-import { adminDb, adminDbConfig } from '@/lib/admin/auth';
+import { adminDb, adminDbConfig, getVerifiedSession, getVerifiedSessionFailure } from '@/lib/admin/auth';
 import { requireUser } from '@/lib/public-api';
+import { requestCorrelationId } from '@/lib/supabase/server-auth';
+import { REQUEST_DEADLINES } from '@/lib/security/request-deadline';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  const headers = { 'Cache-Control': 'no-store, max-age=0' };
-  if (!adminDbConfig().configured) return Response.json({ code: 'DIAMOND_WALLET_UNAVAILABLE' }, { status: 503, headers });
-  const userId = await requireUser(request).catch(() => null);
-  if (!userId) return Response.json({ code: 'AUTH_REQUIRED' }, { status: 401, headers });
+  const section = new URL(request.url).searchParams.get('section');
+  const requestId = requestCorrelationId(request);
+  const headers = { 'Cache-Control': 'no-store, max-age=0', 'X-Correlation-ID': requestId };
+  const unavailable = (code: string, error?: unknown) => {
+    if (section === 'chat' && !request.signal.aborted) {
+      const failure = error as { databaseCode?: string; status?: number; name?: string } | undefined;
+      console.warn('[chat-allowance]', { event: code, requestId, stage: 'get_authoritative_chat_entitlements',
+        status: failure?.status, databaseCode: failure?.databaseCode?.match(/^[A-Z0-9]{5,8}$/)?.[0],
+        timedOut: failure?.name === 'TimeoutError' });
+    }
+    return Response.json({ code: section === 'chat' ? 'CHAT_ALLOWANCE_UNAVAILABLE' : 'DIAMOND_WALLET_UNAVAILABLE' }, { status: 503, headers });
+  };
+  if (!adminDbConfig().configured) return unavailable('DATABASE_NOT_CONFIGURED');
   try {
+    const userId = section === 'chat'
+      ? (await getVerifiedSession(request))?.userId
+      : await requireUser(request).catch(() => null);
+    if (!userId) {
+      const failure = getVerifiedSessionFailure(request);
+      if (failure && (failure.status >= 500 || failure.status === 429)) {
+        return Response.json({ code: 'AUTH_TEMPORARILY_UNAVAILABLE' }, { status: 503, headers });
+      }
+      return Response.json({ code: 'AUTH_REQUIRED' }, { status: 401, headers });
+    }
     // The wallet is authoritative and includes chat, referral, and admin
     // adjustments. Activity data is supplemental and must not hide the balance.
-    const section = new URL(request.url).searchParams.get('section');
     const options = { signal: request.signal };
     const keepPartial = <T>(read: Promise<T>, fallback: NoInfer<T>) => section ? read : read.catch(() => fallback);
     const walletRead = () => adminDb<Array<{ available_diamonds: string; reserved_diamonds: string }>>(
@@ -21,7 +41,10 @@ export async function GET(request: Request) {
     const freeChatRewardsRead = () => keepPartial(adminDb<Array<{ chat_request_id: string; reward_diamonds: string; completed_at: string }>>(`chat_reward_requests?select=chat_request_id,reward_diamonds,completed_at&user_id=eq.${userId}&free_reward=eq.true&status=eq.completed&reward_diamonds=gt.0&order=completed_at.desc&limit=1000`, options), []);
     const adminGiftsRead = () => keepPartial(adminDb<Array<{ id: string; diamond_delta: string; created_at: string; reason: string }>>(`admin_reward_adjustments?select=id,diamond_delta,created_at,reason&user_id=eq.${userId}&diamond_delta=gt.0&order=created_at.desc&limit=1000`, options), []);
     const referralRewardsRead = () => keepPartial(adminDb<Array<{ id: string; diamonds: string; created_at: string }>>(`referral_reward_ledger?select=id,diamonds,created_at,referrer_user_id&referrer_user_id=eq.${userId}&diamonds=gt.0&order=created_at.desc&limit=1000`, options), []);
-    const chatEntitlementsRead = () => keepPartial(adminDb<Record<string, unknown> | null>('rpc/get_authoritative_chat_entitlements', { method: 'POST', body: JSON.stringify({ p_user_id: userId }), ...options }), null);
+    const chatEntitlementsRead = () => keepPartial(adminDb<Record<string, unknown> | null>('rpc/get_authoritative_chat_entitlements', {
+      method: 'POST', body: JSON.stringify({ p_user_id: userId }),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(REQUEST_DEADLINES.read)]),
+    }), null);
     const subscriptionsRead = () => keepPartial(adminDb<Array<Record<string, unknown>>>(`user_subscriptions?select=id,plan_id,status,activated_at,expires_at&user_id=eq.${userId}&order=activated_at.desc&limit=30`, options), []);
     const balance = async () => {
       const wallet = await walletRead();
@@ -59,7 +82,7 @@ export async function GET(request: Request) {
       balance(), activityRead(), chatEntitlementsRead(), subscriptionsRead(),
     ]);
     return Response.json({ ...wallet, activity: activity.activity, chatEntitlements, subscriptions }, { headers });
-  } catch {
-    return Response.json({ code: 'DIAMOND_WALLET_UNAVAILABLE' }, { status: 503, headers });
+  } catch (error) {
+    return unavailable('DASHBOARD_READ_FAILED', error);
   }
 }

@@ -6,6 +6,8 @@ export const dynamic = 'force-dynamic';
 
 const headers = { 'Cache-Control': 'no-store' };
 
+export function GET(): Promise<Response>;
+export function GET(request: Request): Promise<Response>;
 export async function GET(request?: Request) {
   // Propagate cancellation for callers reusing this public projection inside chat.
   const adminDb = <T,>(path: string, init: RequestInit = {}) => databaseRead<T>(path, { ...init, signal: request?.signal });

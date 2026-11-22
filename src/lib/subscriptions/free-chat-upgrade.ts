@@ -1,12 +1,55 @@
-import type { EntitlementSummary } from './entitlements';
+import type { EntitlementSummary, SubscriptionEntitlement } from './entitlements';
 
-export type AuthoritativeChatEntitlements = EntitlementSummary & { dailyChats?: number };
+type ReportedSubscription = Omit<SubscriptionEntitlement, 'eligibleDiamondRate' | 'diamondsPerEligibleChat'> & {
+  eligibleDiamondRate?: number;
+  diamondsPerEligibleChat?: number;
+};
+export type AuthoritativeChatEntitlements = Omit<EntitlementSummary, 'activeSubscriptions'> & {
+  activeSubscriptions: ReportedSubscription[];
+  dailyChats?: number;
+};
 export type EntitlementLoadState = {
   userId: string;
   status: 'loading' | 'ready' | 'error';
   validUntil: number;
 };
 export type FreeChatUpgrade = { reason: 'daily' | 'rolling'; used: number; limit: number };
+
+const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+export function readChatAllowance(raw: unknown, requestedAt: number, now: number) {
+  const value = raw as (AuthoritativeChatEntitlements & { dailyChats: number }) | null;
+  const day = new Date(now).toISOString().slice(0, 10);
+  const serverTime = Date.parse(value?.serverTime ?? '');
+  if (!value || !Number.isFinite(serverTime) || new Date(serverTime).toISOString().slice(0, 10) !== day ||
+      !count(value.dailyChats) || !count(value.dailyChatLimit) || !count(value.eligibleDiamondsPerChat) ||
+      (value.remainingRewardSlots !== undefined && !count(value.remainingRewardSlots)) ||
+      typeof value.isFreeFallback !== 'boolean' || !Array.isArray(value.activeSubscriptions) ||
+      value.activeSubscriptionCount !== value.activeSubscriptions.length ||
+      !value.activeSubscriptions.every(item => item && Date.parse(item.expiresAt) > serverTime &&
+        count(item.remainingDiamondCapacity) && count(item.dailyChatLimit) &&
+        (value.policyActive === true || count(item.eligibleDiamondRate)))) {
+    throw new Error('INVALID_CHAT_ALLOWANCE');
+  }
+  if (value.policyActive === true && (!count(value.remainingRewardSlots) || !count(value.dailyDiamondPotential))) {
+    throw new Error('INVALID_POLICY_ALLOWANCE');
+  }
+  const budget = value.dailyDiamondPotential ??
+    (value.isFreeFallback ? value.eligibleDiamondsPerChat * value.dailyChatLimit :
+      value.activeSubscriptions.reduce((sum, item) => sum +
+        Math.min(item.remainingDiamondCapacity, item.eligibleDiamondRate! * item.dailyChatLimit), 0));
+  if (!count(budget)) throw new Error('INVALID_CHAT_BUDGET');
+  const midnight = Date.parse(`${day}T00:00:00Z`) + 86_400_000;
+  const validUntil = Math.min(midnight, entitlementValidUntil(value, requestedAt),
+    ...value.activeSubscriptions.map(item => Date.parse(item.expiresAt)));
+  if (validUntil <= now) throw new Error('EXPIRED_CHAT_ALLOWANCE');
+  return {
+    entitlements: { ...value, dailyDiamondPotential: budget },
+    daily: { day, validUntil, used: value.dailyChats, limit: value.dailyChatLimit, budget,
+      remaining: value.remainingRewardSlots ?? Math.max(0, value.dailyChatLimit - value.dailyChats),
+      policyActive: value.policyActive === true },
+  };
+}
 
 export function entitlementSnapshotCurrent(
   snapshot: EntitlementLoadState | null,

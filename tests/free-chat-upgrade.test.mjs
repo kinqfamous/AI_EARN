@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
-import { getFreeChatUpgrade, entitlementValidUntil, entitlementSnapshotCurrent } from '../src/lib/subscriptions/free-chat-upgrade.ts';
+import { getFreeChatUpgrade, entitlementValidUntil, entitlementSnapshotCurrent, readChatAllowance } from '../src/lib/subscriptions/free-chat-upgrade.ts';
 
 const now = Date.parse('2026-11-11T12:00:00Z');
 const userId = 'isolated-user';
@@ -15,6 +15,33 @@ const free = (changes = {}) => ({
   policyActive: true, serverTime: new Date(now).toISOString(), ...changes,
 });
 const show = (value, state = ready, user = userId) => getFreeChatUpgrade(value, state, user, now);
+
+test('active policy reads the paid-plan RPC shape and keeps the authoritative Free plus paid totals', () => {
+  const starter = { planId: 'starter', dailyChatLimit: 9, dailyDiamondBudget: 19, remainingDiamondCapacity: 38,
+    expiresAt: '2026-11-12T00:00:00Z' };
+  const basic = { ...starter, planId: 'basic', dailyChatLimit: 16, dailyDiamondBudget: 37 };
+  for (const activeSubscriptions of [[starter], [starter, basic]]) {
+    const dailyChatLimit = 7 + activeSubscriptions.reduce((total, plan) => total + plan.dailyChatLimit, 0);
+    const allowance = free({ activeSubscriptions, activeSubscriptionCount: activeSubscriptions.length, isFreeFallback: false,
+      dailyChatLimit, dailyChats: 4, remainingRewardSlots: 6, dailyDiamondPotential: 12 });
+    const { daily } = readChatAllowance(allowance, now, now);
+    assert.equal(daily.limit, dailyChatLimit);
+    assert.equal(daily.remaining, 6, 'remaining eligible slots can differ from the nominal limit minus usage');
+    assert.equal(daily.budget, 12);
+    assert.throws(() => readChatAllowance({ ...allowance, remainingRewardSlots: undefined }, now, now), /INVALID_POLICY_ALLOWANCE/);
+    assert.throws(() => readChatAllowance(allowance, now, Date.parse('2026-11-12T00:00:00Z')), /INVALID_CHAT_ALLOWANCE/);
+  }
+});
+
+test('legacy paid snapshots still require and use their reported rate', () => {
+  const plan = { dailyChatLimit: 9, remainingDiamondCapacity: 11, expiresAt: '2026-11-11T13:00:00Z' };
+  const legacy = free({ policyActive: false, activeSubscriptions: [plan], activeSubscriptionCount: 1,
+    isFreeFallback: false, dailyChatLimit: 9, dailyDiamondPotential: undefined, remainingRewardSlots: undefined });
+  assert.throws(() => readChatAllowance(legacy, now, now), /INVALID_CHAT_ALLOWANCE/);
+  const { daily } = readChatAllowance({ ...legacy, activeSubscriptions: [{ ...plan, eligibleDiamondRate: 2 }] }, now, now);
+  assert.equal(daily.budget, 11);
+  assert.equal(daily.validUntil, Date.parse(plan.expiresAt));
+});
 
 test('available Free reward slots never promote an exhausted allowance', () => {
   assert.equal(show(free({ dailyChats: 6, remainingRewardSlots: 1 })), null);

@@ -4,6 +4,7 @@ import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import { adminDb, adminDbConfig, getUserOperationBlock, getVerifiedSession, getVerifiedSessionFailure } from '@/lib/admin/auth';
 import { requestCorrelationId } from '@/lib/supabase/server-auth';
+import { REQUEST_DEADLINES } from '../../../lib/security/request-deadline';
 import { createGeminiRetryFetch, GeminiAttemptTimeoutError } from '@/lib/chat/gemini-fetch';
 
 export const runtime = 'nodejs';
@@ -57,7 +58,7 @@ async function chatRpc<T>(name: string, args: Record<string, unknown>): Promise<
   if (!config.configured) throw new Error('DATABASE_NOT_CONFIGURED');
   const response = await fetch(`${config.url}/rest/v1/rpc/${name}`, {
     method: 'POST', headers: { apikey: config.key, Authorization: `Bearer ${config.key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(args), cache: 'no-store',
+    body: JSON.stringify(args), cache: 'no-store', signal: AbortSignal.timeout(REQUEST_DEADLINES.mutation),
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({})) as { code?: string; message?: string };
@@ -140,10 +141,16 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const requestId = requestCorrelationId(request);
   const respond = (status: number, body: Record<string, unknown>) => json(status, body, requestId);
-  if (!adminDbConfig().configured) return respond(503, { code: 'QUOTA_UNAVAILABLE', message: 'Chat is unavailable until the secure account database is configured.' });
+  if (!adminDbConfig().configured) {
+    console.error('[chat]', { event: 'database_not_configured', requestId });
+    return respond(503, { code: 'QUOTA_UNAVAILABLE', message: 'Chat is temporarily unavailable. Contact support with the reference ID.' });
+  }
   const session = await getVerifiedSession(request);
   if (!session) {
     const failure = getVerifiedSessionFailure(request);
+    if (failure && (failure.status >= 500 || failure.status === 429)) {
+      return respond(503, { code: 'AUTH_TEMPORARILY_UNAVAILABLE', message: 'We could not verify your session. Retry shortly.' });
+    }
     const rejectedToken = failure?.code === 'bad_jwt';
     return respond(401, {
       code: rejectedToken ? 'SESSION_TOKEN_REJECTED' : 'AUTH_REQUIRED',
@@ -154,10 +161,13 @@ export async function POST(request: Request) {
   const block = await getUserOperationBlock(authenticatedUserId);
   if (block) return respond(block === 'suspended' ? 403 : 503, { code: block === 'suspended' ? 'ACCOUNT_RESTRICTED' : 'MAINTENANCE', message: block === 'suspended' ? 'AI chat is unavailable while this account is restricted.' : 'AI EARN is under maintenance. Please check back soon.' });
   const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) return respond(503, { code: 'AI_CONFIGURATION_MISSING', message: 'AI chat is temporarily unavailable. Contact support.' });
+  if (!key) {
+    console.error('[chat-upstream]', { event: 'gemini_configuration_missing', requestId });
+    return respond(503, { code: 'AI_CONFIGURATION_MISSING', message: 'AI chat is temporarily unavailable. Contact support.' });
+  }
   const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash-lite';
   if (model.length > 120 || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(model)) {
-    console.error('[chat-upstream]', { event: 'gemini_model_configuration_invalid', requestId, model: model.slice(0, 80) });
+    console.error('[chat-upstream]', { event: 'gemini_model_configuration_invalid', requestId });
     return respond(503, { code: 'AI_MODEL_CONFIGURATION_INVALID', message: 'AI chat is temporarily unavailable. Contact support with the reference ID.' });
   }
   if (!request.headers.get('content-type')?.includes('application/json')) return respond(415, { code: 'CONTENT_TYPE', message: 'Send JSON content.' });
@@ -233,16 +243,18 @@ export async function POST(request: Request) {
             });
           });
         }
+        console.error('[chat-reward]', { event: 'chat_reservation_contract_invalid', requestId });
         return respond(503, {
           code: 'CHAT_RESERVATION_MIGRATION_REQUIRED',
-          message: 'Chat reservations need an update. Apply migration 202610310003_chat_reservation_single_flight_fix.sql, then retry.',
+          message: 'Chat is temporarily unavailable. Contact support with the reference ID.',
         });
       }
     } catch (error) {
       const dailyLimit = error instanceof Error && /daily chat limit/i.test(error.message);
       const freeCap = error instanceof Error && error.message === 'Free rolling reward cap reached';
       const rewardCapacity = error instanceof Error && error.message === 'Reward capacity exhausted';
-      const dayChanged = error instanceof Error && error.message === 'UTC day changed';
+      const dayChanged = error instanceof Error && (error.message === 'UTC day changed' ||
+        (error.message === 'Invalid chat request' && serverDay !== utcDate()));
       const rpcError = error as (Error & { databaseCode?: string; rpcName?: string }) | null;
       if (rpcError?.databaseCode === '23505') {
         await monitorFraudAttempt(authenticatedUserId, { type: 'reward_replay', ref: parsed.data.chatRequestId, conversationId: parsed.data.conversationId });
@@ -253,10 +265,12 @@ export async function POST(request: Request) {
         requestId,
         rpc: rpcError?.rpcName ?? 'reserve_eligible_chat_request',
         databaseCode: rpcError?.databaseCode ?? 'unknown',
+        reason: migrationMissing ? 'configuration' : dailyLimit ? 'daily_limit' : freeCap ? 'free_cap' :
+          rewardCapacity ? 'reward_capacity' : dayChanged ? 'day_changed' : 'database_unavailable',
       });
       if (migrationMissing) return respond(503, {
         code: 'CHAT_REWARD_MIGRATION_REQUIRED',
-        message: 'The chat reward database update is missing. Apply the pending chat reward migrations, including 202610300011_authoritative_chat_diamond_minting.sql and 202610310003_chat_reservation_single_flight_fix.sql, then retry.',
+        message: 'Chat is temporarily unavailable. Contact support with the reference ID.',
       });
       if (dayChanged) return respond(409, { code: 'DAY_CHANGED', utcDate: utcDate(), message: 'A new UTC day has started. Please send your message again.' });
       if (freeCap) return respond(429, { code: 'FREE_ROLLING_CAP', message: 'Your Free reward limit for the current rolling 30-day period has been reached. Free rewards will become available again as earlier earnings leave the 30-day window.' });
@@ -285,9 +299,6 @@ export async function POST(request: Request) {
       requestId,
       status: databaseError?.status ?? 'unknown', code: databaseError?.databaseCode ?? 'unknown',
     });
-    const code = typeof databaseError?.databaseCode === 'string' && /^[A-Z0-9]{5}$/.test(databaseError.databaseCode)
-      ? databaseError.databaseCode : 'unknown';
-    const reference = `CHAT_HISTORY_UNAVAILABLE:${databaseError?.status ?? 'unknown'}:${code}`;
     return respond(503, { code: 'CHAT_HISTORY_UNAVAILABLE', message: 'Your message could not be saved. Retry shortly.' });
   }
 
@@ -298,7 +309,9 @@ export async function POST(request: Request) {
   const abortController = new AbortController();
   let timedOut = false;
   const timeout = setTimeout(() => { timedOut = true; abortController.abort(); }, REQUEST_TIMEOUT_MS);
-  request.signal.addEventListener('abort', () => abortController.abort(), { once: true });
+  const abortGeneration = () => abortController.abort();
+  if (request.signal.aborted) abortGeneration();
+  else request.signal.addEventListener('abort', abortGeneration, { once: true });
   const upstream = { status: null as number | null, attempts: 0 };
   const upstreamStartedAt = Date.now();
   const client = new GoogleGenAI({ apiKey: key, httpOptions: {
@@ -329,6 +342,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     clearTimeout(timeout);
+    request.signal.removeEventListener('abort', abortGeneration);
     if (authenticatedUserId) await chatRpc('release_eligible_chat_request', { p_user_id: authenticatedUserId, p_chat_request_id: parsed.data.chatRequestId }).catch(() => {});
     const status = typeof error === 'object' && error !== null && 'status' in error ? Number(error.status) : upstream.status;
     logGemini('gemini_request_failed', requestId, model, upstreamStartedAt, upstream.attempts, Number.isFinite(status) ? status : null, safeProviderCode(error, Number.isFinite(status) ? status : null), inputLength);
@@ -337,9 +351,14 @@ export async function POST(request: Request) {
   }
 
   const encoder = new TextEncoder();
+  let streamCancelled = false;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const emit = (event: string, payload: Record<string, unknown>) => controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify({ ...payload, requestId })}\n\n`));
+      const emit = (event: string, payload: Record<string, unknown>) => {
+        if (!streamCancelled && !request.signal.aborted) {
+          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify({ ...payload, requestId })}\n\n`));
+        }
+      };
       let answer = '';
       let rewardCompleted = false;
       let phase: 'gemini_stream' | 'reward_completion' | 'chat_history' = 'gemini_stream';
@@ -358,6 +377,8 @@ export async function POST(request: Request) {
           if (answer.length > MAX_OUTPUT_CHARS) throw new Error('output_limit');
           emit('chunk', { text });
         }
+        if (abortController.signal.aborted) throw new Error('aborted');
+        clearTimeout(timeout);
         if (utcDate() !== serverDay) {
           emit('day_changed', { utcDate: utcDate(), message: 'The UTC day changed while generating. Please resend in the new daily chat.' });
         } else if (!answer.trim()) {
@@ -406,16 +427,16 @@ export async function POST(request: Request) {
           const status = typeof error === 'object' && error !== null && 'status' in error ? Number(error.status) : upstream.status;
           logGemini('gemini_request_failed', requestId, model, upstreamStartedAt, upstream.attempts, Number.isFinite(status) ? status : null, safeProviderCode(error, Number.isFinite(status) ? status : null), inputLength);
           emit('error', { code: mapped.code, message: mapped.message });
-        } else if (!request.signal.aborted && phase === 'reward_completion') {
+        } else if (phase === 'reward_completion') {
           const databaseError = error as (Error & { status?: number; databaseCode?: string; rpcName?: string }) | null;
           if (databaseError?.message === 'Eligible chat earning already exists for this request' || databaseError?.databaseCode === '23505') {
             await monitorFraudAttempt(authenticatedUserId, { type: 'reward_replay', ref: parsed.data.chatRequestId, conversationId: parsed.data.conversationId });
           }
           console.error('[chat-reward]', { event: 'chat_reward_completion_failed', requestId, rpc: databaseError?.rpcName ?? 'complete_eligible_chat_reward', databaseCode: databaseError?.databaseCode ?? 'unknown' });
           emit('error', serverDay !== utcDate()
-            ? { code: 'DAY_CHANGED', message: 'The UTC day changed while this reply was generated. This reservation was not credited; send a new message for the current reward period.' }
+            ? { code: 'DAY_CHANGED', utcDate: utcDate(), message: 'The UTC day changed while this reply was generated. This reservation was not credited; send a new message for the current reward period.' }
             : { code: 'CHAT_COMPLETION_UNCONFIRMED', message: 'The reply was generated, but completion could not be confirmed. Refresh chat history before retrying.' });
-        } else if (!request.signal.aborted && phase === 'chat_history') {
+        } else if (phase === 'chat_history') {
           console.error('[chat-history]', { event: 'chat_history_finalization_failed', requestId, code: 'UNKNOWN' });
           emit('error', { code: 'CHAT_HISTORY_UNAVAILABLE', message: 'The reply was completed, but chat history could not be confirmed. Refresh chat history.' });
         }
@@ -427,10 +448,11 @@ export async function POST(request: Request) {
           });
         }
         clearTimeout(timeout);
-        controller.close();
+        request.signal.removeEventListener('abort', abortGeneration);
+        if (!streamCancelled) controller.close();
       }
     },
-    cancel() { abortController.abort(); clearTimeout(timeout); },
+    cancel() { streamCancelled = true; abortGeneration(); clearTimeout(timeout); },
   });
   return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no', 'X-Correlation-ID': requestId } });
 }

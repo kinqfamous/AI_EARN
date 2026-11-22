@@ -1,7 +1,7 @@
 'use client';
 
 import { FreeChatUpgradePrompt } from '@/components/FreeChatUpgradePrompt';
-import { entitlementSnapshotCurrent, entitlementValidUntil, getFreeChatUpgrade, type AuthoritativeChatEntitlements, type EntitlementLoadState, type FreeChatUpgrade } from '@/lib/subscriptions/free-chat-upgrade';
+import { entitlementSnapshotCurrent, readChatAllowance, getFreeChatUpgrade, type AuthoritativeChatEntitlements, type EntitlementLoadState, type FreeChatUpgrade } from '@/lib/subscriptions/free-chat-upgrade';
 import { rewardReplyLabel, rewardBudgetLabel } from '@/lib/subscriptions/reward-display';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
@@ -30,7 +30,6 @@ import { SocialTaskPage } from '@/components/SocialTaskPage';
 import { promptRequest } from '@/lib/prompts/client';
 import type { PromptCard } from '@/lib/prompts/catalog';
 import { useDailyChat } from '@/hooks/useDailyChat';
-import type { EntitlementSummary } from '@/lib/subscriptions/entitlements';
 import { LeaderboardPage } from '@/components/LeaderboardPage';
 import { NotificationBell, type Notification } from '@/components/NotificationBell';
 import { getAnnouncementFeed, markAnnouncementReadInFeed, subscribeAnnouncementFeed } from '@/lib/client/announcement-feed';
@@ -117,11 +116,6 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
   const [authRouteReady, setAuthRouteReady] = useState(false);
   const [authenticatedUserId, setAuthenticatedUserId] = useState<string | null>(null);
   const [entitlementLoad, setEntitlementLoad] = useState<EntitlementLoadState | null>(null);
-  const entitlementLoadRef = useRef<EntitlementLoadState | null>(null);
-  const updateEntitlementLoad = (next: EntitlementLoadState | null) => {
-    entitlementLoadRef.current = next;
-    setEntitlementLoad(next);
-  };
   const [selectedPlan, setSelectedPlan] = useState<PlanId>('starter');
   const [diamonds, setDiamonds] = useState('0');
   const [walletBalance, setWalletBalance] = useState<{ userId: string; available: string; reserved: string; total: string } | null>(null);
@@ -141,7 +135,6 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
   const [activity, setActivity] = useState<Activity[]>([]);
   const [activityUserId, setActivityUserId] = useState<string | null>(null);
   const [todayEarnedSnapshot, setTodayEarnedSnapshot] = useState<{ userId: string; utcDay: string; diamonds: number } | null>(null);
-  const [serverDailyChats, setServerDailyChats] = useState<number | null>(null);
   const [managementRole, setManagementRole] = useState<'super_admin' | 'moderator' | null>(null);
   const adminNotificationCounts = useAdminNavigationNotifications(managementRole, pathname);
   const [bootstrapAvailable, setBootstrapAvailable] = useState(false);
@@ -157,7 +150,6 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
     eligibleDiamondsPerChat: 0, dailyDiamondPotential: 0, isFreeFallback: true,
   });
   const [subscriptionHistory, setSubscriptionHistory] = useState<Array<{ id: string; planId: string; status: string; activatedAt: string; expiresAt: string }>>([]);
-  const [chatReadFailedFor, setChatReadFailedFor] = useState<string | null>(null);
   const [chatDisplay, setChatDisplay] = useState<(DashboardSections['chat'] & { userId: string }) | null>(null);
   const [paidPlansDisplay, setPaidPlansDisplay] = useState<(DashboardSections['plans'] & { userId: string }) | null>(null);
   const [dashboardClock, setDashboardClock] = useState(Date.now);
@@ -181,7 +173,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
   }, []);
 
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2600); };
-  const refreshDiamondBalance = useCallback(async (force = false, only?: 'balance' | 'activity' | 'chat' | 'plans' | 'subscriptions') => {
+  const refreshDiamondBalance = useCallback(async (force = false, only?: 'balance' | 'activity' | 'chat' | 'plans' | 'subscriptions', queueRefresh = force) => {
     const userId = getAuthSession()?.user.id;
     if (!userId || !getAccessToken() || lastAuthenticatedUserRef.current !== userId) return;
     const sections = only ? [only] : ['balance', 'activity', 'chat', 'plans'] as const;
@@ -189,7 +181,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
       const key = `${userId}:${section}`;
       const active = requests.current.get(key);
       if (active) {
-        active.again ||= force;
+        active.again ||= queueRefresh;
         return active.promise;
       }
       if (!force && Date.now() - (lastRead.current.get(key) ?? 0) < 15_000) return;
@@ -201,20 +193,29 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
           entry.again = false;
           const requestedAt = Date.now();
           lastRead.current.set(key, requestedAt);
-          if (section === 'chat' && entitlementLoadRef.current?.userId !== userId) {
-            updateEntitlementLoad({ userId, status: 'loading', validUntil: 0 });
+          if (section === 'chat') {
+            setEntitlementLoad(previous => previous?.userId === userId
+              ? previous : { userId, status: 'loading', validUntil: 0 });
           }
-          const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+          const readController = new AbortController();
+          const timeout = window.setTimeout(() => readController.abort(), 15_000);
+          const cancelRead = () => readController.abort();
+          controller.signal.addEventListener('abort', cancelRead, { once: true });
+          const signal = readController.signal;
           try {
             const authorization = getAccessToken();
             if (!authorization || !isCurrent()) return;
             const response = await fetch(`/api/diamonds?section=${section}`, {
               cache: 'no-store', signal, headers: { Authorization: `Bearer ${authorization}` },
             });
-            if (!response.ok) throw new Error('Dashboard read failed');
+            if (!response.ok) {
+              if (section === 'chat') console.warn('[chat-allowance]', { event: 'allowance_http_error',
+                status: response.status, requestId: response.headers.get('x-correlation-id') });
+              throw new Error('DASHBOARD_READ_FAILED');
+            }
             const data = await response.json();
             if (!isCurrent() || entry.again) continue;
-            signal.throwIfAborted();
+            if (signal.aborted) throw new Error('DASHBOARD_READ_TIMEOUT');
             const now = Date.now();
             const day = utcDay();
             if (section === 'balance') {
@@ -252,41 +253,24 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
               setSubscriptionHistory(data.subscriptions.map((item: { id: string; plan_id: string; status: string; activated_at: string; expires_at: string }) =>
                 ({ id: item.id, planId: item.plan_id, status: item.status, activatedAt: item.activated_at, expiresAt: item.expires_at })));
             } else {
-              const value = data.chatEntitlements as AuthoritativeChatEntitlements | null;
-              if (!value || typeof value.serverTime !== 'string' || !Number.isFinite(Date.parse(value.serverTime)) || utcDay(new Date(value.serverTime)) !== day || !count(value.dailyChats) || !count(value.dailyChatLimit) ||
-                  !count(value.eligibleDiamondsPerChat) || typeof value.isFreeFallback !== 'boolean' ||
-                  !Array.isArray(value.activeSubscriptions) || value.activeSubscriptionCount !== value.activeSubscriptions.length ||
-                  !value.activeSubscriptions.every(item => item && Date.parse(item.expiresAt) > Date.parse(value.serverTime!) &&
-                    count(item.remainingDiamondCapacity) && count(item.eligibleDiamondRate) && count(item.dailyChatLimit)) ||
-                  (value.remainingRewardSlots !== undefined && !count(value.remainingRewardSlots))) throw new Error('Invalid chat allowance');
-              const budget = value.dailyDiamondPotential ??
-                (value.isFreeFallback ? value.eligibleDiamondsPerChat * value.dailyChatLimit :
-                  value.activeSubscriptions.reduce((sum, item) => sum + Math.min(item.remainingDiamondCapacity, item.eligibleDiamondRate * item.dailyChatLimit), 0));
-              if (!count(budget)) throw new Error('Invalid chat budget');
-              const validUntil = Math.min(
-                entitlementValidUntil(value, requestedAt),
-                ...value.activeSubscriptions.map(item => Date.parse(item.expiresAt)),
-              );
-              if (validUntil <= now) throw new Error('Expired chat allowance');
-              const daily = { day, validUntil, used: value.dailyChats, limit: value.dailyChatLimit, budget,
-                remaining: value.remainingRewardSlots ?? Math.max(0, value.dailyChatLimit - value.dailyChats), policyActive: value.policyActive === true };
-              setEntitlements({ ...value, dailyDiamondPotential: budget });
-              setServerDailyChats(value.dailyChats);
+              const { entitlements: value, daily } = readChatAllowance(data.chatEntitlements, requestedAt, now);
+              setEntitlements(value);
               setChatDisplay({ userId, ...daily });
-              setChatReadFailedFor(null);
-              updateEntitlementLoad({ userId, status: 'ready', validUntil });
+              setEntitlementLoad({ userId, status: 'ready', validUntil: daily.validUntil });
               writeDashboardSection(userId, 'chat', daily, now, requestedAt);
             }
-          } catch {
+          } catch (failure) {
             if (!isCurrent() || entry.again) continue;
             if (section === 'balance') setDiamondBalanceUnavailable(true);
             if (section === 'chat') {
-              setChatReadFailedFor(userId);
-              const prior: EntitlementLoadState | null = entitlementLoadRef.current;
-              if (prior?.userId !== userId || prior.status !== 'ready' || prior.validUntil <= Date.now()) {
-                updateEntitlementLoad({ userId, status: 'error', validUntil: 0 });
-              }
+              const code = failure instanceof Error ? failure.message : '';
+              if (code !== 'DASHBOARD_READ_FAILED') console.warn('[chat-allowance]', { event: signal.aborted ? 'allowance_timeout' :
+                /^INVALID_|^EXPIRED_/.test(code) ? 'allowance_invalid_response' : 'allowance_network_error' });
+              setEntitlementLoad({ userId, status: 'error', validUntil: 0 });
             }
+          } finally {
+            window.clearTimeout(timeout);
+            controller.signal.removeEventListener('abort', cancelRead);
           }
         } while (entry.again && isCurrent());
       }).finally(() => { if (requests.current.get(key) === entry) requests.current.delete(key); });
@@ -320,35 +304,23 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
   useEffect(() => { void loadPlans(); }, [loadPlans]);
   const auth = ['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password'].includes(pathname);
   const maintenancePollingAllowed = !auth && !pathname.startsWith('/admin') && !pathname.startsWith('/moderator');
-  const chat = useDailyChat((userMessageId, completedDay, credited) => {
+  const chat = useDailyChat((credited) => {
     void refreshDiamondBalance(true, 'chat');
     void refreshDiamondBalance(true, 'balance');
     void refreshDiamondBalance(true, 'activity');
-    if (credited > 0) {
-      // The streaming endpoint only sends this after the database transaction
-      // has committed. Update today's card immediately; the wallet API below
-      // reconciles this optimistic display with the persisted activity ledger.
-      setActivityUserId(getAuthSession()?.user?.id ?? null);
-      setTodayEarnedSnapshot(current => current?.userId === (getAuthSession()?.user?.id ?? null) && current.utcDay === completedDay
-        ? { ...current, diamonds: current.diamonds + credited }
-        : current);
-      setActivity((current) => [{
-        id: `chat-${userMessageId}`, type: 'Chat reward', diamonds: credited,
-        when: 'Just now', createdAt: new Date().toISOString(), date: completedDay, status: 'Confirmed',
-      }, ...current.filter((item) => item.id !== `chat-${userMessageId}`)]);
-      notify(`+${credited} ${credited === 1 ? 'diamond' : 'diamonds'} added`);
-    }
+    if (credited > 0) notify(`+${credited} ${credited === 1 ? 'diamond' : 'diamonds'} added`);
   }, () => { void refreshDiamondBalance(true, 'chat'); }, authReady && !auth && !promptLibraryRoute && Boolean(authenticatedUserId));
-  const entitlementsLoaded = entitlementSnapshotCurrent(entitlementLoad, entitlements, authenticatedUserId, chat.utcDate);
-  const entitlementUnavailable = Boolean(authenticatedUserId && chatReadFailedFor === authenticatedUserId);
-  const freeChatUpgrade = !chat.isGenerating ? getFreeChatUpgrade(entitlements, entitlementLoad, authenticatedUserId) : null;
-  const dailyChats = serverDailyChats ?? chat.dailyChats;
-  const remainingChats = entitlements.remainingRewardSlots ?? Math.max(0, entitlements.dailyChatLimit - dailyChats);
-  const limitReached = remainingChats <= 0;
+  const entitlementsLoaded = entitlementSnapshotCurrent(entitlementLoad, entitlements, authenticatedUserId, utcDay());
+  const entitlementUnavailable = Boolean(authenticatedUserId && entitlementLoad?.userId === authenticatedUserId && entitlementLoad.status === 'error');
+  const freeChatUpgrade = entitlementsLoaded && !chat.isGenerating ? getFreeChatUpgrade(entitlements, entitlementLoad, authenticatedUserId) : null;
+  const remainingChats = entitlements.remainingRewardSlots ?? Math.max(0, entitlements.dailyChatLimit - (entitlements.dailyChats ?? 0));
+  const limitReached = entitlementsLoaded && remainingChats === 0;
+  const sendDisabled = !authReady || !authenticatedUserId || chat.isGenerating || limitReached;
+  const retryChat = () => { void refreshDiamondBalance(true, 'chat', false); };
   const launchedPrompt = useRef<string>();
   const {isGenerating:promptChatBusy,sendMessage:submitPrompt}=chat;
   useEffect(() => {
-    if (!promptLibraryEnabled || pathname!=='/chat' || !authenticatedUserId || promptChatBusy || !entitlementsLoaded) return;
+    if (!promptLibraryEnabled || pathname!=='/chat' || !authReady || !authenticatedUserId || promptChatBusy) return;
     const launch = new URLSearchParams(window.location.search).get('promptLaunch');
     if (!launch || !/^[a-f0-9-]{36}$/i.test(launch) || launchedPrompt.current===launch) return;
     launchedPrompt.current=launch;
@@ -361,11 +333,10 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
     if (limitReached) return;
     void promptRequest<{content:string;completed:boolean}>('/api/prompts?launch='+encodeURIComponent(launch)).then(result=>{
       if (window.location.pathname==='/chat' && getAuthSession()?.user.id===authenticatedUserId && !result.completed) {
-        void submitPrompt(result.content,entitlements.policyActive ? dailyChats+remainingChats : entitlements.dailyChatLimit,launch);
+        submitPrompt(result.content, launch);
       }
     }).catch(()=>notify('This prompt could not be opened in chat. Return to the Prompt Library to try again.'));
-  },[promptLibraryEnabled,pathname,authenticatedUserId,promptChatBusy,submitPrompt,entitlementsLoaded,limitReached,
-    entitlements.policyActive,entitlements.dailyChatLimit,dailyChats,remainingChats,router]);
+  },[promptLibraryEnabled,pathname,authReady,authenticatedUserId,promptChatBusy,submitPrompt,limitReached,router]);
   const accountBalanceLoaded = Boolean(authenticatedUserId) && diamondBalanceLoaded && diamondBalanceUserId === authenticatedUserId;
   const accountActivityLoaded = Boolean(authenticatedUserId) && activityUserId === authenticatedUserId;
   const displayDay = utcDay();
@@ -438,10 +409,11 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
         if (priorUserId) clearDashboardDisplaySnapshot(priorUserId);
         setDiamonds('0'); setDiamondBalanceLoaded(false); setDiamondBalanceUserId(null); setWalletBalance(null);
         setDiamondBalanceUnavailable(false);
-        setActivity([]); setActivityUserId(null); setTodayEarnedSnapshot(null); setServerDailyChats(null);
-        setChatDisplay(null); setChatReadFailedFor(null); setPaidPlansDisplay(null); setSubscriptionHistory([]);
+        setActivity([]); setActivityUserId(null); setTodayEarnedSnapshot(null);
+        setChatInput('');
+        setChatDisplay(null); setPaidPlansDisplay(null); setSubscriptionHistory([]);
         setEntitlements({ activeSubscriptions: [], activeSubscriptionCount: 0, dailyChatLimit: 0, eligibleDiamondsPerChat: 0, dailyDiamondPotential: 0, isFreeFallback: true });
-        updateEntitlementLoad(null);
+        setEntitlementLoad(null);
       }
       lastAuthenticatedUserRef.current = nextUserId;
       setAuthenticatedUserId(nextUserId);
@@ -507,8 +479,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
       setActivity([]);
       setActivityUserId(null);
       setTodayEarnedSnapshot(null);
-      setServerDailyChats(null);
-      updateEntitlementLoad(null);
+      setEntitlementLoad(null);
       setEntitlements({ activeSubscriptions: [], activeSubscriptionCount: 0, dailyChatLimit: 0, eligibleDiamondsPerChat: 0, dailyDiamondPotential: 0, isFreeFallback: true });
       return;
     }
@@ -531,10 +502,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
       if (!authenticatedUserId) return;
       clearDashboardSection(authenticatedUserId, 'chat');
       clearDashboardSection(authenticatedUserId, 'plans');
-      setChatDisplay(null);
-      setChatReadFailedFor(null);
-      setPaidPlansDisplay(null);
-      updateEntitlementLoad({ userId: authenticatedUserId, status: 'loading', validUntil: 0 });
+      setEntitlementLoad({ userId: authenticatedUserId, status: 'loading', validUntil: 0 });
       void refreshDiamondBalance(true);
       if (window.location.pathname === '/premium') void refreshDiamondBalance(true, 'subscriptions');
     };
@@ -554,6 +522,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
   }, [auth, authReady, authenticatedUserId, refreshDiamondBalance]);
 
   useEffect(() => {
+    if ((pathname === '/dashboard' || pathname === '/chat') && authReady && authenticatedUserId) void refreshDiamondBalance(false, 'chat');
     if (pathname === '/premium' && authReady && authenticatedUserId) void refreshDiamondBalance(false, 'subscriptions');
   }, [pathname, authReady, authenticatedUserId, refreshDiamondBalance]);
 
@@ -718,11 +687,9 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
 
   const recordChat = () => {
     const prompt = chatInput.trim();
-    if (!prompt || chat.isGenerating || !entitlementsLoaded) return;
-    if (limitReached) { notify(entitlements.freeRollingCapReached ? 'Your rolling Free reward cap has been reached. Earlier earnings must leave the 30-day window.' : 'Your eligible reward capacity has been used.'); return; }
-    if (chat.isGenerating) return;
-    setChatInput('');
-    void chat.sendMessage(prompt, entitlements.policyActive ? dailyChats + remainingChats : entitlements.dailyChatLimit);
+    if (!prompt || sendDisabled || getAuthSession()?.user.id !== authenticatedUserId) return;
+    if (chat.sendMessage(prompt, undefined, () => setChatInput(current => current || chatInput))) setChatInput('');
+
   };
 
   const copy = async (value: string) => {
@@ -765,7 +732,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
         {['/', '/premium'].includes(pathname) && <FreeRewardNotice entitlements={entitlements}/>}
         {promptLibraryRoute && promptLibraryContent}
         {managementPath && <ManagementPage promptLibraryEnabled={promptLibraryEnabled} path={pathname} role={managementRole} bootstrapAvailable={bootstrapAvailable && pathname === '/admin'} onBootstrap={bootstrap} notificationCounts={adminNotificationCounts}/>}
-        {pathname === '/dashboard' && <Dashboard promptLibraryEnabled={promptLibraryEnabled} upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondsPerUsdc={diamondsPerUsdc} daily={currentChatDisplay} activePaidPlans={currentPaidPlans} entitlementUnavailable={entitlementUnavailable} retryChat={() => void refreshDiamondBalance(true, 'chat')} diamondBalanceLoaded={accountBalanceLoaded} balanceUnavailable={diamondBalanceUnavailable} balanceVerifiedAt={balanceVerifiedAt} todayEarned={earnedDisplay} remainingChats={entitlementsLoaded ? remainingChats : 0} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={accountActivity} chat={chat}/>}
+        {pathname === '/dashboard' && <Dashboard entitlementVerified={entitlementsLoaded} promptLibraryEnabled={promptLibraryEnabled} upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondsPerUsdc={diamondsPerUsdc} daily={currentChatDisplay} activePaidPlans={currentPaidPlans} entitlementUnavailable={entitlementUnavailable} retryChat={retryChat} diamondBalanceLoaded={accountBalanceLoaded} balanceUnavailable={diamondBalanceUnavailable} balanceVerifiedAt={balanceVerifiedAt} todayEarned={earnedDisplay} sendDisabled={sendDisabled} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={accountActivity} chat={chat}/>}
         {pathname.startsWith('/earn-more/campaigns/') && <CampaignPage path={pathname}/>}
         {pathname.startsWith('/earn-more/social/') && <SocialTaskPage taskId={pathname.split('/')[3] ?? ''}/>}
         {pathname === '/earn-more/diamond-spin' && <DiamondSpinPage/>}
@@ -773,7 +740,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
         {pathname === '/earn-more/diamond-flip' && <DiamondFlipPage view="game"/>}
         {pathname === '/earn-more/diamond-flip/liquidity' && <StakePage/>}
         {pathname.startsWith('/earn-more') && pathname !== '/earn-more/stake' && pathname !== '/earn-more/diamond-spin' && !pathname.startsWith('/earn-more/diamond-flip') && !pathname.startsWith('/earn-more/social/') && !pathname.startsWith('/earn-more/campaigns/') && <EarnMorePage view={pathname === '/earn-more/my-predictions' ? 'history' : pathname === '/earn-more/predict-number' ? 'game' : 'landing'}/>}
-        {pathname === '/chat' && <Chat upgradePrompt={freeChatUpgrade} chat={chat} diamonds={diamonds} dailyChats={dailyChats} input={chatInput} setInput={setChatInput} send={recordChat} entitlements={entitlements} remainingChats={remainingChats} limitReached={limitReached} history={mobileHistory} setHistory={setMobileHistory} notify={notify} goto={goto}/>}
+        {pathname === '/chat' && <Chat upgradePrompt={freeChatUpgrade} chat={chat} diamonds={accountBalanceLoaded ? diamonds : null} daily={currentChatDisplay} eligibilityVerified={entitlementsLoaded} entitlementUnavailable={entitlementUnavailable} retryChat={retryChat} sendDisabled={sendDisabled} input={chatInput} setInput={setChatInput} send={recordChat} entitlements={entitlements} limitReached={limitReached} history={mobileHistory} setHistory={setMobileHistory} notify={notify} goto={goto}/>}
         {pathname === '/wallet' && <WalletPage key={authenticatedUserId} balance={walletBalance?.userId === authenticatedUserId ? walletBalance : null} unavailable={diamondBalanceUnavailable} rate={diamondsPerUsdc} activity={walletBalance?.userId === authenticatedUserId ? activity : []}/>}
         {pathname === '/deposit' && <Deposit plans={plans} plansAvailable={plansAvailable} plansLoading={plansLoading} plansError={plansError} retryPlans={loadPlans} selectedPlan={selectedPlan} setSelectedPlan={setSelectedPlan} status={depositStatus} setStatus={setDepositStatus} notify={notify} copy={copy}/>}
         {pathname === '/withdraw' && <WithdrawalPage/>}
@@ -782,7 +749,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
         {pathname === '/referrals' && <ReferralPage accessToken={typeof window !== 'undefined' ? getAccessToken() ?? undefined : undefined} refreshDiamondBalance={() => refreshDiamondBalance(true)}/>}
         {pathname === '/leaderboard' && <LeaderboardPage diamondsPerUsdc={diamondsPerUsdc}/>}
         {pathname === '/settings' && <><SettingsPage username={username} email={accountEmail} setUsername={setUsername} wallet={wallet} setWallet={setWallet} notify={notify} accessToken={typeof window !== 'undefined' ? getAccessToken() : null} managementRole={managementRole} goto={goto} darkMode={darkMode} setDarkMode={setDarkMode}/><PayoutVisibilitySetting accessToken={typeof window !== 'undefined' ? getAccessToken() : null} notify={notify}/><AboutFaqSections/><section className="card" style={{ marginTop: 18 }}><h3 className="section-title">Account</h3><p className="help" style={{ margin: '10px 0 16px' }}>Sign out of your AI EARN account on this device.</p><Button onClick={() => { void logout().finally(() => { setAccountEmail(''); goto('/login'); }); }}><LogOut size={16}/> Log out</Button></section></>}
-        {!promptLibraryRoute && !managementPath && !['/dashboard', '/', '/chat', '/wallet', '/deposit', '/withdraw', '/premium', '/rewards', '/referrals', '/leaderboard', '/settings'].includes(pathname) && !pathname.startsWith('/earn-more') && <Dashboard promptLibraryEnabled={promptLibraryEnabled} upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondsPerUsdc={diamondsPerUsdc} daily={currentChatDisplay} activePaidPlans={currentPaidPlans} entitlementUnavailable={entitlementUnavailable} retryChat={() => void refreshDiamondBalance(true, 'chat')} diamondBalanceLoaded={accountBalanceLoaded} balanceUnavailable={diamondBalanceUnavailable} balanceVerifiedAt={balanceVerifiedAt} todayEarned={earnedDisplay} remainingChats={entitlementsLoaded ? remainingChats : 0} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={accountActivity} chat={chat}/>}
+        {!promptLibraryRoute && !managementPath && !['/dashboard', '/', '/chat', '/wallet', '/deposit', '/withdraw', '/premium', '/rewards', '/referrals', '/leaderboard', '/settings'].includes(pathname) && !pathname.startsWith('/earn-more') && <Dashboard entitlementVerified={entitlementsLoaded} promptLibraryEnabled={promptLibraryEnabled} upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondsPerUsdc={diamondsPerUsdc} daily={currentChatDisplay} activePaidPlans={currentPaidPlans} entitlementUnavailable={entitlementUnavailable} retryChat={retryChat} diamondBalanceLoaded={accountBalanceLoaded} balanceUnavailable={diamondBalanceUnavailable} balanceVerifiedAt={balanceVerifiedAt} todayEarned={earnedDisplay} sendDisabled={sendDisabled} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={accountActivity} chat={chat}/>}
       </div>
     </main>{!managementPath && <MobileNav pathname={pathname} managementRole={managementRole} />}{toast && <div className="toast" role="status">{toast}</div>}
   </div>;
@@ -843,11 +810,11 @@ function AnnouncementTicker({promptLibraryEnabled}:{promptLibraryEnabled:boolean
 }
 
 
-function Dashboard({ promptLibraryEnabled, upgradePrompt, username, entitlements, diamonds, diamondsPerUsdc, daily, activePaidPlans, entitlementUnavailable, retryChat, diamondBalanceLoaded, balanceUnavailable, balanceVerifiedAt, todayEarned, remainingChats, input, setInput, send, goto, activity, chat }: {
-  promptLibraryEnabled: boolean; upgradePrompt: FreeChatUpgrade | null; username: string; entitlements: EntitlementSummary;
+function Dashboard({ entitlementVerified, promptLibraryEnabled, upgradePrompt, username, entitlements, diamonds, diamondsPerUsdc, daily, activePaidPlans, entitlementUnavailable, retryChat, diamondBalanceLoaded, balanceUnavailable, balanceVerifiedAt, todayEarned, sendDisabled, input, setInput, send, goto, activity, chat }: {
+  entitlementVerified: boolean; promptLibraryEnabled: boolean; upgradePrompt: FreeChatUpgrade | null; username: string; entitlements: AuthoritativeChatEntitlements;
   diamonds: string; diamondsPerUsdc: number | null; daily: DashboardSections['chat'] | null; activePaidPlans: number | null;
   entitlementUnavailable: boolean; retryChat: () => void; diamondBalanceLoaded: boolean; balanceUnavailable: boolean; balanceVerifiedAt: number | null; todayEarned: number | null;
-  remainingChats: number; input: string; setInput: (s: string) => void; send: () => void; goto: (s: string) => void;
+  sendDisabled: boolean; input: string; setInput: (s: string) => void; send: () => void; goto: (s: string) => void;
   activity: Activity[]; chat: ReturnType<typeof useDailyChat>;
 }) {
   const earnMoreNotifications = useEarnMoreNotifications();
@@ -857,7 +824,6 @@ function Dashboard({ promptLibraryEnabled, upgradePrompt, username, entitlements
   nextUtcReset.setUTCHours(24, 0, 0, 0);
   const resetMinutes = Math.max(0, Math.ceil((nextUtcReset.getTime() - clock) / 60_000));
   const resetCountdown = `${Math.floor(resetMinutes / 60)}h ${resetMinutes % 60}m`;
-  const sendDisabled = chat.isGenerating || remainingChats <= 0;
   const estimate = diamondBalanceLoaded && estimateDiamondUsdc(diamonds, diamondsPerUsdc);
   const progress = daily && daily.limit > 0 ? Math.min(100, Math.round(daily.used / daily.limit * 100)) : 0;
   return <div className="account-page dashboard-overview">
@@ -876,23 +842,22 @@ function Dashboard({ promptLibraryEnabled, upgradePrompt, username, entitlements
       </dl>
     </section>
     <section className="card dashboard-activity" aria-labelledby="dashboard-activity-heading" aria-busy={!daily && !entitlementUnavailable}>
-      <div className="account-row"><h3 id="dashboard-activity-heading" className="section-title">Daily Chat Activity</h3>{daily && <strong className="account-accent">{daily.remaining} left</strong>}</div>
+      <div className="account-row"><h3 id="dashboard-activity-heading" className="section-title">Daily Chat Activity</h3>{daily && <strong className="account-accent">{daily.remaining} left{entitlementUnavailable && ' at last check'}</strong>}</div>
       {daily ? <>
         <div className="account-row dashboard-chat-count"><span>{daily.used} of {daily.limit} chats used</span><span>{progress}%</span></div>
         <progress aria-label="Daily chats used" value={progress} max={100}/>
         {daily.policyActive && <div className="account-row dashboard-chat-count"><span>Remaining reward budget</span><strong>{daily.budget.toLocaleString()} ◆</strong></div>}
-      </> : entitlementUnavailable
-        ? <p className="help" role="status">Chat allowance is temporarily unavailable. <button type="button" className="subtle-link" onClick={retryChat}>Retry</button></p>
-        : <div className="dashboard-chat-skeleton" role="status" aria-label="Verifying daily chat activity"><span/><span/><span/></div>}
+      </> : !entitlementUnavailable && <div className="dashboard-chat-skeleton" role="status" aria-label="Verifying daily chat activity"><span/><span/><span/></div>}
+      {entitlementUnavailable && <p className="help" role="status">Chat allowance is temporarily unavailable. <button type="button" className="subtle-link" onClick={retryChat}>Retry</button></p>}
       <p className="account-inline help"><Clock3 size={14} aria-hidden="true"/> Resets at 00:00 UTC · in {resetCountdown}</p>
-      {daily && <FreeRewardNotice entitlements={entitlements}/>}
+      {daily && entitlementVerified && <FreeRewardNotice entitlements={entitlements}/>}
     </section>
     <div className="account-pair dashboard-actions">
       <Link className="btn btn-primary" href="/chat"><MessageCircle size={17} aria-hidden="true"/> Open full chat</Link>
       <span className="earn-more-dashboard-action"><Link className="btn" href="/earn-more" aria-label={earnMoreNotifications.hasUnreadEarnMore ? 'Earn More — new activities available' : 'Earn More'}><Gamepad2 size={17} aria-hidden="true"/> Earn More</Link>{earnMoreNotifications.hasUnreadEarnMore && <span className="earn-more-dashboard-dot" aria-hidden="true"/>}</span>
     </div>
     <section className="account-chat" aria-labelledby="dashboard-chat-heading">
-      <h3 id="dashboard-chat-heading" className="section-title">AI Chat</h3><div className="card chat-card"><div className="assistant-head" style={{ flexWrap: 'wrap' }}><div className="assistant-icon"><Sparkles/></div><div><strong>AI EARN Assistant</strong><small>AI EARN chat · daily history resets at 00:00 UTC</small></div><span style={{ marginLeft: 'auto' }}><Badge>{rewardReplyLabel(entitlements)}</Badge></span></div><div className="dashboard-chat-preview">{chat.latestTwo.length ? chat.latestTwo.map((message) => <div key={message.id} className={`preview-line ${message.role === 'user' ? 'from-user' : ''}`}><strong>{message.role === 'user' ? 'You' : 'AI EARN'}</strong><span>{message.content ? (message.role === 'assistant' ? <ChatMessageContent content={message.content}/> : message.content) : (message.status === 'streaming' ? 'Thinking…' : 'Waiting for response…')}</span></div>) : <div className="bubble">Start a conversation. Your latest two messages will appear here.</div>}</div><FreeChatUpgradePrompt prompt={upgradePrompt} variant="home" goto={goto}/>{chat.error && <div className="error" role="alert" style={{ marginBottom: 10 }}>{chat.error} <Link href="/chat" className="subtle-link">Open full chat to retry</Link></div>}<div className="chat-input"><input className="input" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!chat.isGenerating) send(); } }} aria-label="Message AI EARN" placeholder="Message AI EARN…" disabled={remainingChats <= 0}/><button className="send" onClick={send} aria-label="Send message" disabled={sendDisabled || !input.trim()}><Send size={17}/></button></div></div>
+      <h3 id="dashboard-chat-heading" className="section-title">AI Chat</h3><div className="card chat-card"><div className="assistant-head" style={{ flexWrap: 'wrap' }}><div className="assistant-icon"><Sparkles/></div><div><strong>AI EARN Assistant</strong><small>AI EARN chat · daily history resets at 00:00 UTC</small></div><span style={{ marginLeft: 'auto' }}>{daily && entitlementVerified && <Badge>{rewardReplyLabel(entitlements)}</Badge>}</span></div><div className="dashboard-chat-preview">{chat.latestTwo.length ? chat.latestTwo.map((message) => <div key={message.id} className={`preview-line ${message.role === 'user' ? 'from-user' : ''}`}><strong>{message.role === 'user' ? 'You' : 'AI EARN'}</strong><span>{message.content ? (message.role === 'assistant' ? <ChatMessageContent content={message.content}/> : message.content) : (message.status === 'streaming' ? 'Thinking…' : 'Waiting for response…')}</span></div>) : <div className="bubble">Start a conversation. Your latest two messages will appear here.</div>}</div><FreeChatUpgradePrompt prompt={upgradePrompt} variant="home" goto={goto}/>{chat.error && <div className="error" role="alert" style={{ marginBottom: 10 }}>{chat.error} <Link href="/chat" className="subtle-link">Open full chat to retry</Link></div>}<div className="chat-input"><input className="input" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (!chat.isGenerating) send(); } }} aria-label="Message AI EARN" placeholder="Message AI EARN…"/><button className="send" onClick={send} aria-label="Send message" disabled={sendDisabled || !input.trim()}><Send size={17}/></button></div></div>
     </section>
     <section aria-labelledby="dashboard-reward-heading">
       <div className="account-row"><h3 id="dashboard-reward-heading" className="section-title">Recent Diamond activity</h3><Link href="/wallet" className="subtle-link">My Wallet <ChevronRight size={14}/></Link></div>
@@ -901,7 +866,7 @@ function Dashboard({ promptLibraryEnabled, upgradePrompt, username, entitlements
   </div>;
 }
 
-function Chat({ upgradePrompt, chat, diamonds, dailyChats, input, setInput, send, entitlements, remainingChats, limitReached, history, setHistory, notify, goto }: { upgradePrompt: FreeChatUpgrade | null; chat: ReturnType<typeof useDailyChat>; diamonds: string; dailyChats: number; input: string; setInput: (s: string) => void; send: () => void; entitlements: EntitlementSummary; remainingChats: number; limitReached: boolean; history: boolean; setHistory: (s: boolean) => void; notify: (s: string) => void; goto: (s: string) => void }) {
+function Chat({ upgradePrompt, chat, diamonds, daily, eligibilityVerified, entitlementUnavailable, retryChat, sendDisabled, input, setInput, send, entitlements, limitReached, history, setHistory, notify, goto }: { upgradePrompt: FreeChatUpgrade | null; chat: ReturnType<typeof useDailyChat>; diamonds: string | null; daily: DashboardSections['chat'] | null; eligibilityVerified: boolean; entitlementUnavailable: boolean; retryChat: () => void; sendDisabled: boolean; input: string; setInput: (s: string) => void; send: () => void; entitlements: AuthoritativeChatEntitlements; limitReached: boolean; history: boolean; setHistory: (s: boolean) => void; notify: (s: string) => void; goto: (s: string) => void }) {
   const messagesRef = useRef<HTMLDivElement>(null);
   const initialScrollDone = useRef(false);
   const userScrolled = useRef(false);
@@ -917,7 +882,7 @@ function Chat({ upgradePrompt, chat, diamonds, dailyChats, input, setInput, send
   }, [chat.activeMessages.length]);
   const copyResponse = (content: string) => { void navigator.clipboard?.writeText(content); notify('Response copied'); };
   const activeSource = chat.conversations.find((conversation) => conversation.id === chat.activeConversationId)?.source;
-  return <><div className="pagehead"><h2>AI Chat</h2><p>Your saved conversations from the last 30 days. Daily chat quota resets at 00:00 UTC.</p></div><div className="chat-layout"><aside className={`history ${history ? 'mobile-open' : ''}`}><Button kind="primary" className="btn-wide" onClick={() => { messagesRef.current?.scrollTo({ top: 0 }); chat.newChat(); setInput(''); setHistory(false); }}><Plus size={16}/> New chat</Button><p className="eyebrow" style={{ padding: '4px 10px' }}>SAVED CHATS · 30 DAYS</p>{chat.conversations.length ? chat.conversations.map((conversation) => <div key={conversation.id} className={`history-entry ${chat.activeConversationId === conversation.id ? 'selected' : ''}`}><div className="history-entry-copy"><button className="history-item" onClick={() => { chat.selectConversation(conversation.id); setHistory(false); }}>{conversation.title}</button><small>{conversation.utcDate} UTC{conversation.source === 'legacy' ? ' · Imported browser history (unverified)' : conversation.source === 'unverified' || !conversation.source ? ' · History unverified' : ''}</small></div><button className="history-delete" aria-label={`Delete ${conversation.title}`} onClick={() => { if (window.confirm('Delete this conversation from your AI EARN account?')) void chat.deleteConversation(conversation.id); }}><X size={14}/></button></div>) : <div className="help" style={{ padding: 10 }}>No saved conversations yet.</div>}<div className="notice" style={{ marginTop: 20 }}>Chat history is saved to your AI EARN account. Imported browser chats and records without server proof are marked unverified. Only the most recent 30 days are kept.</div></aside><section className="conversation"><button type="button" className="iconbtn chat-history-pinned" onClick={() => setHistory(!history)} aria-label="Conversation history" title="Conversation history"><Menu size={17}/></button><div ref={messagesRef} className="messages" onScroll={() => { userScrolled.current = true; }}><div className="chat-scroll-top"><div className="chat-assistant-header" style={{ borderBottom: '1px solid #eee', padding: '15px 18px', display: 'flex', alignItems: 'center', gap: 9 }}><div className="assistant-icon" style={{ height: 32, width: 32 }}><Sparkles size={16}/></div><b style={{ fontSize: 14 }}>AI EARN Assistant</b><span style={{ marginLeft: 'auto' }}><Badge>{activeSource === 'legacy' ? 'Imported browser history · unverified' : activeSource === 'unverified' || !activeSource && chat.activeConversationId ? 'History unverified' : activeSource === 'draft' ? 'Saving chat…' : 'AI EARN · response verified'}</Badge></span></div><div className="chat-quota"><span><b>Diamond balance:</b> {formatTotalDiamonds(diamonds)} ◆</span><span><b>Chats Today:</b> {dailyChats} / {entitlements.dailyChatLimit}</span><span><b>Remaining Chats:</b> {remainingChats}</span><span>{rewardReplyLabel(entitlements)}</span><span><b>{rewardBudgetLabel(entitlements.policyActive)}:</b> {entitlements.dailyDiamondPotential.toLocaleString()} ◆</span><span><b>Active plans:</b> {entitlements.activeSubscriptionCount} active</span></div></div>{chat.activeMessages.length ? chat.activeMessages.map((message) => <div key={message.id} className={`message ${message.role === 'user' ? 'user' : ''}`}><small>{message.role === 'user' ? 'You' : 'AI EARN Assistant'} · {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>{message.content ? (message.role === 'assistant' ? <ChatMessageContent content={message.content}/> : message.content) : (message.status === 'streaming' ? <span className="typing-indicator">Thinking<span>…</span></span> : '')}{message.status === 'failed' && <div className="message-error">Response failed. {(activeSource === 'verified' || activeSource === 'draft') && message.role === 'user' && <button onClick={() => void chat.retryMessage(message.id, entitlements.policyActive ? dailyChats + remainingChats : entitlements.dailyChatLimit)}>Retry</button>}</div>}{message.status === 'stopped' && <div className="message-error">Generation stopped. {(activeSource === 'verified' || activeSource === 'draft') && message.role === 'user' && <button onClick={() => void chat.retryMessage(message.id, entitlements.policyActive ? dailyChats + remainingChats : entitlements.dailyChatLimit)}>Retry</button>}</div>}{message.role === 'assistant' && message.content && <button className="message-copy" onClick={() => copyResponse(message.content)} aria-label="Copy response"><Copy size={14}/> Copy</button>}</div>) : <div className="chat-empty"><div className="assistant-icon"><Sparkles/></div><h3>Start a new conversation</h3><p>Ask anything to begin your daily chat with AI EARN.</p></div>}{chat.error && <div className="notice" role="alert">{chat.error}</div>}<FreeChatUpgradePrompt prompt={upgradePrompt} variant="full" goto={goto}/>{limitReached && !upgradePrompt && entitlements.dailyChatLimit > 0 && <div className="notice">Your eligible reward chat capacity has been used. Check your daily and subscription reward limits.</div>}</div><div className="composer"><textarea className="input" rows={1} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!chat.isGenerating) send(); } }} placeholder={limitReached ? 'Daily chat limit reached' : 'Ask anything...'} disabled={limitReached}/>{chat.isGenerating && <button className="send stop-send" onClick={chat.stopGeneration} aria-label="Stop generation"><X size={18}/></button>}<button className="send" onClick={send} aria-label="Send" disabled={limitReached || chat.isGenerating || !input.trim()}><Send size={18}/></button></div></section></div></>;
+  return <><div className="pagehead"><h2>AI Chat</h2><p>Your saved conversations from the last 30 days. Daily chat quota resets at 00:00 UTC.</p></div><div className="chat-layout"><aside className={`history ${history ? 'mobile-open' : ''}`}><Button kind="primary" className="btn-wide" onClick={() => { messagesRef.current?.scrollTo({ top: 0 }); chat.newChat(); setInput(''); setHistory(false); }}><Plus size={16}/> New chat</Button><p className="eyebrow" style={{ padding: '4px 10px' }}>SAVED CHATS · 30 DAYS</p>{chat.conversations.length ? chat.conversations.map((conversation) => <div key={conversation.id} className={`history-entry ${chat.activeConversationId === conversation.id ? 'selected' : ''}`}><div className="history-entry-copy"><button className="history-item" onClick={() => { chat.selectConversation(conversation.id); setHistory(false); }}>{conversation.title}</button><small>{conversation.utcDate} UTC{conversation.source === 'legacy' ? ' · Imported browser history (unverified)' : conversation.source === 'unverified' || !conversation.source ? ' · History unverified' : ''}</small></div><button className="history-delete" aria-label={`Delete ${conversation.title}`} onClick={() => { if (window.confirm('Delete this conversation from your AI EARN account?')) void chat.deleteConversation(conversation.id); }}><X size={14}/></button></div>) : <div className="help" style={{ padding: 10 }}>No saved conversations yet.</div>}<div className="notice" style={{ marginTop: 20 }}>Chat history is saved to your AI EARN account. Imported browser chats and records without server proof are marked unverified. Only the most recent 30 days are kept.</div></aside><section className="conversation"><button type="button" className="iconbtn chat-history-pinned" onClick={() => setHistory(!history)} aria-label="Conversation history" title="Conversation history"><Menu size={17}/></button><div ref={messagesRef} className="messages" onScroll={() => { userScrolled.current = true; }}><div className="chat-scroll-top"><div className="chat-assistant-header" style={{ borderBottom: '1px solid #eee', padding: '15px 18px', display: 'flex', alignItems: 'center', gap: 9 }}><div className="assistant-icon" style={{ height: 32, width: 32 }}><Sparkles size={16}/></div><b style={{ fontSize: 14 }}>AI EARN Assistant</b><span style={{ marginLeft: 'auto' }}><Badge>{activeSource === 'legacy' ? 'Imported browser history · unverified' : activeSource === 'unverified' || !activeSource && chat.activeConversationId ? 'History unverified' : activeSource === 'draft' ? 'Saving chat…' : 'AI EARN · response verified'}</Badge></span></div><div className="chat-quota"><span><b>Diamond balance:</b> {diamonds === null ? '—' : `${formatTotalDiamonds(diamonds)} ◆`}</span>{daily && <><span><b>Chats Today:</b> {daily.used} / {daily.limit}</span><span><b>Remaining Chats:</b> {daily.remaining}{entitlementUnavailable && ' at last check'}</span><span><b>{rewardBudgetLabel(daily.policyActive)}:</b> {daily.budget.toLocaleString()} ◆</span></>}{eligibilityVerified && <><span>{rewardReplyLabel(entitlements)}</span><span><b>Active plans:</b> {entitlements.activeSubscriptionCount} active</span></>}{entitlementUnavailable ? <span role="status">Chat allowance is temporarily unavailable. <button type="button" className="subtle-link" onClick={retryChat}>Retry</button></span> : !daily && <span role="status">Checking daily chat allowance…</span>}</div></div>{chat.activeMessages.length ? chat.activeMessages.map((message) => <div key={message.id} className={`message ${message.role === 'user' ? 'user' : ''}`}><small>{message.role === 'user' ? 'You' : 'AI EARN Assistant'} · {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>{message.content ? (message.role === 'assistant' ? <ChatMessageContent content={message.content}/> : message.content) : (message.status === 'streaming' ? <span className="typing-indicator">Thinking<span>…</span></span> : '')}{message.status === 'failed' && <div className="message-error">Response failed. {(activeSource === 'verified' || activeSource === 'draft') && message.role === 'user' && <button disabled={chat.isGenerating} onClick={() => void chat.retryMessage(message.id)}>Retry</button>}</div>}{message.status === 'stopped' && <div className="message-error">Generation stopped. {(activeSource === 'verified' || activeSource === 'draft') && message.role === 'user' && <button disabled={chat.isGenerating} onClick={() => void chat.retryMessage(message.id)}>Retry</button>}</div>}{message.role === 'assistant' && message.content && <button className="message-copy" onClick={() => copyResponse(message.content)} aria-label="Copy response"><Copy size={14}/> Copy</button>}</div>) : <div className="chat-empty"><div className="assistant-icon"><Sparkles/></div><h3>Start a new conversation</h3><p>Ask anything to begin your daily chat with AI EARN.</p></div>}{chat.error && <div className="notice" role="alert">{chat.error}</div>}<FreeChatUpgradePrompt prompt={upgradePrompt} variant="full" goto={goto}/>{limitReached && !upgradePrompt && entitlements.dailyChatLimit > 0 && <div className="notice">Your eligible reward chat capacity has been used. Check your daily and subscription reward limits.</div>}</div><div className="composer"><textarea className="input" rows={1} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!chat.isGenerating) send(); } }} placeholder={limitReached ? 'Daily chat limit reached' : 'Ask anything...'}/>{chat.isGenerating && <button className="send stop-send" onClick={chat.stopGeneration} aria-label="Stop generation"><X size={18}/></button>}<button className="send" onClick={send} aria-label="Send" disabled={sendDisabled || !input.trim()}><Send size={18}/></button></div></section></div></>;
 }
 
 function ActivityTable({ activity }: { activity: Activity[] }) { return <div className="tablewrap"><table className="table"><thead><tr><th>Activity</th><th>Date (UTC)</th><th>Diamonds</th><th>Status</th></tr></thead><tbody>{activity.length ? activity.map((item) => <tr key={item.id}><td>{item.type}</td><td>{item.when}</td><td>+{item.diamonds} ◆</td><td><Badge>{item.status}</Badge></td></tr>) : <tr><td colSpan={4} style={{ color: '#888' }}>No diamond activity yet. Complete an eligible chat to see an activity event.</td></tr>}</tbody></table></div>; }
@@ -934,12 +899,12 @@ function DailyActivityTable({ activity }: { activity: Activity[] }) {
   return <div className="tablewrap" style={{ maxHeight: 320 }}><table className="table"><thead><tr><th>Date (UTC)</th><th>Diamonds acquired</th></tr></thead><tbody>{days.map((day) => <tr key={day}><td>{new Date(`${day}T00:00:00.000Z`).toLocaleDateString(undefined, { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' })}</td><td>+{(totals.get(day) ?? 0).toLocaleString()} ◆</td></tr>)}</tbody></table></div>;
 }
 
-function FreeRewardNotice({ entitlements }: { entitlements: EntitlementSummary }) {
+function FreeRewardNotice({ entitlements }: { entitlements: AuthoritativeChatEntitlements }) {
   if (!entitlements.freeRollingCapReached) return null;
   return <p className="notice" role="status">Your Free reward limit for the current rolling 30-day period has been reached. Free rewards will become available again as earlier earnings leave the 30-day window. Existing balances are untouched. Paid reward buckets remain independently eligible.{entitlements.freeNextEligibleAt && <> Next Free eligibility estimate: {new Date(entitlements.freeNextEligibleAt).toLocaleString()}.</>}</p>;
 }
 
-function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plansError, retryPlans, entitlements, entitlementsLoaded, subscriptions, setSelectedPlan, goto }: { plans: MembershipPlan[]; promotions: PublicSubscriptionPromotion[]; plansAvailable: boolean; plansLoading: boolean; plansError: string; retryPlans: () => Promise<void>; entitlements: EntitlementSummary; entitlementsLoaded: boolean; subscriptions: Array<{ id: string; planId: string; status: string; activatedAt: string; expiresAt: string }>; setSelectedPlan: (id: PlanId) => void; goto: (s: string) => void }) {
+function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plansError, retryPlans, entitlements, entitlementsLoaded, subscriptions, setSelectedPlan, goto }: { plans: MembershipPlan[]; promotions: PublicSubscriptionPromotion[]; plansAvailable: boolean; plansLoading: boolean; plansError: string; retryPlans: () => Promise<void>; entitlements: AuthoritativeChatEntitlements; entitlementsLoaded: boolean; subscriptions: Array<{ id: string; planId: string; status: string; activatedAt: string; expiresAt: string }>; setSelectedPlan: (id: PlanId) => void; goto: (s: string) => void }) {
   const activePlans = new Map(entitlements.activeSubscriptions.map(subscription => [subscription.planId, subscription]));
   if (plansLoading) return <><div className="pagehead"><h2>Choose your plan</h2><p>Unlock more chats and eligible Diamond rewards.</p></div><DiamondLoader mode="content" size="small" message="Loading plans"/></>;
   if (!plansAvailable) return <><div className="pagehead"><h2>Choose your plan</h2><p>Unlock more chats and eligible Diamond rewards.</p></div><div className="notice" role="alert">{plansError.startsWith('PLAN_CATALOG_CONFIGURATION_MISSING') ? 'Membership plans are temporarily unavailable while service configuration is updated.' : plansError ? 'Plan details could not be loaded.' : 'Plan details are unavailable right now.'}{plansError && <small className="help" style={{ display: 'block', marginTop: 8 }}>Reference: {plansError}</small>}<div className="actions" style={{ marginTop: 12 }}><Button onClick={() => void retryPlans()}>Try again</Button></div></div></>;

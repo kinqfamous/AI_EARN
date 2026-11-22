@@ -10,6 +10,7 @@ const conversationSchema = z.object({
 });
 const messageSchema = z.object({
   id: z.string(), conversationId: z.string(), role: z.enum(['user', 'assistant']), content: z.string(), createdAt: z.string(), status: z.enum(['pending', 'streaming', 'complete', 'failed', 'stopped']),
+  promptLaunchId: z.string().optional(), assistantMessageId: z.string().optional(),
 });
 const dataSchema = z.object({ conversations: z.array(conversationSchema), messages: z.array(messageSchema) });
 type StoredData = z.infer<typeof dataSchema>;
@@ -44,7 +45,6 @@ export const localChatStorage: ChatStorage = {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 100);
     const ids = new Set(conversations.map((item) => item.id));
     const messages = data.messages.filter((item) => ids.has(item.conversationId)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    write({ conversations, messages });
     return { conversations, messages };
   },
   getDay(userId, utcDate): DailyChatSnapshot {

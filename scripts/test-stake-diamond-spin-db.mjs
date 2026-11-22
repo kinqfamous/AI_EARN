@@ -224,6 +224,68 @@ try {
   assert.equal(sql("select exposure<=equity/2 from game_private.stake_pools where id='general'"),'t');
   console.log('PASS universal Stake cutover, preserved Flip cooldown, one-pool ownership, unified PNL, risk cap, fee carry, and idempotent operations');
 
+  const chatUser = randomUUID();
+  sql(`
+    select admin_schedule_initial_reward_policy_activation('${admin}',
+      ((clock_timestamp() at time zone 'UTC')::date+3)::timestamp at time zone 'UTC','Activate fixture chat policy');
+    alter table subscription_reward_policy_activation disable trigger reward_policy_activation_immutable;
+    update subscription_reward_policy_activation set effective_at=((clock_timestamp() at time zone 'UTC')::date-10)::timestamp at time zone 'UTC';
+    alter table subscription_reward_policy_activation enable trigger reward_policy_activation_immutable;
+    alter table membership_reward_policy_versions disable trigger membership_reward_policy_immutable;
+    update membership_reward_policy_versions set effective_at=((clock_timestamp() at time zone 'UTC')::date-10)::timestamp at time zone 'UTC'
+      where effective_at<>subscription_reward_activation_sentinel();
+    alter table membership_reward_policy_versions enable trigger membership_reward_policy_immutable;
+    insert into auth.users(id,email,email_confirmed_at) values('${chatUser}','chat-fixture@example.test',now());
+  `);
+  const readAllowance = () => JSON.parse(sql(`select get_authoritative_chat_entitlements('${chatUser}')`));
+  const freeAllowance = readAllowance();
+  assert.equal(freeAllowance.dailyChatLimit, freeAllowance.freeDailyChatLimit);
+  assert.ok(freeAllowance.remainingRewardSlots > 0);
+  const regularSlots = freeAllowance.remainingRewardSlots;
+  const requests = Array.from({length:regularSlots + 3}, () => randomUUID());
+  const reserve = requestId => `select reserve_eligible_chat_request('${chatUser}','${requestId}',(now() at time zone 'UTC')::date)`;
+  const complete = requestId => `select complete_eligible_chat_reward('${chatUser}','${requestId}',clock_timestamp())`;
+  const reservations = await Promise.all(requests.map(reserve).map(parallelSql));
+  const accepted = requests.filter((_, index) => reservations[index].ok);
+  assert.equal(accepted.length, regularSlots);
+  assert.equal(readAllowance().remainingRewardSlots, 0);
+  const completionRace = await Promise.all([parallelSql(complete(accepted[0])), parallelSql(complete(accepted[0]))]);
+  assert.ok(completionRace.every(result => result.ok && Number(result.stdout) > 0));
+  assert.equal(completionRace[0].stdout, completionRace[1].stdout, 'retries report the committed credit');
+  for (const requestId of accepted.slice(1)) sql(complete(requestId));
+  const wallet = sql(`select available_diamonds from diamond_wallets where user_id='${chatUser}'`);
+  assert.equal(Number(wallet), freeAllowance.dailyDiamondPotential);
+  assert.equal(Number(sql(`select count(*) from eligible_chat_earning_events where user_id='${chatUser}'`)), regularSlots);
+  assert.equal(JSON.parse(sql(reserve(accepted[0]))).state, 'completed');
+  assert.throws(() => sql(reserve(randomUUID())), /Reward capacity exhausted/);
+  const addPlan = tier => sql(`insert into user_subscriptions(user_id,plan_id,status,activated_at,expires_at,
+      price_usdc_cents,daily_chat_limit_snapshot,diamonds_per_chat_snapshot,monthly_diamond_cap_snapshot)
+    select '${chatUser}',id,'active',clock_timestamp(),clock_timestamp()+interval '1 day',
+      price_usdc*100,daily_chat_limit,diamonds_per_chat,monthly_diamond_cap from membership_plans where id='${tier}'`);
+  let paidCredits = 0;
+  for (const [index, tier] of ['starter','basic'].entries()) {
+    addPlan(tier);
+    const allowance = readAllowance();
+    assert.equal(allowance.activeSubscriptions.length, index + 1);
+    assert.equal(allowance.dailyChatLimit, freeAllowance.freeDailyChatLimit +
+      allowance.activeSubscriptions.reduce((total, subscription) => total + subscription.dailyChatLimit, 0));
+    assert.ok(allowance.activeSubscriptions.every(subscription => !Object.hasOwn(subscription, 'eligibleDiamondRate')));
+    assert.ok(allowance.remainingRewardSlots > 0, 'an activated paid plan restores capacity even after the Free bucket is exhausted');
+    const requestId = randomUUID();
+    assert.equal(JSON.parse(sql(reserve(requestId))).claimed, true);
+    const allocation = JSON.parse(sql(`select to_jsonb(a) from subscription_reward_allocations a where chat_request_id='${requestId}'`));
+    assert.equal(allocation.bucket_type, 'paid');
+    const credited = Number(sql(complete(requestId)));
+    assert.equal(credited, allocation.diamonds);
+    paidCredits += credited;
+  }
+  assert.equal(Number(sql(`select available_diamonds from diamond_wallets where user_id='${chatUser}'`)), Number(wallet) + paidCredits);
+  sql(`update user_subscriptions set status='expired' where user_id='${chatUser}'`);
+  assert.equal(readAllowance().dailyChatLimit, freeAllowance.freeDailyChatLimit);
+  assert.equal(readAllowance().remainingRewardSlots, 0);
+  assert.throws(() => sql(`select reserve_eligible_chat_request('${chatUser}','${randomUUID()}',(now() at time zone 'UTC')::date-1)`), /Invalid chat request/);
+  console.log('PASS Free and combined paid allowance, activation and expiry, UTC enforcement, concurrent capacity, and exactly-once Diamond settlement');
+
   if (process.env.STAKE_SPIN_PROBABILITY === '1') {
     console.log('Probability simulation (500,000 independent PostgreSQL draws)');
     console.log('samples|none|regular|special|rare|D3|D4|D5|moon|crown|boost|gold|overlaps|initial payout|mean children|pool cost|player RTP');

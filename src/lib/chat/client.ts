@@ -1,5 +1,5 @@
 import type { ChatRole, Conversation, DailyChatSnapshot } from './types';
-import { clearAuthSession, getAccessToken, refreshRejectedAccessToken } from '../supabase/auth.ts';
+import { clearAuthSession, getAccessToken, getAuthSession, refreshRejectedAccessToken } from '../supabase/auth.ts';
 import { shareRead } from '../client/read-request.ts';
 
 function sessionHeaders(): HeadersInit {
@@ -30,13 +30,14 @@ export class ChatRequestError extends Error {
 
 export async function getServerChatState(): Promise<{ utcDate: string; quotaResetAt: string | null }> {
   const token = getAccessToken();
-  return shareRead(`chat-state:${token}`, async () => {
-  const response = await fetch('/api/chat', { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) throw new Error('Chat date service is unavailable');
-  const data: unknown = await response.json();
-  if (typeof data !== 'object' || data === null || !('utcDate' in data) || typeof data.utcDate !== 'string') throw new Error('Invalid chat date response');
-  return { utcDate: data.utcDate, quotaResetAt: 'quotaResetAt' in data && typeof data.quotaResetAt === 'string' ? data.quotaResetAt : null };
-  });
+  return shareRead(`chat-state:${token}`, () => withReadDeadline(async signal => {
+    const response = await fetch('/api/chat', { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store', credentials: 'same-origin', signal });
+    if (!response.ok) throw new Error('Chat date service is unavailable');
+    const data: unknown = await response.json();
+    if (typeof data !== 'object' || data === null || !('utcDate' in data) || typeof data.utcDate !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(data.utcDate)) throw new Error('Invalid chat date response');
+    return { utcDate: data.utcDate, quotaResetAt: 'quotaResetAt' in data && typeof data.quotaResetAt === 'string' ? data.quotaResetAt : null };
+  }));
 }
 
 export async function getServerUtcDate(): Promise<string> {
@@ -45,13 +46,20 @@ export async function getServerUtcDate(): Promise<string> {
 
 export async function getPersistentChatHistory(): Promise<DailyChatSnapshot> {
   const token = getAccessToken();
-  return shareRead(`chat-history:${token}`, async () => {
-  const response = await fetch('/api/chat/history', { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) throw new Error('Chat history could not be loaded from your account.');
-  const data = await response.json() as DailyChatSnapshot;
-  if (!Array.isArray(data.conversations) || !Array.isArray(data.messages)) throw new Error('Chat history response is invalid.');
-  return data;
-  });
+  return shareRead(`chat-history:${token}`, () => withReadDeadline(async signal => {
+    const response = await fetch('/api/chat/history', { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store', credentials: 'same-origin', signal });
+    if (!response.ok) throw new Error('Chat history could not be loaded from your account.');
+    const data = await response.json() as DailyChatSnapshot;
+    if (!Array.isArray(data.conversations) || !Array.isArray(data.messages)) throw new Error('Chat history response is invalid.');
+    return data;
+  }));
+}
+
+async function withReadDeadline<T>(read: (signal: AbortSignal) => Promise<T>) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
+  try { return await read(controller.signal); }
+  finally { clearTimeout(timeout); }
 }
 
 export async function importPersistentChatHistory(snapshot: DailyChatSnapshot): Promise<void> {
@@ -86,6 +94,7 @@ export async function streamChat(
     refresh: refreshRejectedAccessToken, clear: clearAuthSession,
   },
 ): Promise<void> {
+  const account = getAuthSession()?.user.id;
   const body = JSON.stringify(request);
   const send = (token?: string) => fetch('/api/chat', {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : sessionHeaders()) }, body,
@@ -104,10 +113,13 @@ export async function streamChat(
       if (!refreshedSession?.access_token) {
         throw new ChatRequestError('Your sign-in session is invalid. Sign in again to continue.', 'SESSION_REAUTH_REQUIRED', undefined, initialError.requestId || response.headers.get('x-correlation-id') || undefined);
       }
+      if (signal.aborted || (account && (getAuthSession()?.user.id !== account || refreshedSession.user.id !== account))) {
+        throw new ChatRequestError('The chat session changed. Send your message again.', 'SESSION_CHANGED');
+      }
       response = await send(refreshedSession.access_token);
       if (response.status === 401) {
         const retryError = await response.clone().json().catch(() => ({})) as { code?: string; requestId?: string };
-        if (retryError.code === 'SESSION_TOKEN_REJECTED') {
+        if (retryError.code === 'SESSION_TOKEN_REJECTED' && getAuthSession()?.user.id === account) {
           recovery.clear();
           throw new ChatRequestError('Supabase rejected the refreshed session. Sign in again to continue.', 'SESSION_REAUTH_REQUIRED', undefined, retryError.requestId || response.headers.get('x-correlation-id') || undefined);
         }
@@ -123,7 +135,6 @@ export async function streamChat(
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  let doneReceived = false;
   try {
     while (true) {
       const chunk = await reader.read();
@@ -141,12 +152,12 @@ export async function streamChat(
           if (event === 'error' || event === 'day_changed') {
             throw new ChatRequestError(String(data.message || 'The AI request failed.'), String(data.code || (event === 'day_changed' ? 'DAY_CHANGED' : 'STREAM_ERROR')), typeof data.utcDate === 'string' ? data.utcDate : undefined, typeof data.requestId === 'string' ? data.requestId : undefined);
           }
-          if (event === 'done') doneReceived = true;
           if (event === 'meta' || event === 'chunk' || event === 'done') onEvent({ event, data });
+          if (event === 'done') return;
         }
         separator = buffer.indexOf('\n\n');
       }
     }
-    if (!doneReceived) throw new ChatRequestError('The AI response ended early. Please retry.', 'INCOMPLETE_STREAM');
+    throw new ChatRequestError('The AI response ended early. Please retry.', 'INCOMPLETE_STREAM');
   } finally { reader.releaseLock(); }
 }

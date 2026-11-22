@@ -26,6 +26,9 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
   const reservations = new Map();
   let completedRewards = 0;
   let releasedReservations = 0;
+  let blockSettlement;
+  let settlementStarted;
+  let historySaved;
   class FakeGoogleGenAI {
     constructor(options) {
       assert.equal(options.httpOptions.retryOptions.attempts, 1, 'only the bounded custom fetch wrapper retries');
@@ -65,6 +68,7 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
     Module._load = originalLoad;
     require.extensions['.ts'] = originalTsLoader;
     delete require.cache[require.resolve('../src/app/api/chat/route.ts')];
+    delete require.cache[require.resolve('../src/app/api/diamonds/route.ts')];
   });
 
   const originalFetch = globalThis.fetch;
@@ -77,12 +81,19 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
     }
     if (url.pathname === '/rest/v1/terms_acceptances') return Response.json([{ user_id: userId }]);
     if (url.pathname === '/rest/v1/rpc/admin_user_is_restricted') return Response.json(false);
+    if (url.pathname === '/rest/v1/rpc/get_authoritative_chat_entitlements') {
+      return Response.json({ code: '57014', message: 'Test database query timed out' }, { status: 500 });
+    }
     if (url.pathname === '/rest/v1/admin_platform_settings') return Response.json([{ setting_value: { enabled: false } }]);
     if (url.pathname === '/rest/v1/rpc/reserve_eligible_chat_request') {
       const payload = JSON.parse(init.body);
       assert.ok([userId, secondUserId].includes(payload.p_user_id));
       const state = reservations.get(payload.p_chat_request_id);
+      if (state === 'completed') return Response.json({ state });
       if (state) return Response.json({ state: 'in_progress' });
+      if (payload.p_chat_request_id === 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee') {
+        return Response.json({ message: 'Reward capacity exhausted' }, { status: 400 });
+      }
       reservations.set(payload.p_chat_request_id, 'reserved');
       return Response.json({ state: 'reserved', claimed: true });
     }
@@ -92,13 +103,27 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
       return Response.json(true);
     }
     if (url.pathname === '/rest/v1/chat_conversations' || url.pathname === '/rest/v1/chat_messages') {
+      if (url.pathname === '/rest/v1/chat_messages' && JSON.parse(init.body).some(row => row.role === 'assistant')) historySaved?.();
       return new Response(null, { status: 204 });
     }
-    if (url.pathname === '/rest/v1/rpc/complete_eligible_chat_reward') { completedRewards += 1; return Response.json('1'); }
+    if (url.pathname === '/rest/v1/rpc/complete_eligible_chat_reward') {
+      settlementStarted?.();
+      if (blockSettlement) await blockSettlement;
+      reservations.set(JSON.parse(init.body).p_chat_request_id, 'completed');
+      completedRewards += 1;
+      return Response.json('1');
+    }
     throw new Error(`Unexpected Supabase path ${url.pathname}`);
   };
 
   const { POST } = require('../src/app/api/chat/route.ts');
+  const { GET: readDashboard } = require('../src/app/api/diamonds/route.ts');
+  const dashboardFailure = await readDashboard(new Request('http://localhost/api/diamonds?section=chat', {
+    headers: { Authorization: 'Bearer local-test-user-token' },
+  }));
+  assert.equal(dashboardFailure.status, 503);
+  assert.deepEqual(await dashboardFailure.json(), { code: 'CHAT_ALLOWANCE_UNAVAILABLE' });
+  assert.ok(dashboardFailure.headers.get('x-correlation-id'));
   const timestamp = new Date().toISOString();
   const payload = {
     conversationId, chatRequestId: requestId, assistantMessageId,
@@ -200,4 +225,32 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
   }
   assert.equal(providerInputs.at(-1).reduce((total, message) => total + message.parts[0].text.length, 0) <= 12_000, true);
   assert.equal(providerInputs.at(-1).some((message) => message.parts[0].text.length > 3_000), true, 'assistant context over 3,000 characters is accepted');
+
+  const providerBefore = providerCalls;
+  const exhausted = await POST(makeUserRequest('local-test-user-token', conversationId,
+    'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', assistantMessageId));
+  assert.equal(exhausted.status, 429);
+  assert.equal((await exhausted.json()).code, 'REWARD_CAPACITY_EXHAUSTED');
+  assert.equal(providerCalls, providerBefore, 'reservation protects generation even when the client submits without statistics');
+
+  const disconnectedId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+  const makeDisconnected = () => makeUserRequest('local-test-user-token', conversationId, disconnectedId, assistantMessageId);
+  const settling = new Promise(resolve => { settlementStarted = resolve; });
+  const persisted = new Promise(resolve => { historySaved = resolve; });
+  let resume;
+  blockSettlement = new Promise(resolve => { resume = resolve; });
+  const answer = await POST(makeDisconnected());
+  assert.equal(answer.status, 200);
+  await settling;
+  const creditsBefore = completedRewards;
+  const cancellation = answer.body.cancel();
+  resume();
+  await Promise.all([cancellation, persisted]);
+  assert.equal(completedRewards, creditsBefore + 1, 'a disconnect during settlement preserves the generated reply and credit');
+  assert.equal(releasedReservations, 1, 'a settled reservation is never released on client disconnect');
+  const repeated = await POST(makeDisconnected());
+  assert.equal(repeated.status, 409);
+  assert.equal((await repeated.json()).code, 'CHAT_ALREADY_REWARDED');
+  assert.equal(providerCalls, providerBefore + 1);
+  assert.equal(completedRewards, creditsBefore + 1);
 });

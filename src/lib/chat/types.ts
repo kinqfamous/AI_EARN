@@ -19,6 +19,7 @@ export type ChatMessage = {
   createdAt: string;
   status: MessageStatus;
   promptLaunchId?: string;
+  assistantMessageId?: string;
 };
 
 export type DailyChatSnapshot = {
