@@ -217,6 +217,69 @@ try {
   file('tests/sql/universal_stake_before.sql');
   sql(consolidationSql);
   file('tests/sql/universal_stake_consolidation.sql');
+  sql(`
+    create function public.mask_public_username(p_username text) returns text
+      language plpgsql immutable strict set search_path=pg_catalog as $$
+      declare l integer := char_length(p_username);
+      begin
+        if l<=2 then return repeat('*',l); end if;
+        if l<=5 then return left(p_username,1)||'***'; end if;
+        return left(p_username,2)||'***'||right(p_username,2);
+      end $$;
+    insert into public.profiles(user_id,username)
+    select distinct user_id,'PrivateName'||right(user_id::text,2) from public.diamond_flip_flips where status='completed'
+    on conflict(user_id) do nothing;
+    insert into public.profiles(user_id,username)
+    select distinct user_id,'SpinPrivate'||right(user_id::text,2) from game_private.diamond_spin_results
+    on conflict(user_id) do nothing;
+  `);
+  file('supabase/migrations/202611230001_stake_game_results_pagination.sql');
+  file('supabase/migrations/202611230002_stake_history_pagination.sql');
+  assert.equal(sql("select to_regprocedure('public.stake_game_results_page(timestamptz,text,uuid)') is not null"),'t');
+  const gameHistoryState = () => sql(`select jsonb_build_array(
+    (select jsonb_agg(to_jsonb(p) order by p.id) from game_private.stake_pools p),
+    (select count(*) from game_private.stake_ledger),
+    (select count(*) from public.diamond_flip_ledger),
+    (select count(*) from game_private.diamond_spin_ledger),
+    (select count(*) from public.diamond_flip_flips),
+    (select count(*) from game_private.diamond_spin_results),
+    (select coalesce(sum(available_diamonds),0) from public.diamond_wallets))`);
+  const beforeHistoryRead = gameHistoryState();
+  const historyPages = [];
+  let historyCursor = null;
+  let historyHasMore = true;
+  while (historyHasMore) {
+    const call = historyCursor
+      ? `select public.stake_game_results_page('${historyCursor.completedAt}','${historyCursor.game}','${historyCursor.id}')`
+      : 'select public.stake_game_results_page(null,null,null)';
+    const page = JSON.parse(sql(call));
+    assert.ok(page.results.length <= 10);
+    historyPages.push(...page.results);
+    historyHasMore = page.hasMore;
+    historyCursor = page.nextCursor;
+    assert.ok(!historyHasMore || historyCursor, 'a page with more results must return a cursor');
+  }
+  const resultKeys = historyPages.map(row => `${row.game}:${row.id}`);
+  assert.equal(new Set(resultKeys).size, resultKeys.length, 'cursor pages must not repeat games');
+  for (let index=1; index<historyPages.length; index++) {
+    const previous=historyPages[index-1], current=historyPages[index];
+    assert.ok(previous.completedAt > current.completedAt || previous.completedAt === current.completedAt &&
+      (previous.game > current.game || previous.game === current.game && previous.id > current.id), 'results must use stable descending tuple order');
+  }
+  assert.ok(historyPages.every(row => row.username && !('user_id' in row) && !('email' in row) && !('wallet' in row)));
+  const fullNames = sql(`select coalesce(jsonb_agg(username),'[]') from public.profiles`);
+  assert.ok(historyPages.every(row => !fullNames.includes(row.username)),'full fixture usernames must not appear in results');
+  const emptyHistory = JSON.parse(sql("select public.stake_game_results_page('1900-01-01T00:00:00Z','diamond_flip','00000000-0000-4000-8000-000000000000')"));
+  assert.deepEqual(emptyHistory.results,[]);
+  assert.equal(emptyHistory.hasMore,false);
+  const stakeHistoryUser = accounts[0];
+  const historyBefore = gameHistoryState();
+  const stakeHistory = JSON.parse(sql(`select public.stake_history_page('${stakeHistoryUser}',null,null,null)`));
+  assert.ok(stakeHistory.records.length <= 10);
+  assert.ok(stakeHistory.records.every(row => row.source === 'stake' || row.source === 'flip'));
+  assert.equal(gameHistoryState(),historyBefore,'personal history reads must not change accounting or settlement records');
+  assert.equal(gameHistoryState(),beforeHistoryRead,'the read-only history RPC must not change financial or settlement records');
+  console.log(`PASS paginated masked game history, ${historyPages.length} completed pool-affecting games, empty cursor page, paginated personal stake history, and read-only accounting invariance`);
   const sharedRiskRace = await Promise.all(['diamond_flip','diamond_spin'].map(game => parallelSql(`
     select (game_private.stake_reserve('${game}','${randomUUID()}',
       greatest(1,(select equity/2-exposure from game_private.stake_pools where id='general')),null,null)).id`)));

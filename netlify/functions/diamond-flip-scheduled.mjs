@@ -1,6 +1,6 @@
 import { recordCommittedMonitoringSignal } from '../../src/lib/fraud/worker-signal.mjs';
 
-export const config = { schedule: '* * * * *' };
+export const config = { schedule: '*/5 * * * *' };
 export default async function diamondFlipScheduled() {
   const startedAt = Date.now();
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;

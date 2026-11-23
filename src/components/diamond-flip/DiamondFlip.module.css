@@ -34,6 +34,31 @@
 .result { width:min(100%,440px); display:grid; gap:5px; padding:11px 14px; border-radius:13px; text-align:center; font-size:14px; }
 .result span { font-size:13px; }
 .result button { justify-self:center; }
+.historySection { display:grid; gap:0; min-width:0; }
+.historyButton { display:flex; align-items:center; justify-content:flex-start; gap:9px; width:100%; min-height:48px; padding:12px 16px; border:1px solid #d9a414; border-radius:12px; background:#f4c542; color:#17140a; font:750 15px system-ui,sans-serif; cursor:pointer; text-align:left; }
+.historyButton:hover { background:#ffda65; }
+.historyButton:focus-visible { outline:3px solid #80600a; outline-offset:3px; }
+.historyToggle { margin-left:auto; display:grid; place-items:center; width:25px; height:25px; border:1px solid #9b7712; border-radius:50%; font-size:18px; line-height:1; }
+.historyPanel { display:grid; gap:10px; min-width:0; margin-top:8px; padding:14px; border:1px solid var(--border,#e8e3d4); border-radius:14px; background:var(--surface,#fff); }
+.historyPanel[hidden] { display:none; }
+.historyHeading { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
+.historyHeading h3 { margin:0 0 4px; font-size:16px; }
+.historyHeading p { margin:0; color:var(--text-secondary,#716e64); font-size:13px; }
+.historyStatus,.historyEmpty { display:flex; align-items:center; gap:9px; min-height:38px; margin:0; color:var(--text-secondary,#716e64); font-size:13px; }
+.historyEmpty { justify-content:center; padding:12px; border:1px dashed var(--border,#deded8); border-radius:10px; }
+.historySpinner { width:15px; height:15px; border:2px solid #e7d58e; border-top-color:#9b7712; border-radius:50%; animation:history-spin .8s linear infinite; }
+@keyframes history-spin { to { transform:rotate(360deg); } }
+.historyRows { display:grid; gap:10px; }
+.historyRow { display:grid; gap:7px; min-width:0; padding:11px 13px; border:1px solid var(--border,#e8e3d4); border-radius:11px; background:var(--surface-raised,#fffdf5); overflow-wrap:anywhere; }
+.historyRow p { margin:0; color:#68665e; font-size:13px; }
+.historyRowTop { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+.historyRowTop time { color:#77756c; font-size:12px; text-align:right; }
+.historyOutcome { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:baseline; font-size:13px; }
+.historyWon { color:#197044; }
+.historyLost { color:#8b2222; }
+.historyPending { color:#70550b; }
+.historyPagination { display:flex; align-items:center; justify-content:center; gap:14px; padding-top:8px; }
+.historyPagination span { min-width:70px; text-align:center; font-weight:700; }
 .win { color:#197044; background:#f0faf3; }
 .loss { color:var(--text-primary); background:var(--surface-raised); border:1px solid var(--border); }
 .liquidityOverview { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start; min-width:0; }
@@ -70,6 +95,14 @@
 :global(.dark-mode) .result.loss { background:var(--surface-raised); color:var(--text-primary); border-color:var(--border); }
 :global(.dark-mode) .withdrawal { background:#1b1b1b; border-color:#414141; color:#f4f4f4; }
 :global(.dark-mode) .termsBody,:global(.dark-mode) .termsCheck { color:#e6e6e6; }
+:global(.dark-mode) .historyHeading p,:global(.dark-mode) .historyRow p,:global(.dark-mode) .historyRowTop time { color:#b8b8b8; }
+:global(.dark-mode) .historyPanel { background:#141414; border-color:#414141; }
+:global(.dark-mode) .historyEmpty { border-color:#414141; }
+:global(.dark-mode) .historyRow { background:#1b1b1b; border-color:#414141; }
+:global(.dark-mode) .historyWon { color:#b4f0c7; }
+:global(.dark-mode) .historyLost { color:#ffb4b4; }
+:global(.dark-mode) .historyPending { color:#f4e7b0; }
+:global(.dark-mode) .historyButton { background:#f4c542; color:#17140a; }
 :global(.dark-mode) .hash { background:#202020; border-radius:10px; color:#ddd; }
 @media(max-width:700px) {
  .page { gap:14px; }
@@ -84,6 +117,10 @@
  .game { gap:12px; padding:18px 14px; }
  .choices { gap:8px; }
  .liquidityActions { grid-template-columns:minmax(0,1fr); gap:9px; }
- .termsDialog { max-height:88dvh; padding:20px; }
  .termsDialog :global(.actions) { display:grid; grid-template-columns:minmax(0,1fr); }
+ .historyRowTop { flex-direction:column; }
+ .historyRowTop time { text-align:left; }
+ .historyOutcome { flex-direction:column; gap:3px; }
+ .historyPanel { padding:11px; }
+ .historyPagination { justify-content:space-between; gap:8px; }
 }

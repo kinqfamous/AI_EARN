@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { AccessibleDialog } from '@/components/AccessibleDialog';
 import { promptRequest } from '@/lib/prompts/client';
+import type { GeminiDiagnostic } from '@/lib/prompts/gemini-error';
 
 type Settings = { generate:boolean;auto_publish:boolean;trending_announcements:boolean;free_limit:number };
 type Prompt = { id?:string;title:string;description:string;body:string;category:string;keywords:string;topic:string;
@@ -12,7 +13,7 @@ type Stats = { published:number;generated:number;publishedToday:number;launches:
 type AdminData = {
   settings:Settings; categories:{slug:string;name:string}[]; items:Prompt[]; stats:Stats;
   runs:{day:string;state:string;attempts:number;started_at:string;
-    validation?:{error?:string;providerError?:string;candidates?:number;accepted?:number;invalid?:number;excluded?:number;duplicates?:number;inputTokens?:number;outputTokens?:number}}[];
+    validation?:{error?:string;providerDiagnostic?:GeminiDiagnostic;attempts?:number;candidates?:number;accepted?:number;invalid?:number;excluded?:number;duplicates?:number;inputTokens?:number;outputTokens?:number}}[];
   generationEnabled:boolean; schedule:{cron:string;timezone:string;automaticRunsSupported:boolean;deploymentContext:string};
 };
 const blank: Prompt = { title:'',description:'',body:'',category:'business',keywords:'',topic:'',state:'pending',featured:false,indexable:false };
@@ -73,6 +74,7 @@ export function PromptLibraryPanel() {
         <span>Next scheduled generation: {new Date(Date.now()+((86400000-Date.now()%86400000))).toISOString().slice(0,10)} 00:00 UTC</span>
         <span>Today’s batch: {todayBatch?.state??'not started'}</span>
         {todayBatch?.state==='failed'&&<span role="alert">Generation detail: {todayBatch.validation?.error??'No diagnostic was recorded.'}
+          {todayBatch.validation?.providerDiagnostic?.message&&` · ${todayBatch.validation.providerDiagnostic.message}`}
           {todayBatch.validation?.candidates!==undefined&&` · ${todayBatch.validation.candidates} candidates, ${todayBatch.validation.invalid??0} invalid, ${todayBatch.validation.excluded??0} excluded, ${todayBatch.validation.duplicates??0} duplicates`}
         </span>}
         {todayBatch?.attempts!==undefined&&todayBatch.attempts>=3&&todayBatch.state!=='completed'&&
@@ -125,6 +127,15 @@ export function PromptLibraryPanel() {
         <strong>{run.day} UTC · {run.state}</strong>
         <p className="help">{run.attempts} attempt(s) · {run.validation?.candidates??0} candidates · {run.validation?.accepted??0} valid · {run.validation?.invalid??0} invalid · {run.validation?.excluded??0} rejected · {run.validation?.duplicates??0} duplicates</p>
         {run.validation?.error&&<p>{run.validation.error}</p>}
+        {run.validation?.providerDiagnostic&&<div className="help">
+          <p>{[run.validation.providerDiagnostic.kind+' provider failure',
+            run.validation.providerDiagnostic.status,run.validation.providerDiagnostic.message].filter(Boolean).join(' · ')}</p>
+          {run.validation.providerDiagnostic.reasons?.map((reason,i)=><p key={i}>{reason}</p>)}
+          {run.validation.providerDiagnostic.fieldViolations?.map((violation,i)=><p key={i}>
+            {[violation.field,violation.reason,violation.description].filter(Boolean).join(' · ')}
+          </p>)}
+        </div>}
+        {run.validation?.attempts!==undefined&&<p className="help">{run.validation.attempts} Gemini request(s) in the latest run.</p>}
         {run.validation?.inputTokens!==undefined&&<p className="help">Gemini reported {run.validation.inputTokens} input tokens and {run.validation.outputTokens??0} output tokens.</p>}
         {(run.state==='failed'||(run.state==='running'&&Date.parse(run.started_at)+120000<Date.now()))&&run.attempts<3&&
           <button className="btn" disabled={busy} onClick={()=>void mutate('retry',{day:run.day})}>Retry Batch</button>}

@@ -48,7 +48,7 @@
     "test:auth-session": "node --experimental-strip-types --test tests/auth-session.test.mjs",
     "withdrawals:worker": "node --experimental-strip-types scripts/withdrawal-worker.mjs",
     "test:social-tasks": "node --experimental-strip-types --test tests/social-tasks.test.mjs",
-    "test:diamond-flip": "node --experimental-strip-types --test tests/diamond-flip-foundations.test.mjs tests/diamond-flip-deployment.test.mjs tests/diamond-flip-api.test.mjs tests/diamond-flip-coin.test.mjs tests/diamond-flip-ui.test.mjs tests/game-terms-access.test.mjs tests/prediction-terms-api.test.mjs tests/diamond-flip-remediation.test.mjs",
+    "test:diamond-flip": "node --experimental-strip-types --test tests/diamond-flip-foundations.test.mjs tests/diamond-flip-deployment.test.mjs tests/diamond-flip-api.test.mjs tests/diamond-flip-coin.test.mjs tests/diamond-flip-ui.test.mjs tests/diamond-flip-history.test.mjs tests/game-terms-access.test.mjs tests/prediction-terms-api.test.mjs tests/diamond-flip-remediation.test.mjs",
     "test:dashboard-display-cache": "node --experimental-strip-types --test tests/dashboard-display-cache.test.mjs",
     "test:prompt-library": "node --experimental-strip-types --test tests/prompt-library.test.mjs",
     "test:prompt-library-db": "node scripts/test-prompt-library-db.mjs",

@@ -32,8 +32,21 @@ process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'local-test-anon-key';
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'local-test-anon-key';
 const reviewPayment = require('../src/app/api/admin/payments/route.ts').POST;
 const adminAccess = require('../src/app/api/admin/access/route.ts').GET;
+const operationsOverview = require('../src/app/api/admin/operations/route.ts').GET;
+const operationsRecords = require('../src/app/api/admin/operations/records/route.ts').GET;
 const userId = '11111111-1111-4111-8111-111111111111';
 const jwt = (aal) => `header.${Buffer.from(JSON.stringify({ aal, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.signature`;
+
+
+test('operations overview and records endpoints reject unauthenticated direct requests', async () => {
+  const overview = await operationsOverview(new Request('http://localhost/api/admin/operations'));
+  assert.equal(overview.status, 403);
+  assert.equal((await overview.json()).code, 'STAFF_REQUIRED');
+
+  const records = await operationsRecords(new Request('http://localhost/api/admin/operations/records?resource=users'));
+  assert.equal(records.status, 403);
+  assert.equal((await records.json()).code, 'STAFF_REQUIRED');
+});
 
 test('payment review endpoint rejects unauthenticated users and non-staff role claims', async (t) => {
   const originalFetch = globalThis.fetch;
@@ -46,9 +59,17 @@ test('payment review endpoint rejects unauthenticated users and non-staff role c
 
   let roleRows = [];
   let userValidationCalls = 0;
+  let reportingRpcCalls = 0;
+  const originalContext = process.env.CONTEXT;
+  const originalReportingFlag = process.env.AI_EARN_OPERATIONS_REPORTING_ENABLED;
+  t.after(() => {
+    if (originalContext === undefined) delete process.env.CONTEXT; else process.env.CONTEXT = originalContext;
+    if (originalReportingFlag === undefined) delete process.env.AI_EARN_OPERATIONS_REPORTING_ENABLED; else process.env.AI_EARN_OPERATIONS_REPORTING_ENABLED = originalReportingFlag;
+  });
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
     if (url.pathname === '/rest/v1/rpc/platform_wallet_is_treasury') return Response.json(false);
+    if (url.pathname === '/rest/v1/rpc/admin_operations_snapshot') { reportingRpcCalls += 1; return Response.json({}); }
     if (url.pathname === '/auth/v1/user') {
       userValidationCalls += 1;
       if (new Headers(init.headers).get('Authorization') === 'Bearer revoked-session-token') return Response.json({ message: 'Invalid session' }, { status: 401 });
@@ -71,7 +92,34 @@ test('payment review endpoint rejects unauthenticated users and non-staff role c
   assert.equal(normalUser.status, 403);
   assert.equal((await normalUser.json()).code, 'ADMIN_REQUIRED');
 
+  const unprivilegedOperations = await operationsOverview(new Request('http://localhost/api/admin/operations', {
+    headers: { Authorization: `Bearer ${jwt('aal2')}` },
+  }));
+  assert.equal(unprivilegedOperations.status, 403);
+  assert.equal((await unprivilegedOperations.json()).code, 'STAFF_REQUIRED');
+  const unprivilegedRecords = await operationsRecords(new Request('http://localhost/api/admin/operations/records?resource=users', {
+    headers: { Authorization: `Bearer ${jwt('aal2')}` },
+  }));
+  assert.equal(unprivilegedRecords.status, 403);
+  assert.equal((await unprivilegedRecords.json()).code, 'STAFF_REQUIRED');
+
   roleRows = [{ role: 'moderator' }];
+  process.env.CONTEXT = 'deploy-preview';
+  process.env.AI_EARN_OPERATIONS_REPORTING_ENABLED = 'true';
+  const stagingOverview = await operationsOverview(new Request('http://localhost/api/admin/operations', {
+    headers: { Authorization: `Bearer ${jwt('aal2')}` },
+  }));
+  assert.equal(stagingOverview.status, 503);
+  assert.equal((await stagingOverview.json()).code, 'OPERATIONS_REPORTING_DISABLED');
+  const stagingRecords = await operationsRecords(new Request('http://localhost/api/admin/operations/records?resource=users', {
+    headers: { Authorization: `Bearer ${jwt('aal2')}` },
+  }));
+  assert.equal(stagingRecords.status, 503);
+  assert.equal((await stagingRecords.json()).code, 'OPERATIONS_REPORTING_DISABLED');
+  assert.equal(reportingRpcCalls, 0, 'deploy previews must not call reporting RPCs on the shared production database');
+  if (originalContext === undefined) delete process.env.CONTEXT; else process.env.CONTEXT = originalContext;
+  if (originalReportingFlag === undefined) delete process.env.AI_EARN_OPERATIONS_REPORTING_ENABLED; else process.env.AI_EARN_OPERATIONS_REPORTING_ENABLED = originalReportingFlag;
+
   const moderatorWithoutMfa = await reviewPayment(new Request('http://localhost/api/admin/payments', {
     method: 'POST', headers: { Authorization: `Bearer ${jwt('aal1')}`, 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
   }));

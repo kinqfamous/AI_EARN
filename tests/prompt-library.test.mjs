@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import Module, { createRequire } from 'node:module';
 import ts from 'typescript';
 import { generationDay } from '../netlify/lib/prompt-library-job.mjs';
+import { config as dailySchedule } from '../netlify/functions/prompt-library-daily.mjs';
 
 const require=createRequire(import.meta.url);
 const originalLoad=Module._load;
@@ -12,7 +13,7 @@ const id='11111111-1111-4111-8111-111111111111';
 const user='22222222-2222-4222-8222-222222222222';
 const token='33333333-3333-4333-8333-333333333333';
 const metadata={id,title:'Plan a shop budget',description:'Create a practical budget for a neighborhood store.',slug:'shop-budget',category:'business'};
-let output=[],calls=[],session=null,management=null,originAllowed=true,knowledge=false,fetchCalls=[],quota='reserved',launchValid=true,geminiFailure=false;
+let output=[],calls=[],session=null,management=null,originAllowed=true,knowledge=false,fetchCalls=[],quota='reserved',launchValid=true,geminiFailures=[],delays=[];
 const apiUrl='https://aiearn.chat';
 const env={...process.env};
 process.env.PROMPT_LIBRARY_ENABLED='true';
@@ -26,18 +27,29 @@ Module._load=function(name,...args) {
   if (name.startsWith('@/lib/prompts/')) return require('../src/lib/prompts/'+name.slice(14)+'.ts');
   if (name==='@/lib/fraud/automatic') return {monitorFraudAttempt:async()=>{}};
   if (name==='@/lib/supabase/server-auth') return {requestCorrelationId:()=>id};
-  if (name==='@/lib/chat/gemini-fetch') return {createGeminiRetryFetch:()=>fetch};
+  if (name==='@/lib/chat/gemini-fetch') {
+    const actual=require('../src/lib/chat/gemini-fetch.ts');
+    return {...actual,createGeminiRetryFetch:options=>actual.createGeminiRetryFetch({
+      ...options,random:()=>0.5,sleep:async milliseconds=>{delays.push(milliseconds);},
+    })};
+  }
   if (name==='@/lib/knowledge/server') return {knowledgeForChat:async()=>({status:knowledge?'ok':'unavailable',context:'Verified public AI EARN chat information'})};
   if (name==='next/cache') return {revalidateTag:()=>{}};
   if (name==='@google/genai') return {GoogleGenAI:class {
-    models={generateContent:async input=>{
-      calls.push({model:input});
-      if (geminiFailure) throw Object.assign(new Error('fixture provider error'),{status:429});
-      return {text:JSON.stringify(output.shift()),usageMetadata:{promptTokenCount:80,candidatesTokenCount:20}};
-    },generateContentStream:async function* (){
-      calls.push({name:'Gemini chat'});
-      yield {text:'An ordinary chat reply.'};
-    }};
+    constructor(options){
+      const {GoogleGenAI}=originalLoad.call(Module,name,...args);
+      const client=new GoogleGenAI(options);
+      this.models={
+        generateContent:async input=>{
+          calls.push({model:input});
+          return client.models.generateContent(input);
+        },
+        generateContentStream:async function* (){
+          calls.push({name:'Gemini chat'});
+          yield {text:'An ordinary chat reply.'};
+        },
+      };
+    }
   }};
   if (name==='@/lib/security/request-origin') return {isAllowedMutationOrigin:()=>originAllowed};
   if (name==='@/lib/admin/auth') return {
@@ -71,6 +83,12 @@ const originalFetch=globalThis.fetch;
 globalThis.fetch=async(url,options)=>{
   fetchCalls.push({url,options});
   const path=new URL(url).pathname;
+  if (path.endsWith(':generateContent')) {
+    const failure=geminiFailures.shift();
+    if (failure) return Response.json({error:failure},{status:failure.code});
+    const text=JSON.stringify(output.shift());
+    return Response.json({candidates:[{content:{role:'model',parts:[{text}]}}],usageMetadata:{promptTokenCount:80,candidatesTokenCount:20}});
+  }
   if (path.endsWith('/prompt_library_launch')) return Response.json(launchValid?{completed:false}:null);
   if (path.endsWith('/reserve_eligible_chat_request')) {
     return quota==='limit' ? Response.json({message:'Daily chat limit reached'},{status:409})
@@ -85,7 +103,7 @@ test.after(()=>{
     if (env[key]===undefined) delete process.env[key]; else process.env[key]=env[key];
   }
 });
-test.beforeEach(()=>{calls=[];fetchCalls=[];output=[];session=null;management=null;originAllowed=true;knowledge=false;quota='reserved';launchValid=true;geminiFailure=false;});
+test.beforeEach(()=>{calls=[];fetchCalls=[];output=[];session=null;management=null;originAllowed=true;knowledge=false;quota='reserved';launchValid=true;geminiFailures=[];delays=[];});
 
 function request(path,body) {
   return new Request(apiUrl+path,body?{method:'POST',body:JSON.stringify(body)}:undefined);
@@ -145,6 +163,7 @@ test('validation rejects unavailable modalities and common paraphrases',()=>{
   assert.equal(validation.unsuitablePrompt({title:'Draft an ad',description:'Develop a short promotional script',body:'Write a script for a promotional video.'}),false);
   assert.ok(validation.duplicatePrompt({title:'Develop a one-month marketing plan',topic:'monthly marketing plan'},
     [{title:'Create a 30-day marketing strategy',topic:'monthly marketing plan'}]));
+  assert.equal(dailySchedule.schedule,'0 0 * * *');
   assert.equal(generationDay(new Date(Date.now()+86400000).toISOString().slice(0,10)+'T00:00:00Z'),new Date().toISOString().slice(0,10));
   assert.throws(()=>generationDay('not a date'));
 });
@@ -175,15 +194,20 @@ test('daily generation publishes exactly ten validated items and sends only comp
     {...fixturePrompts[0],title:'Develop a one-month marketing plan',topic:'monthly marketing plan'},
     {...fixturePrompts[0],title:'Understand AI EARN chat',topic:'ai earn chat basics',body:'Explain how AI EARN chat works and point me to the current public rules for chat rewards.',capability:'public-ai-earn'},
     ...fixturePrompts.slice(0,9),
+    {...fixturePrompts[9],body:fixturePrompts[0].body.toUpperCase()+'!'},
   ]];
   const result=await generatePromptBatch('2026-11-21');
   assert.equal(result.state,'completed');
   const generation=calls.find(call=>call.model).model;
-  assert.match(generation.contents,/Verified public AI EARN chat/);
+  assert.equal(JSON.parse(generation.contents).count,13);
+  assert.deepEqual(JSON.parse(generation.contents).avoid,[{title:'Create a 30-day marketing strategy',topic:'monthly marketing plan'}]);
+  assert.match(JSON.parse(generation.contents).verifiedPublicReference,/Verified public AI EARN chat/);
+  const request=fetchCalls.find(call=>new URL(call.url).pathname.endsWith(':generateContent'));
+  assert.equal(new Headers(request.options.headers).get('x-server-timeout'),'22');
   const finished=calls.at(-1).args;
   assert.equal(finished.p_items.length,10);
   assert.equal(finished.p_validation.excluded,1);
-  assert.equal(finished.p_validation.duplicates,1);
+  assert.equal(finished.p_validation.duplicates,2);
   assert.ok(finished.p_items.some(item=>item.capability==='public-ai-earn'&&item.category==='business'));
 });
 
@@ -193,15 +217,59 @@ test('incomplete generation is recorded and never published',async()=>{
   assert.equal(calls.at(-1).args.p_items,null);
   assert.equal(calls.at(-1).args.p_validation.accepted,1);
   assert.equal(calls.at(-1).args.p_validation.attempts,3);
+  assert.deepEqual(calls.filter(call=>call.model).map(call=>JSON.parse(call.model.contents).count),[13,13,12]);
 });
 
-test('Gemini request failures are persisted as safe diagnostic codes',async()=>{
-  geminiFailure=true;
+test('Gemini HTTP 400 stops after one request and records sanitized validation details',async()=>{
+  geminiFailures=[{
+    code:400,status:'INVALID_ARGUMENT',message:'Invalid Gemini request (key fixture-only).',
+    details:[
+      {'@type':'type.googleapis.com/google.rpc.BadRequest',fieldViolations:[
+        {field:'generation_config.max_output_tokens',description:'Expected a positive integer.'},
+      ]},
+      {'@type':'type.googleapis.com/google.rpc.ErrorInfo',reason:'INVALID_PARAMETER',metadata:{credential:'fixture-only'}},
+    ],
+  }];
   assert.equal((await generatePromptBatch('2026-11-21')).state,'failed');
   const validation=calls.at(-1).args.p_validation;
-  assert.equal(validation.providerError,'http_429');
-  assert.match(validation.error,/Gemini requests failed \(http_429\)/);
+  assert.equal(validation.attempts,1);
+  assert.equal(calls.filter(call=>call.model).length,1);
+  assert.deepEqual(delays,[]);
+  assert.equal(validation.providerError,'http_400');
+  assert.equal(validation.providerDiagnostic.kind,'permanent');
+  assert.equal(validation.providerDiagnostic.status,'INVALID_ARGUMENT');
+  assert.equal(validation.providerDiagnostic.message,'Invalid Gemini request (key [redacted]).');
+  assert.deepEqual(validation.providerDiagnostic.fieldViolations,[
+    {field:'generation_config.max_output_tokens',description:'Expected a positive integer.',reason:undefined},
+  ]);
+  assert.equal(JSON.stringify(validation).includes('fixture-only'),false);
+  assert.equal(validation.invalid,0);
   assert.equal(validation.inputTokens,0);
+});
+
+test('transient Gemini errors back off and share the three-request budget',async()=>{
+  geminiFailures=[
+    {code:429,status:'RESOURCE_EXHAUSTED',message:'Try again.'},
+    {code:503,status:'UNAVAILABLE',message:'Try again.'},
+  ];
+  output=[fixturePrompts];
+  assert.equal((await generatePromptBatch('2026-11-21')).state,'completed');
+  assert.deepEqual(delays,[250,500]);
+  assert.equal(calls.at(-1).args.p_validation.attempts,3);
+  assert.equal(calls.at(-1).args.p_items.length,10);
+  const requests=fetchCalls.filter(call=>new URL(call.url).pathname.endsWith(':generateContent'));
+  assert.equal(new Set(requests.map(call=>call.options.body)).size,1);
+});
+
+test('exhausted transient failures are recorded and never published',async()=>{
+  geminiFailures=Array.from({length:3},()=>({code:503,status:'UNAVAILABLE',message:'Try again.'}));
+  assert.equal((await generatePromptBatch('2026-11-21')).state,'failed');
+  assert.deepEqual(delays,[250,500]);
+  const finished=calls.at(-1).args;
+  assert.equal(finished.p_items,null);
+  assert.equal(finished.p_validation.attempts,3);
+  assert.equal(finished.p_validation.providerDiagnostic.kind,'transient');
+  assert.equal(finished.p_validation.providerDiagnostic.httpStatus,503);
 });
 
 const chatContent='Plan a shop budget with two constraints and a worked example.';

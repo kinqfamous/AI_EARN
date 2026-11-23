@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   if (!user) return spinError('AUTH_REQUIRED', 401);
   try {
     const snapshot = await adminRpc<Record<string, unknown>>('stake_snapshot', { p_user: user });
-    return Response.json({ ...snapshot, depositsEnabled: stakeEnabled(), spinEnabled: spinEnabled() }, { headers: spinHeaders });
+    return Response.json({ ...snapshot, history: [], poolHistory: [], depositsEnabled: stakeEnabled(), spinEnabled: spinEnabled() }, { headers: spinHeaders });
   } catch (error) { return spinFailure(error); }
 }
 

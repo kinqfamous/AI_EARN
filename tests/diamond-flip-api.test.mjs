@@ -27,7 +27,8 @@ const server=require('../src/lib/diamond-flip/server.ts');
 const request=(body,origin)=>new Request('https://app.test/api/diamond-flip',{method:'POST',headers:{'Content-Type':'application/json',...(origin?{Origin:origin}:{})},body:JSON.stringify(body)});
 const id='12345678-1234-4123-8123-123456789abc';
 
-test('financial API derives identity, rejects malformed inputs and preserves accepted settlement failures',async()=>{
+test('financial API returns accepted results promptly and preserves idempotent recovery after settlement failures',async(t)=>{
+ const oldWarn=console.warn,oldInfo=console.info;console.warn=()=>{};console.info=()=>{};t.after(()=>{console.warn=oldWarn;console.info=oldInfo;});
  calls.length=0;user=null;
  assert.equal((await route.POST(request({action:'prepare'}))).status,401);
  assert.equal(calls.length,0);
@@ -42,7 +43,10 @@ test('financial API derives identity, rejects malformed inputs and preserves acc
  assert.equal('p_payout' in calls[0].args,false);assert.equal('p_outcome' in calls[0].args,false);
  assert.equal(calls[1].name,'diamond_flip_finalize');
  failSettlement=false;
- assert.equal((await route.POST(request(payload))).status,200);
+ flipRows=[{id,status:'completed',choice:'heads',outcome:'tails',wager:'10',fee:'1',payout:'0',fee_bps:1000,protocol_version:'diamond-flip:v1',accepted_receipt:null,commitment:'a'.repeat(64),seed_reveal:'b'.repeat(64),client_seed:'c'.repeat(64),created_at:'2026-01-01T00:00:00Z'}];
+ const settled=await route.POST(request(payload));assert.equal(settled.status,200);
+ const result=await settled.json();assert.equal(result.pending,false);assert.equal(result.id,id);assert.equal('flip' in result,false);
+ assert.equal(calls.some(call=>call.name==='adminDb'&&new RegExp(`id=eq\\.${id}`).test(call.path)),false);
  // Read access, claims and withdrawal requests do not depend on the deployment enable flag.
  process.env.DIAMOND_FLIP_ENABLED='false';
  assert.equal((await route.GET(new Request('https://app.test/api/diamond-flip'))).status,200);
@@ -50,7 +54,7 @@ test('financial API derives identity, rejects malformed inputs and preserves acc
  assert.equal(calls.at(-1).args.p_allow,false);
 });
 
-test('exact wager recovery is authenticated, owner-filtered, and idempotently completes accepted flips',async()=>{
+test('exact wager status is authenticated, owner-filtered, read-only, and returns completed results',async()=>{
  user=null;flipRows=[];
  assert.equal((await route.GET(new Request(`https://app.test/api/diamond-flip?flipId=${id}`))).status,401);
  user='11111111-1111-4111-8111-111111111111';
@@ -61,10 +65,50 @@ test('exact wager recovery is authenticated, owner-filtered, and idempotently co
  flipRows=[{id,status:'accepted'}];calls.length=0;
  response=await route.GET(new Request(`https://app.test/api/diamond-flip?flipId=${id}`));
  assert.equal((await response.json()).status,'accepted');
- assert.ok(calls.some(call=>call.name==='diamond_flip_finalize'&&call.args.p_id===id));
+ assert.equal(calls.some(call=>call.name==='diamond_flip_finalize'&&call.args.p_id===id),false);
  flipRows=[{id,status:'completed',choice:'heads',outcome:'heads',wager:'10',fee:'1',payout:'18',commitment:'a'.repeat(64),seed_reveal:'b'.repeat(64),client_seed:'c'.repeat(64),created_at:'2026-01-01T00:00:00Z'}];
  response=await route.GET(new Request(`https://app.test/api/diamond-flip?flipId=${id}`));
  const recovered=await response.json();assert.equal(recovered.status,'completed');assert.equal(recovered.flip.id,id);assert.equal(recovered.flip.payout,'18');
+});
+
+test('settlement diagnostics correlate by wager, sanitize failures, and cannot interrupt the response',async()=>{
+ user='11111111-1111-4111-8111-111111111111';flipRows=[];calls.length=0;failSettlement=true;
+ const originalWarn=console.warn, originalInfo=console.info;const diagnostics=[];
+ console.warn=(...args)=>diagnostics.push(args);console.info=(...args)=>diagnostics.push(args);
+ try {
+  const pending=await route.POST(request({action:'flip',id,wager:'10',feeBps:1000,choice:'heads',clientSeed:'11'.repeat(32)}));
+  assert.equal(pending.status,202);
+  const [label,event]=diagnostics.find(([name,value])=>name==='[diamond-flip-settlement]'&&value.event==='wager_post');
+  assert.equal(label,'[diamond-flip-settlement]');
+  assert.equal(event.wagerCorrelationId,id);
+  assert.equal(event.finalizeOutcome,'failed');
+  assert.equal(event.finalizeError.databaseCode,'UNKNOWN');
+  assert.ok(Number.isFinite(event.acceptMs)&&event.acceptMs>=0);
+  assert.ok(Number.isFinite(event.finalizeMs)&&event.finalizeMs>=0);
+  assert.ok(Number.isFinite(event.responseBuildMs)&&event.responseBuildMs>=0);
+  assert.ok(Number.isFinite(event.requestDurationMs)&&event.requestDurationMs>=0);
+  assert.doesNotMatch(JSON.stringify(event),/synthetic failure|11111111-1111-4111-8111-111111111111|Bearer/);
+
+  flipRows=[{id,status:'accepted'}];
+  calls.length=0;
+  const status=await route.GET(new Request(`https://app.test/api/diamond-flip?flipId=${id}`));
+  assert.equal((await status.json()).status,'accepted');
+  assert.equal(calls.some(call=>call.name==='diamond_flip_finalize'&&call.args.p_id===id),false);
+  flipRows=[{id,status:'completed',choice:'heads',outcome:'tails',wager:'10',fee:'1',payout:'0',fee_bps:1000,protocol_version:'diamond-flip:v1',accepted_receipt:null,commitment:'a'.repeat(64),seed_reveal:'b'.repeat(64),client_seed:'c'.repeat(64),created_at:'2026-01-01T00:00:00Z'}];
+  const completedStatus=await route.GET(new Request(`https://app.test/api/diamond-flip?flipId=${id}`));
+  assert.equal((await completedStatus.json()).status,'completed');
+  const [,statusEvent]=diagnostics.find(([name,value])=>name==='[diamond-flip-settlement]'&&value.event==='status_result');
+  assert.equal(statusEvent.wagerCorrelationId,event.wagerCorrelationId);
+  assert.ok(Number.isFinite(statusEvent.responseBuildMs)&&statusEvent.responseBuildMs>=0);
+
+  // A broken logger must not change a successful financial response.
+  failSettlement=false;
+  flipRows=[{id,status:'completed',choice:'heads',outcome:'heads',wager:'10',fee:'1',payout:'18',fee_bps:1000,protocol_version:'diamond-flip:v1',accepted_receipt:null,commitment:'a'.repeat(64),seed_reveal:'b'.repeat(64),client_seed:'c'.repeat(64),created_at:'2026-01-01T00:00:00Z'}];
+  console.info=()=>{throw new Error('logger unavailable');};console.warn=()=>{throw new Error('logger unavailable');};
+  const settled=await route.POST(request({action:'flip',id,wager:'10',feeBps:1000,choice:'heads',clientSeed:'11'.repeat(32)}));
+  assert.equal(settled.status,200);
+  assert.equal((await settled.json()).pending,false);
+ } finally {failSettlement=false;console.warn=originalWarn;console.info=originalInfo;}
 });
 
 test('direct participation cannot override a backend terms rejection with frontend acceptance flags',async()=>{
@@ -147,9 +191,10 @@ test('admin launch changes enforce staff role and MFA before calling the databas
 test('testing aliases and production use the same database availability state',async()=>{
  process.env.DIAMOND_FLIP_ENABLED='true';
  process.env.DIAMOND_FLIP_BUILD_CONTEXT='branch-deploy';process.env.DIAMOND_FLIP_BUILD_BRANCH='testing';
+ flipRows=[{id,status:'completed',choice:'heads',outcome:'heads',wager:'10',fee:'1',payout:'18',fee_bps:1000,protocol_version:'diamond-flip:v1',commitment:'a'.repeat(64),seed_reveal:'b'.repeat(64),client_seed:'c'.repeat(64),created_at:'2026-01-01T00:00:00Z'}];
  assert.deepEqual(server.flipArgs(),{p_allow:true,p_testing:false});
  assert.equal((await route.POST(request({action:'flip',id,wager:'10',feeBps:1000,choice:'heads',clientSeed:'11'.repeat(32),testing:true,p_testing:true}))).status,200);
- assert.equal(calls.at(-2).args.p_testing,false);
+ assert.equal(calls.find(call=>call.name==='diamond_flip_accept').args.p_testing,false);
  process.env.DIAMOND_FLIP_BUILD_CONTEXT='production';process.env.DIAMOND_FLIP_BUILD_BRANCH='main';
  assert.deepEqual(server.flipArgs(),{p_allow:true,p_testing:false});
 });

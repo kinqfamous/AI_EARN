@@ -10,7 +10,7 @@ import { getAuthSession } from '@/lib/supabase/auth';
 import styles from '@/components/diamond-spin/DiamondSpin.module.css';
 
 type Pool = {
-  id: string; title: string; liquidity: string; exposure: string; value: string; principal: string;
+  id: string; title: string; liquidity: string; exposure: string; availableRisk?: string; value: string; principal: string;
   realized: string; unrealized: string; protected: string; feeRemainder: number; autoReinvest: boolean; revision: string | null;
 };
 type Unstake = { id: string; pool_id: string; amount: string; requested_at: string; eligible_at: string; completed_at: string | null };
@@ -21,6 +21,9 @@ type Snapshot = {
   totals: { realized: string; unrealized: string; pending: string };
 };
 type Action = { key: string; pool: string; action: string; amount?: string; revision?: string; auto?: boolean; unstake?: string };
+type GameResult = { id:string; username:string; game:string; completedAt:string; playerDelta:string; amount:string };
+type HistoryPage = { records: History[]; nextCursor: string | null; hasMore: boolean };
+type GamePage = { records: GameResult[]; nextCursor: string | null; hasMore: boolean };
 const api = '/api/stake';
 const storageKey = () => `stake-pending:${getAuthSession()?.user.id ?? 'signed-out'}`;
 const validAmount = (amount: string) => /^[1-9]\d{0,12}$/.test(amount) && BigInt(amount) <= 1000000000000n;
@@ -36,6 +39,16 @@ export function StakePage() {
   const [confirm, setConfirm] = useState<Action | null>(null);
   const [now, setNow] = useState(0);
   const [offset, setOffset] = useState(0);
+  const [gamePages, setGamePages] = useState<GamePage[]>([]);
+  const [gamePageIndex, setGamePageIndex] = useState(0);
+  const [gameLoading, setGameLoading] = useState(false);
+  const [gameError, setGameError] = useState('');
+  const gameRequest = useRef(false);
+  const [stakePages, setStakePages] = useState<HistoryPage[]>([]);
+  const [stakePageIndex, setStakePageIndex] = useState(0);
+  const [stakeLoading, setStakeLoading] = useState(false);
+  const [stakeError, setStakeError] = useState('');
+  const stakeRequest = useRef(false);
   const inFlight = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -45,11 +58,51 @@ export function StakePage() {
     setOffset(Date.parse(snapshot.serverTime) - local);
     setNow(local);
   }, []);
+  const loadGamePage = useCallback(async (index: number, force = false) => {
+    if (index < 0 || gameRequest.current) return;
+    if (!force && gamePages[index]) { setGamePageIndex(index); return; }
+    const cursor = gamePages[index - 1]?.nextCursor ?? null;
+    if (index > 0 && !cursor) return;
+    gameRequest.current = true; setGameLoading(true); setGameError('');
+    try {
+      const response = await flipApi<{results:GameResult[];nextCursor:string|null;hasMore:boolean}>(`/api/stake/results${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
+      setGamePages(current => [...current.slice(0,index), { records: response.results, nextCursor: response.nextCursor, hasMore: response.hasMore }]);
+      setGamePageIndex(index);
+    } catch (cause) { setGameError(cause instanceof Error ? cause.message : 'Game history unavailable'); }
+    finally { gameRequest.current = false; setGameLoading(false); }
+  }, [gamePages]);
+  const loadStakePage = useCallback(async (index: number, force = false) => {
+    if (index < 0 || stakeRequest.current) return;
+    if (!force && stakePages[index]) { setStakePageIndex(index); return; }
+    const cursor = stakePages[index - 1]?.nextCursor ?? null;
+    if (index > 0 && !cursor) return;
+    stakeRequest.current = true; setStakeLoading(true); setStakeError('');
+    try {
+      const response = await flipApi<{records:History[];nextCursor:string|null;hasMore:boolean}>(`/api/stake/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
+      setStakePages(current => [...current.slice(0,index), response]);
+      setStakePageIndex(index);
+    } catch (cause) { setStakeError(cause instanceof Error ? cause.message : 'Stake history unavailable'); }
+    finally { stakeRequest.current = false; setStakeLoading(false); }
+  }, [stakePages]);
+  const loadGamePageRef = useRef(loadGamePage);
+  const loadStakePageRef = useRef(loadStakePage);
+  loadGamePageRef.current = loadGamePage;
+  loadStakePageRef.current = loadStakePage;
+  // Load the initial page once. Navigation updates the callback without resetting the current page.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { void loadGamePageRef.current(0); }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { void loadStakePageRef.current(0); }, []);
+
   useEffect(() => {
     void refresh().catch(cause => setError(cause.message));
     try { setPending(JSON.parse(localStorage.getItem(storageKey()) ?? 'null')); } catch { /* Account history remains available. */ }
     const clock = setInterval(() => setNow(Date.now()), 1000);
-    const update = () => { void refresh().catch(cause => setError(cause.message)); };
+    const update = () => {
+      void refresh().catch(cause => setError(cause.message));
+      setGamePages([]); setGamePageIndex(0); setStakePages([]); setStakePageIndex(0);
+      void loadGamePageRef.current(0, true); void loadStakePageRef.current(0, true);
+    };
     window.addEventListener('diamond-wallet-changed', update);
     return () => {
       clearInterval(clock);
@@ -101,41 +154,30 @@ export function StakePage() {
     <Link className="predict-back" href="/earn-more"><ArrowLeft size={16}/> Earn More</Link>
     <header className={styles.row}><div><h2 className="section-title">Stake</h2>
       <p>Support game liquidity and share in pool gains and losses.</p></div><strong>{fmt(data.balance)} ◆ available</strong></header>
-    <dl className={styles.stats}>
-      <div><dt>Total Stake liquidity</dt><dd>{pool ? fmt(pool.liquidity) : '0'} ◆</dd></div>
-      <div><dt>My staked position</dt><dd>{pool ? fmt(pool.value) : '0'} ◆</dd></div>
-      <div><dt>My current position value</dt><dd>{pool ? fmt(pool.value) : '0'} ◆</dd></div>
+    <h3 className="section-title">Stake Overview</h3><dl className={styles.stats}>
+      <div><dt>Total Stake Liquidity</dt><dd>{pool ? fmt(pool.liquidity) : '0'} ◆</dd></div>
+      <div><dt>My Staked Position</dt><dd>{pool ? fmt(pool.principal) : '0'} ◆</dd></div>
+      <div><dt>My Current Position Value</dt><dd>{pool ? fmt(pool.value) : '0'} ◆</dd></div>
       <div><dt>Realized PNL</dt><dd>{data.totals.realized} ◆</dd></div>
       <div><dt>Unrealized PNL</dt><dd>{data.totals.unrealized} ◆</dd></div>
-      <div><dt>Protected claimable profits</dt><dd>{pool ? fmt(pool.protected) : '0'} ◆</dd></div>
-      <div><dt>Pending unstakes</dt><dd>{data.totals.pending} ◆</dd></div>
-      <div><dt>Combined game exposure</dt><dd>{pool ? fmt(pool.exposure) : '0'} ◆</dd></div>
-      <div><dt>Available risk capacity</dt><dd>{pool ? fmt(String(Math.max(0, Math.floor(Number(pool.liquidity) / 2 - Number(pool.exposure))))) : '0'} ◆</dd></div>
     </dl>
-    <div className={styles.actions} role="group" aria-label="Universal Stake pool"><span className="btn btn-primary"><Coins/> Stake</span></div>
-    <p className="help">Pool value can decline when players win. Unstaking has a 24-hour cooldown. Stake, unstake, and auto-reinvestment have no fees. Claiming protected profits burns 10%, with fractions carried forward.</p>
+    <p className="help">Realized and unrealized PNL are shown separately because the available figures do not establish a verified combined total.</p>
     {error && <p className="notice" role="alert">{error}</p>}
     {notice && <p className="notice" role="status">{notice}</p>}
     {pending && <button className="btn" disabled={busy} onClick={() => void send(pending)}>Recover previous Stake operation</button>}
     {pool && <>
       <section className={`card ${styles.stack}`}>
-        <h3 className="section-title">{pool.title}</h3>
-        <p className="help">One shared pool supports Diamond Flip and Diamond Spin. Predict Number remains independent of Stake.</p>
-        <dl className={styles.stats}>
-          <div><dt>Pool liquidity</dt><dd>{fmt(pool.liquidity)} ◆</dd></div>
-          <div><dt>Current position</dt><dd>{fmt(pool.value)} ◆</dd></div>
-          <div><dt>Remaining principal</dt><dd>{pool.principal} ◆</dd></div>
-          <div><dt>Realized PNL</dt><dd>{pool.realized} ◆</dd></div>
-          <div><dt>Unrealized PNL</dt><dd>{pool.unrealized} ◆</dd></div>
-          <div><dt>Claimable profits</dt><dd>{fmt(pool.protected)} ◆</dd></div>
-        </dl>
+        <h3 className="section-title">Manage Stake</h3>
+        <p className="help">One shared pool supports Diamond Flip and Diamond Spin. Unstaking has a mandatory 24-hour cooldown.</p>
         <div className="earn-form-grid">
           <form className={styles.stack} onSubmit={event => { event.preventDefault(); if (validAmount(deposit)) prepare('deposit', { amount: deposit, auto: pool.autoReinvest }); }}>
             <label>Stake amount<input className="input" inputMode="numeric" value={deposit} onChange={event => setDeposit(event.target.value)}/></label>
+            <button type="button" className="btn" onClick={() => setDeposit(data.balance)}>MAX</button>
             <button className="btn btn-primary" disabled={blocked || !data.depositsEnabled || !validAmount(deposit) || BigInt(deposit) > BigInt(data.balance)}>Stake Diamonds</button>
           </form>
           <form className={styles.stack} onSubmit={event => { event.preventDefault(); if (validAmount(withdraw)) prepare('withdraw', { amount: withdraw }); }}>
             <label>Unstake amount<input className="input" inputMode="numeric" value={withdraw} onChange={event => setWithdraw(event.target.value)}/></label>
+            <button type="button" className="btn" onClick={() => setWithdraw(pool.value)}>MAX</button>
             <button className="btn" disabled={blocked || !validAmount(withdraw) || BigInt(withdraw) > BigInt(pool.value)}>Request Unstake</button>
           </form>
         </div>
@@ -144,6 +186,14 @@ export function StakePage() {
           onChange={event => prepare('mode', { auto: event.target.checked, revision: pool.revision! })}/> Auto Reinvest</label>
         <button className="btn" disabled={blocked || pool.protected === '0'}
           onClick={() => prepare('claim', { amount: pool.protected, revision: String(pool.feeRemainder) })}>Claim Protected Profits</button>
+        <details className={`card ${styles.stack}`}><summary className="section-title">Pool Details</summary><dl className={styles.stats}>
+          <div><dt>Pool liquidity</dt><dd>{fmt(pool.liquidity)} ◆</dd></div>
+          <div><dt>Remaining principal</dt><dd>{fmt(pool.principal)} ◆</dd></div>
+          <div><dt>Protected claimable profits</dt><dd>{fmt(pool.protected)} ◆</dd></div>
+          <div><dt>Pending unstakes</dt><dd>{fmt(data.totals.pending)} ◆</dd></div>
+          <div><dt>Combined game exposure</dt><dd>{fmt(pool.exposure)} ◆</dd></div>
+          <div><dt>Available risk capacity</dt><dd>{fmt(pool.availableRisk ?? '0')} ◆</dd></div>
+        </dl></details>
       </section>
       <section className={`card ${styles.stack}`}><h3 className="section-title">Unstakes</h3>
         {!data.unstakes.some(request => request.pool_id === pool.id) && <p className="help">No unstake requests.</p>}
@@ -155,13 +205,20 @@ export function StakePage() {
             onClick={() => prepare('finalize', { unstake: request.id })}>Finalize Unstake</button>}
         </div>)}
       </section>
-      <section className={`card ${styles.stack}`}><h3 className="section-title">Stake history</h3>
-        {[...data.history, ...data.poolHistory].length === 0 && <p className="help">No activity yet.</p>}
-        {[...data.history, ...data.poolHistory]
-          .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).map(entry => <div key={`${entry.pool_id}-${entry.id}-${entry.created_at}`} className={styles.row}>
+      <section className={`card ${styles.stack}`}><h3 className="section-title">Recent Game Results</h3>
+        {!gamePages[gamePageIndex]?.records.length && !gameLoading && !gameError && <p className="help">No completed games have affected this Stake pool.</p>}
+        {gamePages[gamePageIndex]?.records.map(result => <div className={styles.row} key={`${result.game}-${result.id}`}><span>{result.username} · {result.game} · {new Date(result.completedAt).toLocaleString()}</span><strong>{BigInt(result.playerDelta) > 0n ? '+' : ''}{fmt(result.playerDelta)} ◆</strong></div>)}
+        {gameError && <p className="notice" role="alert">{gameError}</p>}
+        <div className={styles.actions} aria-label="Recent Game Results pagination"><button className="btn" disabled={gameLoading || gamePageIndex === 0} onClick={() => void loadGamePage(gamePageIndex - 1)}>Previous</button><span aria-live="polite">Page {gamePageIndex + 1}</span><button className="btn" disabled={gameLoading || !gamePages[gamePageIndex]?.hasMore} onClick={() => void loadGamePage(gamePageIndex + 1)}>Next</button></div>
+      </section>
+      <section className={`card ${styles.stack}`}><h3 className="section-title">My Stake History</h3>
+        {!stakePages[stakePageIndex]?.records.length && !stakeLoading && !stakeError && <p className="help">No personal stake transactions yet.</p>}
+        {stakePages[stakePageIndex]?.records.map(entry => <div key={`${entry.pool_id}-${entry.id}-${entry.created_at}`} className={styles.row}>
             <span>{entry.event?.replaceAll('_', ' ') ?? `${entry.game_id?.replaceAll('_', ' ') ?? 'Game'} PNL`} · {new Date(entry.created_at).toLocaleString()}</span>
             <strong>{fmt(entry.event === 'claim' || entry.event === 'finalize_unstake' ? entry.wallet_delta : entry.equity_delta)} ◆</strong>
           </div>)}
+        {stakeError && <p className="notice" role="alert">{stakeError}</p>}
+        <div className={styles.actions} aria-label="My Stake History pagination"><button className="btn" disabled={stakeLoading || stakePageIndex === 0} onClick={() => void loadStakePage(stakePageIndex - 1)}>Previous</button><span aria-live="polite">Page {stakePageIndex + 1}</span><button className="btn" disabled={stakeLoading || !stakePages[stakePageIndex]?.hasMore} onClick={() => void loadStakePage(stakePageIndex + 1)}>Next</button></div>
       </section>
     </>}
     {confirm && pool && <AccessibleDialog titleId="stake-confirm-title" busy={busy} onClose={() => setConfirm(null)} className={styles.dialog}>

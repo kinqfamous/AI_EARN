@@ -5,6 +5,25 @@ import { flipArgs, flipEnabled, flipFailure, flipHeaders, flipRpc } from '@/lib/
 import { uuidPattern } from '@/lib/earn-more/server';
 import { adminDb } from '@/lib/admin/auth';
 export const dynamic = 'force-dynamic';
+const resultColumns = 'id,status,choice,outcome,wager,fee,payout,fee_bps,protocol_version,accepted_receipt,commitment,seed_reveal,client_seed,created_at';
+function publicFlip(row: Record<string, unknown>) {
+  return normalizeTimestamps({ ...row, feeBps: row.fee_bps, protocol: row.protocol_version, receipt: row.accepted_receipt });
+}
+function safeFailure(error: unknown) {
+  const value = error as { databaseCode?: unknown; status?: unknown };
+  return {
+    databaseCode: typeof value?.databaseCode === 'string' && /^[A-Z0-9]{5,10}$/.test(value.databaseCode) ? value.databaseCode : 'UNKNOWN',
+    status: typeof value?.status === 'number' ? value.status : null,
+  };
+}
+function logSettlementDiagnostic(event: Record<string, unknown>, slow = false) {
+  try {
+    const writer = slow ? console.warn : console.info;
+    writer('[diamond-flip-settlement]', event);
+  } catch {
+    // Diagnostics must never alter settlement or the response.
+  }
+}
 export async function GET(request: Request) {
   const user = await requireUser(request).catch(() => null);
   if (!user) return Response.json({ code: 'AUTH_REQUIRED' }, { status: 401, headers: flipHeaders });
@@ -12,19 +31,30 @@ export async function GET(request: Request) {
   const flipId = url.searchParams.get('flipId');
   if (flipId !== null) {
     if (!uuidPattern.test(flipId)) return Response.json({ code: 'INVALID_REQUEST' }, { status: 400, headers: flipHeaders });
+    const diagnosticId = crypto.randomUUID();
+    const requestStartedAt = performance.now();
     try {
       await flipRpc('diamond_flip_budget',{p_user:user,p_kind:'status'});
-      const query = `diamond_flip_flips?select=id,status,choice,outcome,wager,fee,payout,fee_bps,protocol_version,accepted_receipt,commitment,seed_reveal,client_seed,created_at&id=eq.${flipId}&user_id=eq.${user}`;
+      const query = `diamond_flip_flips?select=${resultColumns}&id=eq.${flipId}&user_id=eq.${user}`;
+      const statusReadStartedAt = performance.now();
       let rows = await adminDb<Array<Record<string, unknown>>>(query);
-      if (rows[0]?.status === 'accepted') {
-        // Settlement is already accepted and idempotent; finish the existing request if possible.
-        await flipRpc('diamond_flip_finalize', { p_id: flipId }).catch(() => undefined);
-        rows = await adminDb<Array<Record<string, unknown>>>(query);
-      }
+      const statusReadMs = Math.round(performance.now() - statusReadStartedAt);
       if (!rows.length) return Response.json({ status: 'not_found' }, { headers: flipHeaders });
       const row = rows[0];
-      return Response.json({ status: row.status, flip: row.status === 'completed' ? normalizeTimestamps({...row,feeBps:row.fee_bps,protocol:row.protocol_version,receipt:row.accepted_receipt}) : undefined }, { headers: flipHeaders });
-    } catch (error) { return flipFailure(error); }
+      const payload = { status: row.status, flip: row.status === 'completed' ? publicFlip(row) : undefined };
+      const responseStartedAt = performance.now();
+      const response = Response.json(payload, { headers: flipHeaders });
+      const responseBuildMs = Math.round(performance.now() - responseStartedAt);
+      if (row.status === 'completed' || statusReadMs >= 2500) logSettlementDiagnostic({
+        event: 'status_result', diagnosticId, wagerCorrelationId: flipId,
+        resultStatus: row.status, statusReadMs, responseBuildMs,
+        requestDurationMs: Math.round(performance.now() - requestStartedAt),
+      }, statusReadMs >= 2500);
+      return response;
+    } catch (error) {
+      logSettlementDiagnostic({ event: 'status_request_failed', diagnosticId, wagerCorrelationId: flipId, ...safeFailure(error), requestDurationMs: Math.round(performance.now() - requestStartedAt) }, true);
+      return flipFailure(error);
+    }
   }
   const page = Number(url.searchParams.get('page') || '0');
   if (!Number.isInteger(page) || page < 0 || page > 10000) return Response.json({ code: 'INVALID_PAGE' }, { status: 400, headers: flipHeaders });
@@ -36,6 +66,7 @@ export async function GET(request: Request) {
   } catch (error) { return flipFailure(error); }
 }
 export async function POST(request: Request) {
+  const requestStartedAt = performance.now();
   if (!isAllowedMutationOrigin(request)) {
     const diagnosticId = crypto.randomUUID();
     console.warn('[diamond-flip-origin]', { diagnosticId, hasOrigin: Boolean(request.headers.get('origin')), hasHost: Boolean(request.headers.get('host')) });
@@ -60,11 +91,30 @@ export async function POST(request: Request) {
       return Response.json({ status: await flipRpc('diamond_flip_abandon', { p_user: user, p_id: body.id }) }, { headers: flipHeaders });
     } else if (body.action === 'flip') {
       if (typeof body.id !== 'string' || !uuidPattern.test(body.id) || !['heads', 'tails'].includes(String(body.choice)) || typeof body.clientSeed !== 'string' || !/^[a-f0-9]{64}$/.test(body.clientSeed) || !Number.isInteger(body.feeBps) || Number(body.feeBps) < 0 || Number(body.feeBps) > 9900 || typeof body.wager !== 'string' || !/^\d{1,13}$/.test(body.wager)) return Response.json({ code: 'INVALID_WAGER' }, { status: 400, headers: flipHeaders });
+      const diagnosticId = crypto.randomUUID();
+      const startedAt = requestStartedAt;
+      const acceptStartedAt = performance.now();
       const id = await flipRpc<string>('diamond_flip_accept', { p_user: user, p_id: body.id, p_wager: body.wager, p_choice: body.choice, p_client_seed: body.clientSeed, p_expected_fee_bps: body.feeBps, ...flipArgs() });
+      const acceptMs = Math.round(performance.now() - acceptStartedAt);
       // Acceptance is already durable. A settlement failure must not masquerade as rejection.
-      let pending = false;
-      try { await flipRpc('diamond_flip_finalize', { p_id: id }); } catch { pending = true; }
-      return Response.json({ id, pending }, { status: pending ? 202 : 200, headers: flipHeaders });
+      let finalizeFailure: ReturnType<typeof safeFailure> | null = null;
+      const finalizeStartedAt = performance.now();
+      try { await flipRpc('diamond_flip_finalize', { p_id: id }); } catch (error) { finalizeFailure = safeFailure(error); }
+      const finalizeMs = Math.round(performance.now() - finalizeStartedAt);
+      const pending = Boolean(finalizeFailure);
+      const payload = { id, pending, ...(pending ? { diagnosticId } : {}) };
+      const responseStartedAt = performance.now();
+      const response = Response.json(payload, { status: pending ? 202 : 200, headers: flipHeaders });
+      const responseBuildMs = Math.round(performance.now() - responseStartedAt);
+      const event = {
+        event: 'wager_post', diagnosticId, wagerCorrelationId: id,
+        acceptMs, finalizeMs, responseBuildMs,
+        requestDurationMs: Math.round(performance.now() - startedAt),
+        finalizeOutcome: finalizeFailure ? 'failed' : 'completed',
+        finalizeError: finalizeFailure,
+      };
+      logSettlementDiagnostic(event, Boolean(finalizeFailure || pending || event.requestDurationMs >= 2500));
+      return response;
     } else if (body.action === 'mode') {
       if(typeof body.key!=='string'||!uuidPattern.test(body.key)||typeof body.auto!=='boolean'||typeof body.preferenceRevision!=='string'||!/^\d{1,18}$/.test(body.preferenceRevision))return Response.json({code:'INVALID_PREFERENCE_REQUEST'},{status:400,headers:flipHeaders});
       await flipRpc('diamond_flip_set_preference',{p_user:user,p_key:body.key,p_auto:body.auto,p_expected_revision:body.preferenceRevision});

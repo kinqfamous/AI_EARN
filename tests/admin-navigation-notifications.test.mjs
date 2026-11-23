@@ -55,3 +55,11 @@ test('both admin navigation layouts share one conservative, visibility-aware ref
   assert.match(page, /<AdminNavBadge href=\{href\} counts=\{notificationCounts\}/);
   assert.match(badge, /count > 99 \? '99\+' : count/);
 });
+
+test('the original admin overview remains the default and Operations Center is a separate page', () => {
+  assert.match(page, /if \(path === '\/admin' \|\| path === '\/moderator'\) void loadOverview\(\)/);
+  assert.match(page, /\{\(path === '\/admin' \|\| path === '\/moderator'\) && <>/);
+  assert.match(page, /\{path === '\/admin\/operations-center' && role === 'super_admin' && <AdminOperationsCenterFrame\/>\}/);
+  assert.match(page, /\['Operations Center', '\/admin\/operations-center'\]/);
+  assert.match(app, /\['Operations Center', '\/admin\/operations-center'\]/);
+});

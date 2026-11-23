@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f5c400"><meta name="description" content="Private AI EARN operations console. Demo data and simulations only; not connected to production.">
+  <title>AI EARN — Operations</title><link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <button class="sidebar-close" id="closeMenuBtn" aria-label="Close navigation">×</button>
+      <a class="brand" href="#overview"><span class="brand-mark">A</span><span>AI <b>EARN</b><small>OPERATIONS</small></span></a>
+      <div class="workspace-label">ADMIN WORKSPACE <span class="demo-pill">LIVE</span></div>
+      <nav id="nav">
+        <a class="nav-link active" data-page="overview"><span class="ni">◫</span> Overview</a>
+        <a class="nav-link" data-page="users"><span class="ni">♙</span> Users</a>
+        <a class="nav-link" data-page="subscriptions"><span class="ni">▤</span> Subscriptions</a>
+        <a class="nav-link" data-page="payments"><span class="ni">◇</span> Payments <i class="badge" hidden>0</i></a>
+        <a class="nav-link" data-page="withdrawals"><span class="ni">↗</span> Withdrawals <i class="badge" hidden>0</i></a>
+        <a class="nav-link" data-page="payouts"><span class="ni">✓</span> Payouts</a>
+        <a class="nav-link" data-page="referrals"><span class="ni">♧</span> Referrals</a>
+        <a class="nav-link" data-page="tasks"><span class="ni">☷</span> Tasks</a>
+        <a class="nav-link" data-page="audit"><span class="ni">≋</span> Audit log </a>
+        <div class="nav-divider"></div>
+        <a class="nav-link" data-page="policies"><span class="ni">⚙</span> Policy center</a>
+        <a class="nav-link" data-page="planner"><span class="ni">⌁</span> Scenario planner</a>
+      </nav>
+      <div class="sidebar-bottom"><div class="connection" id="connectionStatus"><span class="pulse"></span><span><b>Connecting…</b><small>Waiting for verified admin session</small></span></div><div class="sidebar-foot">READ ONLY <span id="updatedAt">—</span></div></div>
+    </aside>
+    <main class="main-area">
+      <header class="topbar"><button class="mobile-menu" id="menuBtn" aria-label="Open menu">☰</button><div class="crumb"><span>AI EARN</span><b>/</b><strong id="crumbPage">Overview</strong></div><div class="top-actions"><span class="sample-label"><span></span> LIVE READ ONLY</span><button class="icon-button" id="alertsBtn" title="Operational notifications">♢<i>0</i></button><button class="avatar" title="Administrator">AD</button></div></header>
+      <div class="safety-strip"><span class="safety-icon">i</span><span><b>Read-only operations view.</b> Financial and account actions link to their existing admin workflows. Policy proposals are local simulations and cannot change production settings.</span><button id="safetyDismiss" aria-label="Dismiss">×</button></div>
+      <div id="pageContent" class="content"></div>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="./live.js"></script>
+</body></html>

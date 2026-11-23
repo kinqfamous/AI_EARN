@@ -1,5 +1,7 @@
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 
+export const isGeminiRetryableStatus = (status: number) => RETRYABLE_STATUS.has(status);
+
 export class GeminiAttemptTimeoutError extends Error {
   readonly status = 504;
   constructor() { super('Gemini request attempt timed out'); this.name = 'GeminiAttemptTimeoutError'; }
@@ -75,7 +77,7 @@ export function createGeminiRetryFetch(options: GeminiRetryFetchOptions = {}): t
       clearTimeout(timeout);
       parentSignal?.removeEventListener('abort', forwardAbort);
       options.onAttempt?.(response.status, attempt);
-      if (response.ok || !RETRYABLE_STATUS.has(response.status) || attempt >= attempts) return response;
+      if (response.ok || !isGeminiRetryableStatus(response.status) || attempt >= attempts) return response;
 
       const retryAfter = parseRetryAfter(response.headers.get('retry-after'));
       // Do not violate Retry-After just to stay within our small retry budget.

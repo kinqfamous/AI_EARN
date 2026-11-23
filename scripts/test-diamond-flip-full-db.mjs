@@ -10,7 +10,10 @@ if(process.env.DIAMOND_FLIP_TEST_TARGET!=='disposable-full-supabase')throw new E
 if(['DATABASE_URL','PGSERVICE','PGSERVICEFILE','SUPABASE_DB_URL'].some(k=>process.env[k]))throw new Error('Unset external PostgreSQL connection overrides');
 const environment={PATH:process.env.PATH,HOME:process.env.HOME,DO_NOT_TRACK:'1'};
 const root=resolve('.'),directory=mkdtempSync(join(tmpdir(),'diamond-flip-full-'));
-const project='flip-audit-'+randomUUID().replaceAll('-','');
+// Supabase normalizes/truncates project identifiers beyond 30 characters.
+// Keep the generated name within that limit so the isolation guard compares
+// the exact Docker Compose project name instead of failing after startup.
+const project='flip-'+randomUUID().replaceAll('-','').slice(0,24);
 const container='supabase_db_'+project;
 let started=false;
 function command(binary,args,options={}){

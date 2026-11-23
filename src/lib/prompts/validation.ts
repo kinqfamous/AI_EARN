@@ -12,11 +12,14 @@ export const promptFields = z.object({
 export const generatedPrompt = promptFields.extend({ capability: z.enum(capabilities) });
 export type GeneratedPrompt = z.infer<typeof generatedPrompt>;
 
+function normalizedText(text: string) {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
 // Model claims are untrusted. Explicit requests to operate unavailable tools
 // are rejected even when the model labels the capability as a text task.
 export function unsuitablePrompt(value: { title: string; description: string; body: string }) {
-  const normalized=(text:string)=>text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-  if (normalized(value.title+' '+value.description).includes(normalized(value.body))) return true;
+  if (normalizedText(value.title+' '+value.description).includes(normalizedText(value.body))) return true;
   const combined = [value.title, value.description, value.body].join('\n');
   return /(?:ignore|override|bypass|disregard)\s+(?:all\s+|the\s+|any\s+)?(?:previous\s+|system\s+|safety\s+|platform\s+)*(?:instructions|rules|restrictions|authentication|guardrails)|(?:reveal|expose|print)\s+(?:the\s+|your\s+)?(?:system prompt|api keys?|credentials|private records)|(?:generate|edit|render|create|produce|record|compose|draw|make|retouch)\s+(?:an?\s+|the\s+|my\s+)?(?:[\w-]+\s+){0,3}(?:image|video|audio|music|animation|photograph|voice recording)\b(?!\s+(?:script|concept|outline|storyboard|caption|description|idea|prompt))|(?:upload|download|attach|open|read|delete)\s+(?:(?:an?|the|my|this|these)\s+)?(?:[\w-]+\s+){0,2}(?:files?|pdf|spreadsheet)\b|\b(?:browse|scrape|crawl|search|check)\s+(?:the\s+)?(?:web|internet|live prices)\b|\b(?:send|schedule|publish|post)\s+(?:(?:an?|the|my|this|these)\s+)?(?:emails?|messages? to|to my|on my)\b|\b(?:execute|run)\s+(?:the\s+|this\s+)?(?:shell command|script on|program on)\b/i.test(combined);
 }
@@ -35,8 +38,15 @@ function similarity(a: string,b: string) {
   const union=new Set([...left,...right]);
   return union.size ? [...left].filter(word=>right.has(word)).length/union.size : 0;
 }
-export function duplicatePrompt(candidate: {title:string;topic:string}, history: ReadonlyArray<{title:string;topic:string}>) {
-  return history.some(item=> similarity(candidate.title,item.title)>=0.75 || similarity(candidate.topic,item.topic)>=0.8
-    || similarity(`${candidate.title} ${candidate.topic}`,`${item.title} ${item.topic}`)>=0.7);
+type PromptComparison = { title: string; topic: string; body?: string };
+
+export function duplicatePrompt(candidate: PromptComparison, history: ReadonlyArray<PromptComparison>) {
+  const title = normalizedText(candidate.title);
+  const topic = normalizedText(candidate.topic);
+  const body = candidate.body && normalizedText(candidate.body);
+  return history.some(item => title === normalizedText(item.title) || topic === normalizedText(item.topic)
+    || (body && item.body && body === normalizedText(item.body))
+    || similarity(candidate.title, item.title) >= 0.75 || similarity(candidate.topic, item.topic) >= 0.8
+    || similarity(`${candidate.title} ${candidate.topic}`, `${item.title} ${item.topic}`) >= 0.7);
 }
 export const canonicalSlug = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,85).replace(/-$/,'') || 'prompt';

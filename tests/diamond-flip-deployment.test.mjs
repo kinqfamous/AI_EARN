@@ -24,6 +24,8 @@ test('missing keys or mismatched projects fail diagnostics closed without deploy
 
 test('existing settlement worker emits monitoring only for recorded failures and preserves its outcome', async t => {
  const { default: run } = await import('../netlify/functions/diamond-flip-scheduled.mjs');
+ const { config } = await import('../netlify/functions/diamond-flip-scheduled.mjs');
+ assert.equal(config.schedule,'* * * * *');
  const oldEnv = { ...process.env };
  const originalFetch = globalThis.fetch;
  const originalWarn = console.warn;
