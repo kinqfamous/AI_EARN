@@ -4,7 +4,10 @@ do $$
 declare
   u uuid:=gen_random_uuid(); other uuid:=gen_random_uuid();
   id uuid:=gen_random_uuid(); idem uuid:=gen_random_uuid(); scan uuid:=gen_random_uuid(); retry uuid:=gen_random_uuid();
-  op jsonb; answer jsonb; job jsonb; tier_name text; tier_limit integer;
+  op jsonb; answer jsonb; job jsonb; tier_name text; tier_limit integer; admin_result jsonb;
+  admin_config jsonb:=jsonb_build_object('state','live','revision',1,'registration_fee',10,'cv_fee',10,'scan_fee',10,
+    'limits',array[5,10,10,20,20,20],'jooble_enabled',true,'himalayas_enabled',true,'daily_provider_budget',100,
+    'request_timeout_ms',4500,'pdf_bytes',5242880,'pdf_pages',10);
   path_one text:=u||'/source.pdf'; path_two text:=u||'/replacement.pdf';
 begin
   insert into auth.users(id) values(u),(other);
@@ -22,6 +25,13 @@ begin
     perform public.careers_save_profile(other,idem,'{}',10,true);
     raise exception 'insufficient balance did not fail';
   exception when raise_exception then assert sqlerrm='CAREERS_INSUFFICIENT_DIAMONDS'; end;
+  insert into public.admin_staff_roles(user_id,role) values(u,'super_admin');
+  admin_result:=public.careers_admin(u,admin_config,'Enable Careers in isolated test',null,null);
+  assert admin_result#>>'{settings,state}'='live';
+  assert (admin_result#>>'{settings,revision}')::int=2;
+  assert public.careers_public()->>'state'='live';
+  assert admin_result#>>'{settings,jooble_enabled}'='true';
+  assert admin_result#>>'{settings,himalayas_enabled}'='true';
   perform public.careers_change(u,'draft','{"profile":{},"step":1}',true);
   assert (public.careers_read(u,'profile')#>>'{data,draft,step}')::int=1;
   assert (public.careers_save_profile(u,idem,'{"name":"Sample"}',10,true)->>'charged')::boolean;

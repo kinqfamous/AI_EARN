@@ -22,3 +22,15 @@
 .dashboard-actions .dashboard-careers {border:1px solid #d9a900;}
 .dashboard-careers svg {color:#d9a900;}
 .careers-panel input[type='file'] { display:block; max-width:100%; min-width:0; margin-block:8px; }
+.careers-status-page { min-height:min(68vh,760px); display:grid; place-items:center; padding:clamp(16px,4vw,40px); }
+.careers-status-card { width:min(100%,620px); min-height:330px; align-content:center; justify-items:center; text-align:center; padding:clamp(24px,6vw,54px); gap:14px; }
+.careers-status-icon { color:#d9a900; }
+.careers-status-label { margin:0; color:#a87800; font-size:.76rem; font-weight:800; letter-spacing:.13em; }
+.careers-status-card h2,.careers-status-card p { margin:0; }
+.careers-status-card > p:not(.careers-status-label) { max-width:48ch; color:var(--muted,#777); }
+.careers-status-badge { border:1px solid #e0b21b; border-radius:999px; padding:4px 11px; color:#785800; background:#fff6cf; font-size:.82rem; font-weight:700; }
+.careers-status-back { display:inline-flex; align-items:center; gap:7px; color:inherit; text-decoration:underline; text-underline-offset:3px; }
+.careers-status-actions { justify-content:center; margin-top:6px; }
+.dark-mode .careers-status-label { color:#f2cb45; }
+.dark-mode .careers-status-badge { color:#ffe78b; background:#3a3117; border-color:#806920; }
+@media(max-width:520px) { .careers-status-page { min-height:65vh; padding:14px; } .careers-status-card { min-height:290px; } .careers-status-actions { width:100%; flex-direction:column; } .careers-status-actions .btn { width:100%; justify-content:center; } }

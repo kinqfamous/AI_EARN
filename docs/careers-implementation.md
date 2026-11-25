@@ -123,7 +123,7 @@ Configure the provider credentials and test Gemini against representative multil
 
 ## 20. Staging deployment
 
-1. Use a disposable or isolated staging Supabase database for permission and wallet tests. Reconcile migration history, including applicable migration files from other branches, before applying the three Careers migrations.
+1. Use a disposable or isolated staging Supabase database for permission and wallet tests. Verify the three Careers migration versions against that target's schema and history. Apply only a reviewed migration that is actually missing; do not rerun migrations already applied.
 2. Deploy the feature branch to a staging context with `npm run build`. Configure a staging-only tester ID allowlist and set `CAREERS_STAGING_ACCESS=true`.
 3. Use fixture responses for automated tests. With valid staging keys, confirm that configured coverage, quotas, charging, signed files, consent and deletion behave correctly.
 4. Verify the public routes at their staging URLs, including production-equivalent sitemap URLs and staging crawler restrictions. Review logs for secret and personal-data exposure.
@@ -135,3 +135,15 @@ Confirm migration reconciliation and backups, pass the staging checks and confir
 ## 22. Safe rollback
 
 Set Careers to Maintenance and disable the deployment and provider switches. Allow existing leases to finish or expire before removing the application code. Keep additive database objects, entitlement and financial history, and pending file cleanup records for recovery. Do not reverse a migration or refund a burn by editing wallet balances. Any database rollback after real usage requires a reviewed forward migration and accounting reconciliation.
+
+## 23. Navigation and admin configuration follow-up
+
+The Careers workspace shared the account shell, whose fallback rendered the Dashboard for any route not explicitly excluded. `/careers/workspace` was missing from that exclusion, so clicking Careers rendered both pages. The route now renders only the Careers workspace. It shows a dedicated Coming Soon or Maintenance screen until authoritative availability says the full workspace may open.
+
+The admin API previously converted every unexpected database error into the same `CAREERS_ADMIN_UNAVAILABLE` response and the panel discarded the HTTP status and code. That prevented the original failed admin request from being diagnosed. The API now logs a correlation ID, action, safe database status/code and configured Supabase project ref, and the panel shows actionable status and request details without returning database messages or credentials. A successful response now refreshes the form from the settings returned by the database, and the public Careers cache is invalidated after a successful save.
+
+Read-only diagnostics against the locally configured project `jithxqezjiiqgtbeoxni` returned HTTP 200 from `careers_public` with state `coming_soon`. Calling `careers_admin` with a deliberately nonexistent actor returned the expected `CAREERS_FORBIDDEN` from the function, confirming that the admin RPC is present and callable on that project. These probes rule out a missing Careers RPC on the configured project; they do not reveal the exact failure from a prior authenticated Netlify request. No database migration was needed or reapplied.
+
+The admin overview now shows the project ref and deployment context. If the persisted state is Live while deployment operations are disabled, it names `CAREERS_OPERATIONS_ENABLED` and the staging tester requirements. The isolated SQL test now verifies that a super-admin settings update to Live increments the revision and is returned by both the admin and public settings reads.
+
+The old deployed request's exact cause and an authenticated save through the deployed admin panel remain unverified: no old request correlation ID or Netlify runtime logs were available, and no deployment was performed. After deploying this branch to a non-production preview, a failing request will display its HTTP status, safe error code and correlation ID for direct log matching. Use the panel's reported Supabase project ref to compare preview configuration before changing database history.

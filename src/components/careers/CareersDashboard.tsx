@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {ArrowUpRight,Bookmark,BriefcaseBusiness,FileText,UserRound} from 'lucide-react';
+import {ArrowLeft,ArrowUpRight,Bookmark,BriefcaseBusiness,FileText,UserRound} from 'lucide-react';
 import {getAccessToken,getAuthSession} from '@/lib/supabase/auth';
 import {deadlineSignal,REQUEST_DEADLINES} from '@/lib/security/request-deadline';
 import {emptyProfile,languages,templates,type CV,type CareerProfile,type Preferences} from '@/lib/careers/schema';
@@ -126,7 +126,7 @@ export function CareersDashboard(){
  },[section,offset,filter,search,account?.email]);
  useEffect(()=>{
   let active=true;
-  setData(null);
+  setData(null);setError('');
   void refresh().catch(cause=>{if(active)setError(cause instanceof Error?cause.message:'Careers is unavailable.');});
   return()=>{active=false;};
  },[refresh]);
@@ -205,6 +205,33 @@ export function CareersDashboard(){
   if(!next.linkedin&&linkedin)next.linkedin=linkedin;
   setProfile(next);setNotice('Review imported information. Add missing contact details and employment preferences.');
  });
+ if(!data)return <main className="careers-status-page" aria-labelledby="careers-status-heading">
+  <section className="card careers-status-card">
+   <BriefcaseBusiness className="careers-status-icon" size={38} aria-hidden="true"/>
+   <p className="careers-status-label">AI EARN CAREERS</p>
+   <h2 id="careers-status-heading">{error?'Careers could not be loaded':'Checking Careers availability'}</h2>
+   <p>{error||'Please wait while we check the current feature settings.'}</p>
+   {error&&<button className="btn btn-primary" type="button" onClick={()=>void run(refresh)}>Retry</button>}
+   <Link href="/dashboard" className="careers-status-back"><ArrowLeft size={16} aria-hidden="true"/> Return to dashboard</Link>
+  </section>
+ </main>;
+ if(!data.available){
+  const maintenance=data.state==='maintenance',comingSoon=data.state==='coming_soon';
+  const status=maintenance?'Maintenance':comingSoon?'Coming Soon':'Temporarily unavailable';
+  const heading=maintenance?'Careers is under maintenance':comingSoon?'AI EARN Careers is coming soon':'Careers is not available in this deployment';
+  const description=maintenance?'We’re making improvements. Please check back later.':comingSoon?'Build your profile, create a professional CV and discover jobs when AI EARN Careers launches.':'Career discovery is temporarily unavailable here. Please check back later.';
+  return <main className="careers-status-page" aria-labelledby="careers-status-heading">
+   <section className="card careers-status-card">
+    <BriefcaseBusiness className="careers-status-icon" size={38} aria-hidden="true"/>
+    <p className="careers-status-label">AI EARN CAREERS</p>
+    <span className="careers-status-badge">{status}</span>
+    <h2 id="careers-status-heading">{heading}</h2>
+    <p>{description}</p>
+    <div className="careers-actions careers-status-actions"><Link href="/careers" className="btn btn-primary">Explore AI EARN Careers</Link>
+     <Link href="/dashboard" className="btn"><ArrowLeft size={16} aria-hidden="true"/> Return to dashboard</Link></div>
+   </section>
+  </main>;
+ }
  return <div className="careers-stack">
   <nav className="careers-actions careers-nav" aria-label="Careers sections">
    {tabs.map(([label,Icon],i)=><button className="btn" key={label} type="button" disabled={busy} aria-current={section===sections[i]?'page':undefined} onClick={()=>navigate(sections[i])}><Icon size={16} aria-hidden="true"/> {label}</button>)}
@@ -213,7 +240,6 @@ export function CareersDashboard(){
   {notice&&<div className="notice" role="status">{notice}</div>}
   {busy&&<p role="status">Processing your request…</p>}
   {!data&&!error&&<p role="status">Loading {tabs[sections.indexOf(section)][0]}…</p>}
-  {data&&!data.available&&<section className="card careers-panel"><h2>{data.state==='maintenance'?'Careers maintenance':'Careers is coming soon'}</h2><Link href="/careers">Explore AI EARN Careers</Link></section>}
   {(operation||(data?.registered&&(section==='discover'||section==='cv')))&&<section className="card careers-panel">{operation&&<p>Check the existing operation before starting another paid request.</p>}<button className="btn" type="button" disabled={busy} onClick={check}>Check operation</button></section>}
   {data&&section==='profile'&&data.available&&<ProfileForm profile={profile} step={step} setStep={setStep} change={setProfile}
    saveDraft={next=>void run(async()=>{await post({action:'draft',profile,step:next});setStep(next);setNotice('Draft saved.');})}

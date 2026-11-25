@@ -4,12 +4,12 @@ import {careerLevels,qualifications,arrangements,employmentTypes,registeredProfi
 
 const split=(value:string)=>value.split(',').map(x=>x.trim()).filter(Boolean);
 const fields=['Personal information','Career background','Work experience','Education and qualifications','Skills and achievements','Employment preferences','Review and confirm'];
-type FieldProps={label:string;value:string;change:(value:string)=>void;type?:string;max?:number;multiline?:boolean;options?:readonly string[];required?:boolean};
-export function Field({label,value,change,type='text',max=180,multiline=false,options,required}:FieldProps){
- return <label className="field">{label}{options?<select className="input" value={value} onChange={e=>change(e.target.value)} required={required}>
+type FieldProps={label:string;value:string;change:(value:string)=>void;type?:string;max?:number;multiline?:boolean;options?:readonly string[];required?:boolean;disabled?:boolean};
+export function Field({label,value,change,type='text',max=180,multiline=false,options,required,disabled}:FieldProps){
+ return <label className="field">{label}{options?<select className="input" value={value} onChange={e=>change(e.target.value)} required={required} disabled={disabled}>
   <option value="">Choose…</option>{options.map(x=><option key={x}>{x}</option>)}</select>:multiline?
-  <textarea className="input" rows={3} maxLength={max} value={value} onChange={e=>change(e.target.value)} required={required}/>:
-  <input className="input" type={type} maxLength={max} value={value} onChange={e=>change(e.target.value)} required={required}/>}</label>;
+  <textarea className="input" rows={3} maxLength={max} value={value} onChange={e=>change(e.target.value)} required={required} disabled={disabled}/>:
+  <input className="input" type={type} maxLength={max} value={value} onChange={e=>change(e.target.value)} required={required} disabled={disabled}/>}</label>;
 }
 function Tags({label,value,change,uppercase=false}:{label:string;value:string[];change:(value:string[])=>void;uppercase?:boolean}){
  const [draft,setDraft]=useState('');

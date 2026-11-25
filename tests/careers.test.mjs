@@ -87,3 +87,15 @@ test('public and private entry points expose no provider keys or private CVs',()
  assert.match(api,/isAllowedMutationOrigin\(request\)/);
  assert.doesNotMatch(localFile('../src/components/careers/CareersDashboard.tsx'),/HIMALAYAS_API_KEY|JOOBLE_NG_API_KEY/);
 });
+
+test('Careers workspace is isolated from dashboard fallback and availability screens hide workspace tabs',()=>{
+ const app=readFileSync(new URL('../src/components/App.tsx',import.meta.url),'utf8');
+ assert.match(app,/pathname !== '\/careers\/workspace'.*<Dashboard/s);
+ const dashboard=readFileSync(new URL('../src/components/careers/CareersDashboard.tsx',import.meta.url),'utf8');
+ const unavailable=dashboard.indexOf('if(!data.available)');
+ const tabs=dashboard.indexOf('aria-label="Careers sections"');
+ assert.ok(unavailable>=0&&tabs>unavailable,'the workspace navigation must render only after availability is confirmed');
+ assert.match(dashboard,/AI EARN Careers is coming soon/);
+ assert.match(dashboard,/Careers is under maintenance/);
+ assert.match(dashboard,/href="\/dashboard"/);
+});

@@ -18,7 +18,7 @@ try {
  for(const [width,dark] of [[360,true],[1280,false]]){
   const {context,page,state}=await setup(width,dark);
   try {
-   let profile=null,draft=null, requests=0;
+   let profile=null,draft=null, requests=0,currentState='live';
    const info={state:'live',available:true,entitled:false,balance:'30',fees:{registration:10,cv:10,scan:10},tier:'free',limit:5,
     providers:{jooble:false,himalayas:false},pdfBytes:5242880,pdfPages:10};
    await context.route('**/api/careers**',route=>{
@@ -27,7 +27,7 @@ try {
     if(req.method()==='GET'){
      const section=query.get('section');
      const data=section==='profile'?{profile,draft,upload:null}:section==='discover'?profile:section==='jobs'||section==='cv'?[]:null;
-     return route.fulfill({json:{...info,registered:!!profile,entitled:!!profile,balance:profile?'20':'30',data}});
+     return route.fulfill({json:{...info,state:currentState,available:currentState==='live',registered:!!profile,entitled:!!profile,balance:profile?'20':'30',data}});
     }
     const body=req.postDataJSON();
     if(body.action==='extract'){assert.match(body.text,/Software developer/);return route.fulfill({json:{profile:{title:'Software developer'}}});}
@@ -41,6 +41,11 @@ try {
    assert.deepEqual((await actions.getByRole('link').allTextContents()).map(x=>x.trim()),['Full Chat','Careers','Earn More']);
    assert.equal(requests,0);
    await actions.getByRole('link',{name:'Careers',exact:true}).click();
+   assert.equal(await page.getByRole('heading',{name:'Total Diamond balance'}).count(),0,'dashboard balance must not render in Careers');
+   assert.equal(await page.locator('.dashboard-welcome').count(),0,'dashboard welcome must not render in Careers');
+   await page.goBack();
+   await page.locator('.dashboard-welcome').waitFor();
+   await page.goForward();
    await page.getByRole('heading',{name:'Create your career profile'}).waitFor();
    await page.getByRole('button',{name:'Open Profile'}).click();
    await page.getByLabel('Full name').fill('Jordan Example');
@@ -76,6 +81,20 @@ try {
    });
    assert.deepEqual(state.errors,[]);
    console.log('Fixture-based registration and draft resume passed at '+width+'px.');
+
+   await page.goto(origin+'/dashboard');
+   currentState='coming_soon';
+   await page.locator('.dashboard-actions').getByRole('link',{name:'Careers',exact:true}).click();
+   await page.getByRole('heading',{name:'AI EARN Careers is coming soon'}).waitFor();
+   assert.equal(await page.getByRole('navigation',{name:'Careers sections'}).count(),0);
+   assert.equal(await page.getByRole('heading',{name:'Total Diamond balance'}).count(),0);
+   assert.equal(await page.getByRole('link',{name:'Explore AI EARN Careers'}).count(),1);
+   await page.reload();
+   await page.getByRole('heading',{name:'AI EARN Careers is coming soon'}).waitFor();
+   currentState='maintenance';
+   await page.goto(origin+'/careers/workspace');
+   await page.getByRole('heading',{name:'Careers is under maintenance'}).waitFor();
+   assert.equal(await page.getByRole('navigation',{name:'Careers sections'}).count(),0);
   }finally{await context.close();}
  }
 }finally{await browser.close();}

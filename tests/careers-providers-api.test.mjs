@@ -45,20 +45,25 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
   let aal2 = true;
   let signedIn = true;
   let quotaAllowed = true;
+  let adminError = null;
+  let persistedSettings = { ...config };
   const stubs = {
     'server-only': {},
     'next/cache': { revalidateTag() {} },
     '@/lib/admin/auth': {
+      adminDbConfig: () => ({ url: 'https://careers-fixture.supabase.co', key: 'fixture-only', configured: true }),
       getManagementContext: async () => ({ userId: user, role: 'super_admin', aal2 }),
       isSuperAdmin: (context) => context?.role === 'super_admin',
       noStoreHeaders: () => ({ 'Cache-Control': 'no-store' }),
       adminRpc: async (name, args) => {
         calls.push({ name, args });
         if (name === 'careers_admin') {
+          if (adminError) throw adminError;
           if (args.p_config) Object.assign(providers, {
             jooble: args.p_config.jooble_enabled, himalayas: args.p_config.himalayas_enabled,
           });
-          return {};
+          if (args.p_config) persistedSettings = { ...args.p_config, revision: args.p_config.revision + 1 };
+          return { settings: persistedSettings, stats: { state: persistedSettings.state, registrations: 0 }, operations: [], providers: [], reviews: [] };
         }
         if (name === 'careers_begin') return { id: operation, state: 'reserved', lease };
         if (name === 'careers_provider_request') return { allowed: quotaAllowed };
@@ -68,6 +73,7 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
     },
     '@/lib/public-api': { requireUser: async () => signedIn ? user : null },
     '@/lib/security/request-origin': { isAllowedMutationOrigin: () => isTrustedOrigin },
+    '@/lib/supabase/server-auth': { requestCorrelationId: () => '11111111-1111-4111-8111-111111111111' },
     '@/lib/careers/ai': {},
     '@/lib/careers/server': {
       careersRead: async (_id, section) => ({ state, providers, requestTimeout: 4500,
@@ -123,10 +129,29 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
   aal2 = true;
   const settings = await save();
   assert.equal(settings.status, 200);
-  assert.deepEqual((await settings.json()).configuration, {
+  const saved = await settings.json();
+  assert.deepEqual(saved.configuration, {
     jooble: { configured: true }, himalayas: { configured: true },
   });
+  assert.equal(saved.settings.state, 'live');
+  assert.equal(saved.settings.revision, 2);
   assert.ok(calls.some(({ name, args }) => name === 'careers_admin' && args.p_config.jooble_enabled && args.p_config.himalayas_enabled));
+  const refreshed = await admin.GET(request('admin/careers'));
+  assert.equal(refreshed.status, 200);
+  assert.equal((await refreshed.json()).settings.state, 'live');
+
+  const databaseFailure = Object.assign(new Error('internal database detail must not be returned'), { status: 404, databaseCode: 'PGRST202' });
+  adminError = databaseFailure;
+  const oldError = console.error;
+  console.error = () => {};
+  try {
+    const failure = await admin.GET(request('admin/careers'));
+    assert.equal(failure.status, 503);
+    const body = await failure.json();
+    assert.equal(body.code, 'CAREERS_ADMIN_RPC_UNAVAILABLE');
+    assert.equal(body.requestId, '11111111-1111-4111-8111-111111111111');
+    assert.doesNotMatch(JSON.stringify(body), /internal database detail/);
+  } finally { console.error = oldError; adminError = null; }
 
   const available = await careers.GET(request('careers'));
   assert.deepEqual((await available.json()).providers, { jooble: true, himalayas: true });
