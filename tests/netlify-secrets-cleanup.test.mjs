@@ -26,3 +26,12 @@ test('removes only the local env file staged inside the Next.js server handler',
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('environment example keeps secret-named settings blank', () => {
+  const example = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
+  for (const [index, line] of example.split(/\r?\n/).entries()) {
+    const match = line.match(/^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.*)$/);
+    if (!match || !/(KEY|SECRET|TOKEN|PASSWORD|PRIVATE|CREDENTIAL|ADMIN_EMAIL)/i.test(match[1])) continue;
+    assert.equal(match[2].trim(), '', `secret-like setting ${match[1]} must have no example value on line ${index + 1}`);
+  }
+});
