@@ -216,6 +216,10 @@ try {
 
   file('tests/sql/universal_stake_before.sql');
   sql(consolidationSql);
+  assert.equal(sql("select has_function_privilege('service_role','public.diamond_flip_finalize(uuid)','execute')"),'f');
+  file(migrationPath+'202611250001_diamond_flip_round_recovery.sql');
+  file('tests/sql/diamond_flip_round_recovery.sql');
+  console.log('PASS Diamond Flip settlement grants, ownership, recovery replay, and Stake reconciliation');
   file('tests/sql/universal_stake_consolidation.sql');
   sql(`
     create function public.mask_public_username(p_username text) returns text

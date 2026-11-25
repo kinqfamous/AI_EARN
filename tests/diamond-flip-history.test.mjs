@@ -6,13 +6,6 @@ const endpoint = await readFile(new URL('../src/app/api/diamond-flip/history/rou
 const migration = await readFile(new URL('../supabase/migrations/202611230003_diamond_flip_recent_history.sql', import.meta.url), 'utf8');
 const page = await readFile(new URL('../src/components/diamond-flip/DiamondFlipPage.tsx', import.meta.url), 'utf8');
 const css = await readFile(new URL('../src/components/diamond-flip/DiamondFlip.module.css', import.meta.url), 'utf8');
-const scheduled = await readFile(new URL('../netlify/functions/diamond-flip-scheduled.mjs', import.meta.url), 'utf8');
-const api = await readFile(new URL('../src/app/api/diamond-flip/route.ts', import.meta.url), 'utf8');
-
-test('fallback worker runs every minute while normal acceptance still finalizes immediately', () => {
-  assert.match(scheduled, /schedule: '\* \* \* \* \*'/);
-  assert.match(api, /diamond_flip_accept[\s\S]*?diamond_flip_finalize/);
-});
 
 test('Diamond Flip history uses stable server-side ten-row cursor pagination', () => {
   assert.match(migration, /where f\.status in \('accepted', 'completed'\)/);
@@ -35,8 +28,8 @@ test('history is lazy-loaded in an inline accordion with verified results and re
   assert.match(page, /View Recent Game History/);
   assert.doesNotMatch(page, /Settlement pending[\s\S]*Your wager has been accepted/);
   assert.match(page, /row\.status==='accepted'\?\s*<strong className=\{styles\.historyPending\}>Pending settlement/);
-  assert.match(page, /const trackedFlipId=pendingFlipRef\.current\?\.id/);
-  assert.match(page, /if\(completed\)[\s\S]*?setResult\(completed\)/);
+  assert.match(page, /next\.flips\.find\(f => f\.id === tracked\.id\)/);
+  assert.match(page, /resolveRound\(tracked\.id, \{ status: round\.status, flip: round \}\)/);
   assert.match(page, /Payout: \{fmt\(row\.payout/);
   assert.match(page, /Net result: \{BigInt\(row\.netResult/);
   assert.match(page, /aria-expanded=\{historyOpen\} aria-controls="diamond-flip-history-panel"/);

@@ -55,93 +55,55 @@ test('Earn More uses a compact, flat coin icon and keeps Diamond Flip terms acce
   assert.match(earnMore, /earn-activity-grid/);
 });
 
-test('original processing animation and safe unresolved wager recovery are restored', () => {
-  assert.match(page, /type FlipPhase = 'idle'\|'processing'\|'uncertain'/);
-  assert.match(page, /setFlipPhase\('processing'\);setStatusCheckReady\(false\)/);
-  assert.match(page, /motion=\{animating\?'settled':flipPhase==='processing'\?'showcase':'select'\}/);
-  assert.match(page, /pending&&flipPhase==='uncertain'&&/);
-  assert.match(page, /pending\?'Processing your flip…':'Submitting your flip…'/);
-  assert.match(page, /response\.status==='completed'&&response\.flip/);
-  assert.match(page, /response\.status==='accepted'[\s\S]*?attempts<6/);
-  assert.match(page, /response\.status==='not_found'&&attempts<6/);
-  assert.match(page, /pollTimer\.current=setTimeout\(check,1200\)/);
-  assert.match(page, /pollTimer\.current=setTimeout\(check,2000\)/);
-  assert.match(page, /next\.flips\.find\(f=>f\.status==='accepted'&&!confirmedFlipIds\.current\.has\(f\.id\)\)/);
-  assert.match(page, /sequence!==statusSequence\.current/);
-  assert.match(page, /pending&&flipPhase==='uncertain'&&[\s\S]*Recover the same flip/);
+test('processing animation is bounded and accepted wagers can recover automatically', () => {
+  assert.match(page, /const flipAnimationMs = 2400/);
+  assert.match(page, /setAnimating\(false\);\s*\}, flipAnimationMs\)/);
+  assert.match(page, /pending&&animating&&[\s\S]*Processing your flip…/);
+  assert.match(page, /pending&&!animating&&[\s\S]*Your wager was accepted\. The result is pending\./);
+  assert.match(page, /response\.status === 'accepted' && !recoveryAttempted[\s\S]*?await recover\(/);
+  assert.match(page, /action:'recover',id:pending\.id/);
+  assert.match(page, /attempts < statusAttempts[\s\S]*?else setCheckMode\(null\)/);
+  assert.match(page, /onClick=\{\(\)=>\{setError\(''\);setCheckMode\('recover'\);\}\}/);
   assert.match(page, /document\.addEventListener\('visibilitychange',onVisibility\)/);
-  assert.match(page, /checking\|\|document\.visibilityState!=='visible'/);
-  assert.match(page, /state\.pendingFlips\.length>0/);
-  assert.doesNotMatch(page, /pendingNotice|pendingStable|backendAccepted/);
+  assert.match(page, /document\.visibilityState !== 'visible'/);
+  assert.match(page, /controller\.abort\(\);\s*clearTimeout\(retry\)/);
 });
 
-test('wager confirmation retains the original identifier and server-result sequence', () => {
-  const start = page.indexOf('const submitFlip=');
+test('submission persists the prepared wager before sending it and recovery reuses it', () => {
+  const start = page.indexOf('const submitFlip =');
   const end = page.indexOf('const liquidity=', start);
-  const submit = page.slice(start, end);
   assert.ok(start >= 0 && end > start);
-  assert.ok(submit.indexOf("setFlipPhase('processing')") < submit.indexOf('await flipPost'));
-  assert.ok(submit.indexOf('setPending(payload)') < submit.indexOf('await flipPost'));
-  assert.match(submit, /const acknowledgement=await flipPost<\{id:string;pending:boolean\}>\(payload\)/);
-  assert.match(submit, /setStatusCheckReady\(acknowledgement\.id===payload\.id&&acknowledgement\.pending===false\?'settled':true\)/);
-  assert.match(page, /if\(statusCheckReady==='settled'\)void check\(\);\s*else pollTimer\.current=setTimeout\(check,1200\)/);
-  assert.doesNotMatch(submit, /accepted\.flip|setResult\(accepted/);
-  assert.ok(submit.indexOf('await flipPost') < submit.indexOf('void load()'));
-  assert.match(page, /motion=\{animating\?'settled':flipPhase==='processing'\?'showcase':'select'\}/);
+  const submit = page.slice(start, end);
+  assert.match(submit, /if \(!prepared \|\| pendingFlipRef\.current \|\| submitting\.current\) return/);
+  assert.match(submit, /id:prepared\.id/);
+  assert.match(submit, /if \(!persistPending\(payload\)\)[\s\S]*?setPending\(payload\)[\s\S]*?submitRound\(payload\)/);
+  assert.match(page, /manualRecovery && response\.status === 'prepared' && pending\.originalObserved !== false[\s\S]*?submitRound\(pending, signal\)/);
+  assert.match(page, /const round = readPending\(\)/);
+  assert.match(page, /\['localStorage', 'sessionStorage'\] as const/);
 });
 
-test('only the tracked wager can resolve from a snapshot and late status responses are ignored', () => {
-  assert.match(page, /if\(!trackedFlipId&&accepted\)/);
-  assert.match(page, /next\.flips\.find\(f=>f\.id===trackedFlipId&&f\.status==='completed'&&!confirmedFlipIds\.current\.has\(f\.id\)\)/);
-  assert.match(page, /const response=await flipApi[\s\S]*?if\(confirmedFlipIds\.current\.has\(id\)\)return;\s*if\(response\.status==='completed'/);
+test('only the tracked wager can set the result and a late response cannot replace it', () => {
+  assert.match(page, /if \(!mounted\.current \|\| pendingFlipRef\.current\?\.id !== id\) return false/);
+  assert.match(page, /response\.status === 'completed' && response\.flip\?\.id === id && response\.flip\.status === 'completed'/);
+  assert.match(page, /response\.flip\.outcome === 'heads' \|\| response\.flip\.outcome === 'tails'[\s\S]*?setResult\(response\.flip\)/);
+  assert.match(page, /if \(response\.id !== round\.id\) return/);
+  assert.match(page, /controller\.signal\.aborted \|\| resolveRound\(pending\.id, response\)/);
+  assert.match(page, /setResult\(response\.flip\)[\s\S]*?pendingFlipRef\.current = null/);
 });
 
-test('verified results alone set the final face and both win and loss use the same server outcome', () => {
-  assert.match(page, /response\.status==='completed'&&response\.flip[\s\S]*?setResult\(response\.flip\)/);
-  assert.match(page, /face=\{result\?\.outcome\|\|choice\}/);
-  assert.match(page, /result\.outcome===result\.choice\?/);
+test('a rejected submission only clears after abandonment confirms expiry', () => {
+  assert.match(page, /rejectionCodes\.has\(cause\.code\)[\s\S]*?action:'abandon',id:round\.id[\s\S]*?resolveRound\(round\.id, response, cause\.message\)/);
+  assert.match(page, /response\.status === 'expired'[\s\S]*?clearPending\(id\)/);
+  assert.match(page, /if \(result && !animating\) clearPending\(result\.id\)/);
+});
+
+test('the verified outcome controls the final face and losing flips show the recorded wager', () => {
+  assert.match(page, /face=\{result\?\.outcome\|\|pending\?\.choice\|\|choice\}/);
   assert.match(page, /result\?\.status==='completed'&&result\.outcome&&!animating/);
-  assert.doesNotMatch(page, /Math\.random\(\).*outcome|outcome\s*=\s*choice/);
-  assert.match(page, /setTimeout\(\(\)=>\{timer\.current=null;setAnimating\(false\);\},2400\)/);
-});
-
-test('rejection, lost acknowledgement, duplicate taps, stale responses, and refresh keep the same wager safe', () => {
-  assert.match(page, /if\(inFlight\.current\)return/);
-  assert.match(page, /if\(cause instanceof FlipApiError&&cause\.requestRejected\)[\s\S]*?setFlipPhase\('idle'\)[\s\S]*?throw cause/);
-  assert.match(page, /setStatusCheckReady\(true\);throw cause/);
-  assert.match(page, /localStorage\.setItem\(storageKey\(pendingKey\),JSON\.stringify\(payload\)\)/);
-  assert.match(page, /const payload:PendingFlip=body\|\|\{action:'flip',id:prepared!\.id/);
-  assert.match(page, /sequence!==statusSequence\.current/);
-  assert.match(page, /if\(stopped\|\|sequence!==statusSequence\.current\|\|!mounted\.current\)return/);
-  assert.match(page, /localStorage\.getItem\(storageKey\(pendingKey\)\)\|\|sessionStorage\.getItem\(storageKey\(pendingKey\)\)/);
-  assert.match(page, /if\(timer\.current\)clearTimeout\(timer\.current\)/);
-  assert.match(page, /return\(\)=>\{stopped=true;document\.removeEventListener\('visibilitychange',onVisibility\);if\(pollTimer\.current\)clearTimeout\(pollTimer\.current\);\}/);
+  assert.match(page, /result\.outcome===result\.choice\?<[\s\S]*?Fee burned: \{fmt\(result\.fee\)\} ◆/);
+  assert.match(page, /<b>You lost!<\/b><span>\{`Lost \$\{fmt\(result\.wager\)\} ◆`\}<\/span>/);
   assert.match(page, /prefers-reduced-motion: reduce/);
-});
-
-test('fairness verification notification is absent while settlement and recovery statuses remain', () => {
-  assert.doesNotMatch(page, /Fairness verified: proof, payout and original saved commitment receipt match\./);
+  assert.doesNotMatch(page, /Math\.random\(\).*outcome|outcome\s*=\s*choice/);
   assert.doesNotMatch(page, /verificationNotice|setVerificationNotice|verifyAcceptedFlip/);
-  assert.doesNotMatch(page, /<th>Fairness<\/th>|>Verify<\/button>/);
-  assert.match(page, /const onVisibility=\(\)=>\{if\(document\.visibilityState==='visible'[\s\S]*?void check\(\);\}/);
-  assert.match(page, /if\(response\.status==='completed'&&response\.flip\)[\s\S]*?setResult\(response\.flip\)/);
-  assert.match(page, /setFlipPhase\('uncertain'\)/);
-  assert.match(page, /pending&&flipPhase==='uncertain'[\s\S]*Check result/);
-  assert.match(page, /pending\?'Processing your flip…':'Submitting your flip…'/);
-  assert.doesNotMatch(page, /Your wager was accepted\. The result is processing\./);
-  assert.doesNotMatch(page, /Settlement pending|pendingNotice|pendingStable/);
   assert.match(page, /diamond-flip-receipt/);
-});
-
-test('losing flips show only the server-recorded wager and preserve prior outcomes when selection changes',()=>{
-  assert.match(page,/result\?\.status==='completed'&&result\.outcome&&!animating/);
-  assert.match(page,/<b>You lost!<\/b><span>\{`Lost \$\{fmt\(result\.wager\)\} ◆`\}<\/span>/);
-  assert.match(page,/result\.outcome===result\.choice\?<[\s\S]*?Fee burned: \{fmt\(result\.fee\)\} ◆/);
-  assert.doesNotMatch(page,/:<><b>You lost!<\/b>[\s\S]*?Fee burned/);
-  assert.match(page,/onClick=\{\(\)=>setChoice\(side\)\}/);
-  assert.match(page,/onChange=\{e=>setWager\(e\.target\.value\.replace\(\/\\D\/g,''\)\)\}/);
-  assert.match(page,/response\.status==='completed'&&response\.flip[\s\S]*?setResult\(response\.flip\)/);
-  assert.doesNotMatch(page,/accepted\.flip/);
-  assert.match(page,/void load\(\)\.catch\(\(\)=>\{\}\)/);
-  assert.match(css,/\.loss \{ color:var\(--text-primary\); background:var\(--surface-raised\)/);
 });

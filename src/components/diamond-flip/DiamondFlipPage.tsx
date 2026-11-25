@@ -19,10 +19,42 @@ type RecentFlip = { id:string; username:string; game:'Diamond Flip'; wager:strin
 type RecentFlipPage = { results:RecentFlip[]; hasMore:boolean; nextCursor:string|null };
 type LiquidityPayload = { action:'deposit'|'withdraw'|'mode'; key:string; amount:string; auto:boolean; preferenceRevision?:string };
 type TermsIntent = 'flip'|'deposit'|'reinvest'|'read';
-type FlipPhase = 'idle'|'processing'|'uncertain';
+type RoundResponse = { status: string; flip?: Flip };
+type CheckMode = 'automatic' | 'recover';
+const flipAnimationMs = 2400;
+const statusAttempts = 4;
+const rejectionCodes = new Set(['DIAMOND_FLIP_REQUEST_REJECTED', 'FEE_CONFIRMATION_STALE', 'TERMS_VERSION_STALE', 'INVALID_WAGER']);
 const pendingKey = 'diamond-flip-pending-v1';
 const storageKey = (kind: string) => `${kind}:${getAuthSession()?.user.id || 'signed-out'}`;
 const globalAmount = (value?: string) => value !== undefined && /^\d+$/.test(value) ? fmt(value) : '—';
+
+function persistPending(round: PendingFlip) {
+ const key = storageKey(pendingKey);
+ let saved = false;
+ for (const kind of ['localStorage', 'sessionStorage'] as const) {
+  try { window[kind].setItem(key,JSON.stringify(round)); saved = true; } catch {}
+ }
+ return saved;
+}
+function readPending() {
+ const key = storageKey(pendingKey);
+ for (const kind of ['localStorage', 'sessionStorage'] as const) {
+  try {
+   const value = window[kind].getItem(key);
+   if (value) return JSON.parse(value) as PendingFlip;
+  } catch {}
+ }
+ return null;
+}
+function clearPending(id: string) {
+ const key = storageKey(pendingKey);
+ for (const kind of ['localStorage', 'sessionStorage'] as const) {
+  try {
+   const value = window[kind].getItem(key);
+   if (value && JSON.parse(value).id === id) window[kind].removeItem(key);
+  } catch {}
+ }
+}
 
 export function DiamondFlipPage({ view = 'game', embedded = false }: { view?: 'game'|'liquidity'; embedded?: boolean }) {
  const [data,setData] = useState<FlipSnapshot|null>(null), [error,setError] = useState(''), [notice,setNotice] = useState('');
@@ -30,25 +62,46 @@ export function DiamondFlipPage({ view = 'game', embedded = false }: { view?: 'g
  const [auto,setAuto] = useState(true), [busy,setBusy] = useState(false), [clock,setClock] = useState(Date.now()), [offset,setOffset] = useState(0), [page,setPage] = useState(0);
  const [confirm,setConfirm] = useState<'flip'|'deposit'|'withdraw'|'claim'|null>(null), [prepared,setPrepared] = useState<{id:string;commitment:string;feeBps:number;protocol:'diamond-flip:v1'}|null>(null);
  const [result,setResult] = useState<Flip|null>(null), [animating,setAnimating] = useState(false), [pending,setPending] = useState<PendingFlip|null>(null);
- const pendingFlipRef=useRef<PendingFlip|null>(null);pendingFlipRef.current=pending;
- const [flipPhase,setFlipPhase] = useState<FlipPhase>('idle');
- const [statusCheckReady,setStatusCheckReady] = useState<boolean | 'settled'>(false);
+ const pendingFlipRef = useRef<PendingFlip|null>(null);
+ const [checkMode,setCheckMode] = useState<CheckMode|null>(null);
+ const [wagerAccepted,setWagerAccepted] = useState(false);
  const [historyOpen,setHistoryOpen] = useState(false), [historyPage,setHistoryPage] = useState(1), [historyPages,setHistoryPages] = useState<Record<number,RecentFlipPage>>({}), [historyCursors,setHistoryCursors] = useState<Record<number,string|null>>({1:null}), [historyLoading,setHistoryLoading] = useState(false), [historyError,setHistoryError] = useState('');
  const [claimQuote,setClaimQuote] = useState<ClaimQuote|null>(null), [pendingClaim,setPendingClaim] = useState<string|null>(null);
  const [pendingLiquidity,setPendingLiquidity] = useState<LiquidityPayload|null>(null);
  const [termsOpen,setTermsOpen] = useState(false), [termsChecked,setTermsChecked] = useState(false), [termsIntent,setTermsIntent] = useState<TermsIntent>('read');
  const preferenceDirty=useRef(false),preferenceBase=useRef<string|null>(null);
  const [preferenceConflict,setPreferenceConflict]=useState(false);
- const latest = useRef<FlipSnapshot|null>(null), initialized = useRef(false);
+ const latest = useRef<FlipSnapshot|null>(null);
  useEffect(()=>{setTermsChecked(false);},[data?.terms.version]);
  const fetching = useRef<{page:number;promise:Promise<FlipSnapshot>}|null>(null), fetchSequence = useRef(0);
  const inFlight = useRef(false), timer = useRef<ReturnType<typeof setTimeout>|null>(null), mounted = useRef(true);
- const confirmedFlipIds = useRef(new Set<string>()), statusSequence = useRef(0);
+ const confirmedFlipIds = useRef(new Set<string>());
+ const submitting = useRef<string|null>(null);
  const historyRequest = useRef(false), historyRequestSequence = useRef(0), historyController = useRef<AbortController|null>(null), historyRefreshQueued = useRef(false);
- const pollTimer = useRef<ReturnType<typeof setTimeout>|null>(null);
  const liquidityKey = useRef<{signature:string;key:string}|null>(null);
- const load = useCallback(async () => {
-   if(fetching.current?.page===page)return fetching.current.promise;
+ const resolveRound = useCallback((id: string, response: RoundResponse, rejection?: string) => {
+   if (!mounted.current || pendingFlipRef.current?.id !== id) return false;
+   if (response.status === 'accepted') setWagerAccepted(true);
+   if (response.status === 'completed' && response.flip?.id === id && response.flip.status === 'completed' &&
+       (response.flip.outcome === 'heads' || response.flip.outcome === 'tails')) {
+    confirmedFlipIds.current.add(id);
+    setResult(response.flip);
+    setError('');
+    setNotice('');
+   } else if (response.status === 'expired') {
+    clearPending(id);
+    setNotice('This wager was never accepted. No Diamonds were charged.');
+    if (rejection) setError(rejection);
+   } else {
+    return false;
+   }
+   pendingFlipRef.current = null;
+   setPending(null);
+   setCheckMode(null);
+   return true;
+ },[]);
+ const load = useCallback(async (fresh = false) => {
+   if(!fresh && fetching.current?.page===page)return fetching.current.promise;
    const sequence=++fetchSequence.current;
    const promise=(async()=>{
    const next = await flipApi<FlipSnapshot>(`/api/diamond-flip?page=${page}`);
@@ -57,60 +110,142 @@ export function DiamondFlipPage({ view = 'game', embedded = false }: { view?: 'g
    if(!preferenceDirty.current){setAuto(next.position.autoReinvest);preferenceBase.current=next.position.preferenceRevision;}
    else if(preferenceBase.current!==next.position.preferenceRevision){setPreferenceConflict(true);}
    latest.current = next;
-   initialized.current=true;
-   const trackedFlipId=pendingFlipRef.current?.id;
-   const accepted=next.flips.find(f=>f.status==='accepted'&&!confirmedFlipIds.current.has(f.id));
-   if(!trackedFlipId&&accepted){setPending(current=>current||{action:'flip',id:accepted.id,choice:accepted.choice,wager:accepted.wager,feeBps:accepted.feeBps,clientSeed:accepted.client_seed,commitment:accepted.commitment,protocol:'diamond-flip:v1',originalObserved:false});setStatusCheckReady(true);setFlipPhase(current=>current==='uncertain'?'uncertain':'processing');}
-   const completed=next.flips.find(f=>f.id===trackedFlipId&&f.status==='completed'&&!confirmedFlipIds.current.has(f.id));
-   if(completed){
-    confirmedFlipIds.current.add(completed.id);window.dispatchEvent(new Event('diamond-flip-result-confirmed'));setPending(current=>current?.id===completed.id?null:current);setFlipPhase('idle');setError('');setNotice('');
-    localStorage.removeItem(storageKey(pendingKey));sessionStorage.removeItem(storageKey(pendingKey));setResult(completed);const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;setAnimating(!reduced);if(!reduced){if(timer.current)clearTimeout(timer.current);timer.current=setTimeout(()=>{timer.current=null;setAnimating(false);},2400);}
+   const tracked = pendingFlipRef.current;
+   if (view === 'game' && tracked) {
+    const round = next.flips.find(f => f.id === tracked.id);
+    if (round) resolveRound(tracked.id, { status: round.status, flip: round });
+   } else if (view === 'game') {
+    const accepted = next.flips.find(f => f.status === 'accepted' && !confirmedFlipIds.current.has(f.id));
+    if (accepted) {
+     const round: PendingFlip = { action:'flip', id:accepted.id, choice:accepted.choice, wager:accepted.wager,
+       feeBps:accepted.feeBps, clientSeed:accepted.client_seed, commitment:accepted.commitment,
+       protocol:'diamond-flip:v1', originalObserved:false };
+     persistPending(round);
+     pendingFlipRef.current = round;
+     setPending(round);
+     setWagerAccepted(true);
+     setCheckMode('automatic');
+    }
    }
    setData(next); setOffset(Date.parse(next.serverTime)-Date.now());
    return next;
    })();
    fetching.current={page,promise};
    try{return await promise;}finally{if(fetching.current?.promise===promise)fetching.current=null;}
- },[page]);
+ },[page,resolveRound,view]);
  useEffect(()=>{
    mounted.current=true; let stopped=false;
    const refresh=()=>{if(!stopped&&document.visibilityState==='visible'&&!inFlight.current)void load().catch(e=>setError(e.message));};
    refresh();
    const interval=setInterval(()=>{const state=latest.current;if(state&&(state.state==='coming_soon'||state.pendingFlips.length>0||state.withdrawals.some(w=>w.status!=='completed')))refresh();},15000);
    document.addEventListener('visibilitychange',refresh);
-   try{const value=localStorage.getItem(storageKey(pendingKey))||sessionStorage.getItem(storageKey(pendingKey));if(value){setPending(JSON.parse(value));setFlipPhase('processing');setStatusCheckReady(true);}}catch{/* Server history remains authoritative. */}
    try{const value=sessionStorage.getItem(storageKey('diamond-flip-liquidity-v1'));if(value){const previous=JSON.parse(value) as LiquidityPayload;setPendingLiquidity(previous);liquidityKey.current={signature:JSON.stringify({action:previous.action,amount:previous.amount,mode:previous.auto}),key:previous.key};}}catch{/* Authenticated history can recover a completed operation. */}
    try{const id=sessionStorage.getItem(storageKey('diamond-flip-claim-v1'));if(id)setPendingClaim(id);}catch{/* Completed claims remain in authenticated history. */}
    return()=>{stopped=true;mounted.current=false;clearInterval(interval);document.removeEventListener('visibilitychange',refresh);};
  },[load]);
- useEffect(()=>{
-  if(!pending||flipPhase!=='processing'||!statusCheckReady)return;
-  const id=pending.id, sequence=++statusSequence.current;let stopped=false,attempts=0,checking=false;
-  const check=async()=>{
-   if(stopped||sequence!==statusSequence.current||!mounted.current||checking||document.visibilityState!=='visible'||confirmedFlipIds.current.has(id))return;
-   checking=true;
-   attempts++;
-   try{
-    const response=await flipApi<{status:string;flip?:Flip}>(`/api/diamond-flip?flipId=${encodeURIComponent(id)}`);
-    if(stopped||sequence!==statusSequence.current||!mounted.current)return;
-    if(confirmedFlipIds.current.has(id))return;
-    if(response.status==='completed'&&response.flip){confirmedFlipIds.current.add(id);window.dispatchEvent(new Event('diamond-flip-result-confirmed'));setError('');setNotice('');setResult(response.flip);setPending(null);setFlipPhase('idle');localStorage.removeItem(storageKey(pendingKey));sessionStorage.removeItem(storageKey(pendingKey));const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;setAnimating(!reduced);if(!reduced){if(timer.current)clearTimeout(timer.current);timer.current=setTimeout(()=>{timer.current=null;setAnimating(false);},2400);}return;}
-    if(response.status==='expired'){setPending(null);setFlipPhase('idle');localStorage.removeItem(storageKey(pendingKey));sessionStorage.removeItem(storageKey(pendingKey));setNotice('The request was not accepted. No wager was charged.');return;}
-    if(response.status==='not_found'&&attempts<6){pollTimer.current=setTimeout(check,2000);return;}
-    if(response.status==='accepted'&&attempts<6){setError('');setNotice('');pollTimer.current=setTimeout(check,2000);return;}
-    setNotice('');setFlipPhase('uncertain');
-   }catch{
-    if(stopped||sequence!==statusSequence.current||!mounted.current||confirmedFlipIds.current.has(id))return;
-    if(attempts<6){pollTimer.current=setTimeout(check,2000);return;}
-    setNotice('');setFlipPhase('uncertain');
-   }finally{checking=false;}
+ useEffect(() => {
+  if (view !== 'game') return;
+  const round = readPending();
+  if (!round || confirmedFlipIds.current.has(round.id) || pendingFlipRef.current) return;
+  pendingFlipRef.current = round;
+  setPending(round);
+  setCheckMode('automatic');
+ },[view]);
+
+ const submitRound = useCallback(async (round: PendingFlip, signal?: AbortSignal) => {
+  if (submitting.current || pendingFlipRef.current?.id !== round.id) return;
+  submitting.current = round.id;
+  try {
+   const response = await flipPost<RoundResponse & {id:string;pending:boolean}>(round, signal);
+   if (response.id !== round.id) return;
+   if (!resolveRound(round.id, response) && mounted.current && pendingFlipRef.current?.id === round.id) {
+    setWagerAccepted(true);
+    void load(true).catch(() => {});
+   }
+  } catch (cause) {
+   if (cause instanceof FlipApiError && mounted.current && pendingFlipRef.current?.id === round.id) {
+    if (rejectionCodes.has(cause.code)) {
+     try {
+      const response = await flipPost<RoundResponse>({action:'abandon',id:round.id}, signal);
+      resolveRound(round.id, response, cause.message);
+     } catch {}
+    } else if (cause.code === 'AUTH_REQUIRED' || cause.code === 'INVALID_ORIGIN') {
+     setError(cause.message);
+    }
+   }
+  } finally {
+   submitting.current = null;
+  }
+ },[load,resolveRound]);
+
+ useEffect(() => {
+  if (!pending || !checkMode) return;
+  const controller = new AbortController();
+  let retry: ReturnType<typeof setTimeout>;
+  let attempts = 0;
+  let checking = false;
+  let recoveryAttempted = false;
+  const recover = (signal: AbortSignal) => {
+   recoveryAttempted = true;
+   return flipPost<RoundResponse>({action:'recover',id:pending.id}, signal);
   };
-  const onVisibility=()=>{if(document.visibilityState==='visible'){if(pollTimer.current)clearTimeout(pollTimer.current);void check();}};
+  const check = async () => {
+   if (controller.signal.aborted || checking || attempts >= statusAttempts ||
+       pendingFlipRef.current?.id !== pending.id || document.visibilityState !== 'visible') return;
+   checking = true;
+   attempts++;
+   try {
+    const signal = AbortSignal.any([controller.signal,AbortSignal.timeout(5000)]);
+    const manualRecovery = checkMode === 'recover' && attempts === 1;
+    const response = manualRecovery
+     ? await recover(signal)
+     : await flipApi<RoundResponse>(`/api/diamond-flip?flipId=${encodeURIComponent(pending.id)}`, {signal});
+    if (controller.signal.aborted || resolveRound(pending.id, response)) return;
+    if (pendingFlipRef.current?.id !== pending.id) return;
+    if (response.status === 'accepted' && !recoveryAttempted) {
+     const recovered = await recover(AbortSignal.any([controller.signal,AbortSignal.timeout(5000)]));
+     if (!controller.signal.aborted) resolveRound(pending.id, recovered);
+    } else if (manualRecovery && response.status === 'prepared' && pending.originalObserved !== false) {
+     await submitRound(pending, signal);
+    }
+   } catch (cause) {
+    if (checkMode === 'recover' && attempts === 1 && cause instanceof FlipApiError &&
+        !controller.signal.aborted && pendingFlipRef.current?.id === pending.id) {
+     setError(cause.message);
+    }
+   } finally {
+    checking = false;
+    if (!controller.signal.aborted && pendingFlipRef.current?.id === pending.id) {
+     if (attempts < statusAttempts) retry = setTimeout(check,1500);
+     else setCheckMode(null);
+    }
+   }
+  };
+  const onVisibility = () => {
+   if (document.visibilityState === 'visible') {
+    clearTimeout(retry);
+    void check();
+   }
+  };
   document.addEventListener('visibilitychange',onVisibility);
-  if(statusCheckReady==='settled')void check();
-  else pollTimer.current=setTimeout(check,1200);
-  return()=>{stopped=true;document.removeEventListener('visibilitychange',onVisibility);if(pollTimer.current)clearTimeout(pollTimer.current);};
- },[pending,flipPhase,statusCheckReady]);
+  if (checkMode === 'recover') void check();
+  else retry = setTimeout(check,1200);
+  return () => {
+   controller.abort();
+   clearTimeout(retry);
+   document.removeEventListener('visibilitychange',onVisibility);
+  };
+ },[pending,checkMode,resolveRound,submitRound]);
+
+ useEffect(() => {
+  if (!result) return;
+  window.dispatchEvent(new Event('diamond-flip-result-confirmed'));
+  window.dispatchEvent(new Event('diamond-wallet-changed'));
+  void load(true).catch(() => {});
+ },[result,load]);
+ useEffect(() => {
+  if (result && !animating) clearPending(result.id);
+ },[result,animating]);
  useEffect(()=>{const tick=setInterval(()=>{if(document.visibilityState==='visible')setClock(Date.now());},1000);return()=>clearInterval(tick);},[]);
  useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current);},[]);
  useEffect(()=>{if(!data)return;void flipPost({action:'view',version:data.availabilityVersion}).then(announceEarnMoreNotificationChange).catch(()=>{});},[data?.availabilityVersion]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -186,24 +321,41 @@ export function DiamondFlipPage({ view = 'game', embedded = false }: { view?: 'g
   setPrepared({...value,feeBps:data!.traderFeeBps});setConfirm('flip');
  });
  const beginFlip=()=>{if(!data?.termsAccepted){openTerms('flip');return;}void prepare();};
- const submitFlip=(body?:PendingFlip)=>void run(async()=>{
-  if(!body&&!prepared)return;
-  const bytes=crypto.getRandomValues(new Uint8Array(32));
-  const payload:PendingFlip=body||{action:'flip',id:prepared!.id,choice,wager,feeBps:prepared!.feeBps,commitment:prepared!.commitment,protocol:prepared!.protocol,originalObserved:true,clientSeed:Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};
-  localStorage.setItem(storageKey(pendingKey),JSON.stringify(payload));
-  if(payload.commitment&&payload.protocol&&payload.originalObserved!==false){const quoted=quoteWager(BigInt(payload.wager),BigInt(payload.feeBps));const receipt:AcceptedFlipReceipt={id:payload.id,commitment:payload.commitment,protocol:payload.protocol,clientSeed:payload.clientSeed,choice:payload.choice,wager:payload.wager,fee:quoted.fee.toString(),feeBps:payload.feeBps,netWager:quoted.netWager.toString()};const receiptKey=storageKey('diamond-flip-receipt')+':'+payload.id;if(!localStorage.getItem(receiptKey))localStorage.setItem(receiptKey,JSON.stringify(receipt));}
-  sessionStorage.setItem(storageKey(pendingKey),JSON.stringify(payload));pendingFlipRef.current=payload;setPending(payload);setFlipPhase('processing');setStatusCheckReady(false);setConfirm(null);setResult(null);if(timer.current)clearTimeout(timer.current);timer.current=null;setAnimating(false);
-  try{
-   const acknowledgement=await flipPost<{id:string;pending:boolean}>(payload);
-   setStatusCheckReady(acknowledgement.id===payload.id&&acknowledgement.pending===false?'settled':true);
-  }catch(cause){if(cause instanceof FlipApiError&&cause.requestRejected){setPending(null);setFlipPhase('idle');setStatusCheckReady(false);localStorage.removeItem(storageKey(pendingKey));sessionStorage.removeItem(storageKey(pendingKey));throw cause;}setStatusCheckReady(true);throw cause;}
-  setPage(0);
-  void load().catch(()=>{});
-  if(!confirmedFlipIds.current.has(payload.id)){
-   setFlipPhase('processing');
-   setNotice('');
+ const submitFlip = () => {
+  if (!prepared || pendingFlipRef.current || submitting.current) return;
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const payload: PendingFlip = {action:'flip',id:prepared.id,choice,wager,feeBps:prepared.feeBps,
+   commitment:prepared.commitment,protocol:prepared.protocol,originalObserved:true,
+   clientSeed:Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};
+  if (!persistPending(payload)) {
+   setError('Allow browser storage to keep your wager recoverable, then confirm again.');
+   return;
   }
- },false);
+  try {
+   const quoted = quoteWager(BigInt(wager),BigInt(prepared.feeBps));
+   const receipt: AcceptedFlipReceipt = {id:payload.id,commitment:prepared.commitment,protocol:prepared.protocol,
+    clientSeed:payload.clientSeed,choice,wager,fee:quoted.fee.toString(),feeBps:prepared.feeBps,netWager:quoted.netWager.toString()};
+   const key = storageKey('diamond-flip-receipt')+':'+payload.id;
+   if (!localStorage.getItem(key)) localStorage.setItem(key,JSON.stringify(receipt));
+  } catch {}
+  pendingFlipRef.current = payload;
+  setPending(payload);
+  setWagerAccepted(false);
+  setCheckMode('automatic');
+  setConfirm(null);
+  setPrepared(null);
+  setResult(null);
+  setError('');
+  setNotice('');
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+   setAnimating(true);
+   timer.current = setTimeout(() => {
+    timer.current = null;
+    setAnimating(false);
+   }, flipAnimationMs);
+  }
+  void submitRound(payload);
+ };
  const liquidity=(action:'deposit'|'withdraw'|'mode',amount='0',mode=auto,revision=preferenceBase.current||data?.position.preferenceRevision)=>void run(async()=>{
   const signature=JSON.stringify({action,amount,mode});
   if(liquidityKey.current?.signature!==signature)liquidityKey.current={signature,key:crypto.randomUUID()};
@@ -265,18 +417,21 @@ export function DiamondFlipPage({ view = 'game', embedded = false }: { view?: 'g
   {!eligible&&<p className="notice">New wagers and deposits are for paid subscribers. Existing liquidity, withdrawals, and claims remain accessible. <Link href="/premium">View memberships</Link></p>}
   <section className={styles.globalStats} aria-label="Global Diamond Flip statistics"><article><span>{data.stakeEnabled ? 'Game Liquidity' : 'Available Liquidity'}</span><strong>{globalAmount(data.stakeEnabled ? data.globalStats?.availableLiquidity : (data.globalStats?.legacyAvailableLiquidity ?? data.globalStats?.availableLiquidity))} ◆</strong></article><article><span>Total Diamonds Wagered</span><strong>{globalAmount(data.globalStats?.totalDiamondsWagered)} ◆</strong></article><article aria-label="Finalized Diamond Flip game fees burned"><span>Total Diamonds Burned</span><strong>{globalAmount(data.globalStats?.totalDiamondsBurned)} ◆</strong></article></section>
   <section className={`card ${styles.game}`}>
-   {data.state==='coming_soon'?<><GoldCoin motion="preview" size={170}/><h3>Coming Soon</h3><p>{data.launchAt?new Date(data.launchAt).toLocaleString():'Launch date to be announced.'}</p>{launchSeconds!==null&&<p className={styles.countdown}>{launchSeconds>0?countdownText(launchSeconds):'Checking launch availability…'}</p>}</>:<GoldCoin key={result?.id||pending?.id||'selection'} face={result?.outcome||choice} motion={animating?'settled':flipPhase==='processing'?'showcase':'select'} size={170}/>}
-   {flipPhase==='processing'&&<p className="help" role="status">{pending?'Processing your flip…':'Submitting your flip…'}</p>}
+   {data.state==='coming_soon'?<><GoldCoin motion="preview" size={170}/><h3>Coming Soon</h3><p>{data.launchAt?new Date(data.launchAt).toLocaleString():'Launch date to be announced.'}</p>{launchSeconds!==null&&<p className={styles.countdown}>{launchSeconds>0?countdownText(launchSeconds):'Checking launch availability…'}</p>}</>:<GoldCoin key={result?.id||pending?.id||'selection'} face={result?.outcome||pending?.choice||choice} motion={animating?'settled':result||pending?'still':'select'} size={170}/>}
+   {pending&&animating&&<p className="help" role="status">Processing your flip…</p>}
    {result?.status==='completed'&&result.outcome&&!animating&&<div className={`${styles.result} ${result.outcome===result.choice?styles.win:styles.loss}`} role="status">
     {result.outcome===result.choice?<><b>{`You won ${fmt(result.payout||'0')} diamonds.`}</b><span>{result.outcome} · Fee burned: {fmt(result.fee)} ◆</span></>
       :<><b>You lost!</b><span>{`Lost ${fmt(result.wager)} ◆`}</span></>}
    </div>}
-   {pending&&flipPhase==='uncertain'&&<div className="notice" role="status"><p>We couldn&apos;t confirm the status of this flip. Check or recover the same request before placing another wager.</p><button className="btn" disabled={busy} onClick={()=>{setStatusCheckReady(true);setFlipPhase('processing');setNotice('Checking the existing flip…');}}>Check again</button><button className="btn" disabled={busy} onClick={()=>{setStatusCheckReady(true);setFlipPhase('processing');submitFlip(pending);}}>Recover the same flip</button><button className="btn" disabled={busy} onClick={()=>void run(async()=>{const response=await flipPost<{status:string}>({action:'abandon',id:pending.id});if(response.status==='expired'){localStorage.removeItem(storageKey(pendingKey));sessionStorage.removeItem(storageKey(pendingKey));setPending(null);setFlipPhase('idle');setNotice('Unaccepted request cleared. No wager was charged.');}else {setStatusCheckReady(true);setFlipPhase('processing');setNotice('This wager was accepted and will settle normally.');}})}>Clear only if unaccepted</button><button className="btn" disabled={busy} onClick={()=>{setStatusCheckReady(true);setFlipPhase('processing');setNotice('Checking the existing flip…');}}>Check result</button></div>}
-   <div className={styles.choices}>{(['heads','tails'] as const).map(side=><button key={side} type="button" className={`${styles.side} ${choice===side?styles.selected:''}`} aria-pressed={choice===side} disabled={busy||animating||flipPhase!=='idle'||Boolean(pending)} onClick={()=>setChoice(side)}>{side==='heads'?'◇ Heads':'◇ Tails'}</button>)}</div>
+   {pending&&!animating&&<div className="notice">
+    <p role="status">{wagerAccepted?'Your wager was accepted. The result is pending.':'We’re still confirming this wager.'}</p>
+    <button type="button" className="btn" disabled={checkMode!==null} onClick={()=>{setError('');setCheckMode('recover');}}>{checkMode?'Checking status…':'Recover flip'}</button>
+   </div>}
+   <div className={styles.choices}>{(['heads','tails'] as const).map(side=><button key={side} type="button" className={`${styles.side} ${choice===side?styles.selected:''}`} aria-pressed={choice===side} disabled={busy||animating||Boolean(pending)} onClick={()=>setChoice(side)}>{side==='heads'?'◇ Heads':'◇ Tails'}</button>)}</div>
    <label className="field">Your wager (diamonds)<input className="input" inputMode="numeric" value={wager} onChange={e=>setWager(e.target.value.replace(/\D/g,''))}/></label>
    <p className="help">Maximum available wager: {fmt(data.maxWager)} diamonds · Wallet: {fmt(data.availableDiamonds)} ◆</p>
    {quote?<div className={styles.quote}><span>Trader fee ({feePercent(data.traderFeeBps)}) <b>{quote.fee.toString()} ◆</b></span><span>Potential winning payout <b>{quote.winningPayout.toString()} ◆</b></span></div>:<p className="help">Enter a valid wager in increments of {data.wagerIncrement} diamonds.</p>}
-   <button className="btn btn-primary" disabled={!canStartParticipation||busy||animating||flipPhase!=='idle'||!validWager||Boolean(pending)} onClick={beginFlip}>{busy||flipPhase==='processing'?'Processing…':result?'Flip Again':'Flip Now'}</button>
+   <button className="btn btn-primary" disabled={!canStartParticipation||busy||animating||!validWager||Boolean(pending)} onClick={beginFlip}>{busy?'Processing…':result?'Flip Again':'Flip Now'}</button>
    {!data.termsAccepted&&<p className="help">Accept the current terms before your first wager or liquidity deposit.</p>}
    <button className="subtle-link" onClick={()=>openTerms('read')}>Read Diamond Flip terms</button>
    {data.state==='paused'&&<p className="help">New participation is paused. Existing settlements, claims and withdrawals remain available.</p>}

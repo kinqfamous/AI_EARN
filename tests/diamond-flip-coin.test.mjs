@@ -23,7 +23,7 @@ test('preview alternates the shared faces and settled coin uses the server-confi
   assert.match(coin, /styles\[motion\]/);
   assert.match(styles, /\.select\s*\{\s*transition:\s*transform/);
   assert.match(styles, /@keyframes preview[\s\S]*rotateY\(180deg\)[\s\S]*rotateY\(360deg\)/);
-  assert.match(game, /face=\{result\?\.outcome\|\|choice\}/);
+  assert.match(game, /face=\{result\?\.outcome\|\|pending\?\.choice\|\|choice\}/);
   assert.match(coin, /face === 'heads' \? '2160deg' : '2340deg'/);
   assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
 });

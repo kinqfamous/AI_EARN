@@ -8,7 +8,21 @@ import scheduled from '../netlify/functions/diamond-flip-scheduled.mjs';
 const require=createRequire(import.meta.url);
 let user=null,context=null,failSettlement=false,failTerms=false,rejectTermsVersion=false,denyTerms=false,flipRows=[];
 const calls=[];
-const rpc=async(name,args)=>{if(name!=='diamond_flip_budget')calls.push({name,args});if(name==='diamond_flip_accept_terms'&&failTerms)throw Object.assign(new Error('private database detail'),{databaseCode:'42501',status:403});if(name==='diamond_flip_accept_terms'&&rejectTermsVersion)throw new Error('Current Diamond Flip terms required');if(denyTerms&&['diamond_flip_prepare','diamond_flip_accept','diamond_flip_liquidity'].includes(name))throw new Error('Current Diamond Flip terms required');if(name==='diamond_flip_finalize'&&failSettlement)throw new Error('synthetic failure');if(name==='diamond_flip_accept')return args.p_id;if(name==='diamond_flip_snapshot')return {state:'paused',traderFeeBps:1000,claimFeeBps:1000};return {ok:true};};
+const rpc=async(name,args)=>{
+ if(name!=='diamond_flip_budget')calls.push({name,args});
+ if(name==='diamond_flip_accept_terms'&&failTerms)throw Object.assign(new Error('private database detail'),{databaseCode:'42501',status:403});
+ if(name==='diamond_flip_accept_terms'&&rejectTermsVersion)throw new Error('Current Diamond Flip terms required');
+ if(denyTerms&&['diamond_flip_prepare','diamond_flip_accept','diamond_flip_liquidity'].includes(name))throw new Error('Current Diamond Flip terms required');
+ if(name==='diamond_flip_recover_round'){
+  if(failSettlement)throw Object.assign(new Error('synthetic failure'),{databaseCode:'42501',status:403});
+  const row=flipRows.find(f=>f.id===args.p_id);
+  if(!row)return {status:'not_found'};
+  return {status:row.status,...(row.status==='completed'?{flip:{...row,feeBps:row.fee_bps}}:{})};
+ }
+ if(name==='diamond_flip_accept')return args.p_id;
+ if(name==='diamond_flip_snapshot')return {state:'paused',traderFeeBps:1000,claimFeeBps:1000};
+ return {ok:true};
+};
 const originalLoad=Module._load, originalLoader=require.extensions['.ts'];
 Module._load=function(name,...args){
  if(name==='@/lib/public-api')return {requireUser:async()=>user};
@@ -38,14 +52,21 @@ test('financial API returns accepted results promptly and preserves idempotent r
  assert.equal(calls.length,0);
  const payload={action:'flip',id,wager:'10',feeBps:1000,choice:'heads',clientSeed:'11'.repeat(32),userId:'spoofed-user',payout:'9999',outcome:'heads'};
  failSettlement=true;
- const accepted=await route.POST(request(payload));assert.equal(accepted.status,202);assert.equal((await accepted.json()).pending,true);
+ const accepted=await route.POST(request(payload));assert.equal(accepted.status,202);
+ const pending=await accepted.json();assert.equal(pending.pending,true);assert.equal(pending.status,'accepted');assert.equal(pending.id,id);
  assert.equal(calls[0].args.p_user,user);assert.equal(calls[0].args.p_wager,'10');assert.equal(calls[0].args.p_expected_fee_bps,1000);
  assert.equal('p_payout' in calls[0].args,false);assert.equal('p_outcome' in calls[0].args,false);
- assert.equal(calls[1].name,'diamond_flip_finalize');
+ assert.deepEqual(calls[1],{name:'diamond_flip_recover_round',args:{p_user:user,p_id:id}});
  failSettlement=false;
  flipRows=[{id,status:'completed',choice:'heads',outcome:'tails',wager:'10',fee:'1',payout:'0',fee_bps:1000,protocol_version:'diamond-flip:v1',accepted_receipt:null,commitment:'a'.repeat(64),seed_reveal:'b'.repeat(64),client_seed:'c'.repeat(64),created_at:'2026-01-01T00:00:00Z'}];
+ calls.length=0;
+ const recovered=await route.POST(request({action:'recover',id,userId:'spoofed-user',wager:'9999'}));
+ assert.equal(recovered.status,200);
+ assert.equal((await recovered.json()).flip.outcome,'tails');
+ assert.deepEqual(calls,[{name:'diamond_flip_recover_round',args:{p_user:user,p_id:id}}]);
  const settled=await route.POST(request(payload));assert.equal(settled.status,200);
- const result=await settled.json();assert.equal(result.pending,false);assert.equal(result.id,id);assert.equal('flip' in result,false);
+ const result=await settled.json();assert.equal(result.pending,false);assert.equal(result.id,id);
+ assert.equal(result.status,'completed');assert.equal(result.flip.id,id);assert.equal(result.flip.outcome,'tails');
  assert.equal(calls.some(call=>call.name==='adminDb'&&new RegExp(`id=eq\\.${id}`).test(call.path)),false);
  // Read access, claims and withdrawal requests do not depend on the deployment enable flag.
  process.env.DIAMOND_FLIP_ENABLED='false';
@@ -82,7 +103,7 @@ test('settlement diagnostics correlate by wager, sanitize failures, and cannot i
   assert.equal(label,'[diamond-flip-settlement]');
   assert.equal(event.wagerCorrelationId,id);
   assert.equal(event.finalizeOutcome,'failed');
-  assert.equal(event.finalizeError.databaseCode,'UNKNOWN');
+  assert.equal(event.finalizeError.databaseCode,'42501');
   assert.ok(Number.isFinite(event.acceptMs)&&event.acceptMs>=0);
   assert.ok(Number.isFinite(event.finalizeMs)&&event.finalizeMs>=0);
   assert.ok(Number.isFinite(event.responseBuildMs)&&event.responseBuildMs>=0);
