@@ -95,7 +95,7 @@ export function App({promptLibraryEnabled=false,googlePrivacyPolicyUrl,children}
   const pathname = usePathname();
   const promptLibraryRoute = pathname === '/prompts' || Boolean(pathname?.startsWith('/prompts/'));
   if (promptLibraryRoute) return <AccountApp googlePrivacyPolicyUrl={googlePrivacyPolicyUrl} promptLibraryEnabled={promptLibraryEnabled} promptLibraryContent={children}/>;
-  return ['/','/roadmap','/treasury'].includes(pathname) ? <>{children}</> : <AccountApp googlePrivacyPolicyUrl={googlePrivacyPolicyUrl} promptLibraryEnabled={promptLibraryEnabled}/>;
+  return ['/','/roadmap','/treasury','/privacy-policy'].includes(pathname) ? <>{children}</> : <AccountApp googlePrivacyPolicyUrl={googlePrivacyPolicyUrl} promptLibraryEnabled={promptLibraryEnabled}/>;
 }
 
 function AccountApp({promptLibraryEnabled,promptLibraryContent,googlePrivacyPolicyUrl}:{promptLibraryEnabled:boolean;promptLibraryContent?:ReactNode;googlePrivacyPolicyUrl?:string}) {
@@ -1623,7 +1623,7 @@ function AuthPage({ googleAuthEnabled, path, goto, setUsername, setAccountEmail,
     <Image src="/branding/google-g.png" alt="" width={20} height={20}/>
     {googleBusy ? 'Connecting to Google…' : 'Continue with Google'}
   </button>
-</div>}{googleError && <p className="error" role="alert">{googleError}</p>}<p className="auth-foot">{reset ? <button className="subtle-link" onClick={() => goto('/login')}>Return to login</button> : forgot ? <button className="subtle-link" onClick={() => goto('/login')}>Back to log in</button> : register ? <>Already have an account? <a className="subtle-link" href="/login">Log in</a></> : <>New to AI EARN? <a className="subtle-link" href="/register">Create an account</a></>}</p>{!register && !forgot && !reset && <p className="auth-foot"><a className="subtle-link" href="/verify-email?resend=1" onClick={() => { if (email) sessionStorage.setItem('aiearn-pending-confirmation-email', email.trim()); }}>Didn’t receive your verification email?</a></p>}<p className="footer-note">Need help? <a className="subtle-link" href="mailto:aiearnchat@gmail.com">aiearnchat@gmail.com</a></p></>}</section>{showTerms && <TermsDialog onClose={() => setShowTerms(false)}/>}</main>;
+</div>}{googleError && <p className="error" role="alert">{googleError}</p>}<p className="auth-foot">{reset ? <button className="subtle-link" onClick={() => goto('/login')}>Return to login</button> : forgot ? <button className="subtle-link" onClick={() => goto('/login')}>Back to log in</button> : register ? <>Already have an account? <a className="subtle-link" href="/login">Log in</a></> : <>New to AI EARN? <a className="subtle-link" href="/register">Create an account</a></>}</p>{!register && !forgot && !reset && <p className="auth-foot"><a className="subtle-link" href="/verify-email?resend=1" onClick={() => { if (email) sessionStorage.setItem('aiearn-pending-confirmation-email', email.trim()); }}>Didn’t receive your verification email?</a></p>}<p className="footer-note">Need help? <a className="subtle-link" href="mailto:aiearnchat@gmail.com">aiearnchat@gmail.com</a></p></>}<p className="auth-foot"><Link className="subtle-link" href="/privacy-policy">Privacy Policy</Link></p></section>{showTerms && <TermsDialog onClose={() => setShowTerms(false)}/>}</main>;
 }
 
 function VerificationPage({ verified, expired, recovery, resendOpen, setResendOpen, email, changeEmail, emailError, resendCooldown, busy, error, captchaError, captchaToken, captchaReset, onLogin, onSubmit, onRetry, onToken, onExpired, onError, onStatus }: {
@@ -1652,6 +1652,7 @@ function VerificationPage({ verified, expired, recovery, resendOpen, setResendOp
     <div className="notice auth-verify-notice" role="status">{notice}</div>
     {error && <div className="notice auth-verify-feedback" role="status">{error}</div>}
     <Button className="btn-wide auth-verify-login" kind={verified ? 'primary' : 'default'} onClick={onLogin}>{verified ? 'Continue to Login' : 'Return to log in'}</Button>
+    <p className="auth-foot"><Link className="subtle-link" href="/privacy-policy">Privacy Policy</Link></p>
     {!verified && !recovery && <>
       <button type="button" className="subtle-link auth-resend-toggle" aria-expanded={resendOpen} onClick={() => setResendOpen(!resendOpen)}>
         {resendOpen ? 'Cancel resend' : "Didn't receive the email? Resend verification"}
