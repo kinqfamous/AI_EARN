@@ -8,6 +8,7 @@ export default function sitemap(): MetadataRoute.Sitemap | Promise<MetadataRoute
   const existing = [
     { url: siteUrl },
     { url: `${siteUrl}roadmap` },
+    { url: `${siteUrl}careers` },
   ];
   if (process.env.PROMPT_LIBRARY_ENABLED!=='true') return existing;
   return promptEntries(existing);

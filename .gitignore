@@ -11,3 +11,6 @@ coverage/
 
 # Supabase CLI local stack data can include generated credentials.
 supabase/.temp/
+
+# Generated from the locked PDF.js package during dev and build.
+public/careers-assets/pdfjs/

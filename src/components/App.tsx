@@ -7,7 +7,8 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import { usePathname, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Home, MessageCircle, Download, Upload, Gift, Crown, Settings, UserRound, Sparkles, Wallet, Diamond, ArrowUpRight, ArrowDownToLine, Copy, Send, ChevronRight, Eye, EyeOff, Plus, Clock3, RefreshCw, X, Menu, ShieldCheck, CheckCircle2, LockKeyhole, CalendarDays, Users, Trophy, LogOut, Info, CircleHelp, ChevronDown, Gamepad2, Gem, BookOpen, Map as MapIcon, Megaphone } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { BriefcaseBusiness, Home, MessageCircle, Download, Upload, Gift, Crown, Settings, UserRound, Sparkles, Wallet, Diamond, ArrowUpRight, ArrowDownToLine, Copy, Send, ChevronRight, Eye, EyeOff, Plus, Clock3, RefreshCw, X, Menu, ShieldCheck, CheckCircle2, LockKeyhole, CalendarDays, Users, Trophy, LogOut, Info, CircleHelp, ChevronDown, Gamepad2, Gem, BookOpen, Map as MapIcon, Megaphone } from 'lucide-react';
 import { routes, type MembershipPlan, type PlanId, type PublicSubscriptionPromotion } from '@/lib/config';
 import { THEME_STORAGE_KEY, persistThemePreference } from '@/lib/theme';
 import { DiamondLoader } from '@/components/DiamondLoader';
@@ -66,6 +67,7 @@ const deferredPrefetchRoutes = new Set(['/withdraw', '/rewards', '/referrals', '
 function startupLoadingMessage(pathname: string): string {
   if (pathname === '/dashboard') return 'Loading dashboard';
   if (pathname === '/chat') return 'Loading conversations';
+  if (pathname === '/careers/workspace') return 'Loading Careers';
   if (['/wallet', '/withdraw', '/deposit'].includes(pathname)) return 'Loading wallet';
   if (pathname === '/premium') return 'Loading plans';
   if (pathname.startsWith('/earn-more/diamond-flip') || pathname === '/earn-more/predict-number') return 'Loading game';
@@ -84,11 +86,13 @@ function Field({ label, placeholder, type = 'text', value, onChange, help, disab
 function Badge({ children, good = false }: { children: ReactNode; good?: boolean }) { return <span className={`status ${good ? 'success' : ''}`}>{children}</span>; }
 
 
+const CareersDashboard = dynamic(() => import('./careers/CareersDashboard').then(module=>module.CareersDashboard));
+
 export function App({promptLibraryEnabled=false,children}:{promptLibraryEnabled?:boolean;children?:ReactNode}) {
   const pathname = usePathname();
   const promptLibraryRoute = pathname === '/prompts' || Boolean(pathname?.startsWith('/prompts/'));
   if (promptLibraryRoute) return <AccountApp promptLibraryEnabled={promptLibraryEnabled} promptLibraryContent={children}/>;
-  return ['/','/roadmap','/treasury'].includes(pathname) ? <>{children}</> : <AccountApp promptLibraryEnabled={promptLibraryEnabled}/>;
+  return ['/','/roadmap','/treasury','/careers'].includes(pathname) ? <>{children}</> : <AccountApp promptLibraryEnabled={promptLibraryEnabled}/>;
 }
 
 function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEnabled:boolean;promptLibraryContent?:ReactNode}) {
@@ -347,7 +351,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
   const accountActivity = accountActivityLoaded ? activity : [];
   const earnedDisplay = todayEarnedSnapshot?.userId === authenticatedUserId && todayEarnedSnapshot.utcDay === displayDay
     ? todayEarnedSnapshot.diamonds : null;
-  const title = navTitle(pathname);
+  const title = pathname === '/careers/workspace' ? 'Careers' : navTitle(pathname);
 
 
   useEffect(() => {
@@ -675,7 +679,16 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
       const referralCode = user?.user_metadata?.referral_code;
       if (referralCode) await fetch('/api/referrals/attribute', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ referralCode }) }).catch(() => {});
       const next = params.get('next');
-      router.replace(next === '/reset-password' && pathname === '/auth/callback' ? next : '/dashboard');
+      let destination = '/dashboard';
+      if (next === '/reset-password' && pathname === '/auth/callback') destination = next;
+      else if (pathname === '/auth/confirm') {
+        try {
+          const intended = sessionStorage.getItem('aiearn-careers-after-signup');
+          sessionStorage.removeItem('aiearn-careers-after-signup');
+          if (intended === '/careers/workspace?section=profile') destination = intended;
+        } catch {}
+      }
+      router.replace(destination);
       notify(pathname === '/auth/confirm' ? 'Email Verified Successfully. You are now signed in.' : next === '/reset-password' ? 'Reset your password to finish.' : 'Email confirmed. You are now signed in.');
     }).catch(() => { router.replace(pathname === '/auth/callback' && params.get('next') === '/reset-password' ? '/forgot-password?error=expired' : '/verify-email?error=expired'); });
   }, [authReady, pathname, router]);
@@ -722,7 +735,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
     setManagementRole('super_admin'); setBootstrapAvailable(false);
   };
   const managementLinks = managementRole === 'super_admin'
-    ? [['Overview', '/admin'], ['Operations Center', '/admin/operations-center'], ['Users', '/admin/users'], ['Team Management', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Feedback', '/admin/feedback'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance'], ['Games & Staking', '/admin/games-staking'], ...(promptLibraryEnabled ? [['Prompt Library','/admin/prompts']] : []), ['AI EARN Tasks & Quests', '/admin/social-tasks'], ['Community Tasks', '/admin/community-tasks'], ['AI Knowledge', '/admin/knowledge'], ['Fraud Detection', '/admin/fraud']]
+    ? [['Overview', '/admin'], ['Operations Center', '/admin/operations-center'], ['Careers', '/admin/careers'], ['Users', '/admin/users'], ['Team Management', '/admin/team'], ['Subscriptions', '/admin/subscriptions'], ['Manual rewards', '/admin/rewards'], ['Withdrawals', '/admin/withdrawals'], ['Payments', '/admin/payments'], ['Feedback', '/admin/feedback'], ['Notifications', '/admin/notifications'], ['Email Management', '/admin/email'], ['Maintenance', '/admin/maintenance'], ['Games & Staking', '/admin/games-staking'], ...(promptLibraryEnabled ? [['Prompt Library','/admin/prompts']] : []), ['AI EARN Tasks & Quests', '/admin/social-tasks'], ['Community Tasks', '/admin/community-tasks'], ['AI Knowledge', '/admin/knowledge'], ['Fraud Detection', '/admin/fraud']]
     : managementRole === 'moderator'
       ? [['Operations Overview', '/moderator'], ['Users', '/moderator/users'], ['Withdrawals', '/moderator/withdrawals'], ['Payments', '/moderator/payments'], ['Task Reviews', '/moderator/community-tasks'], ['Fraud Detection', '/moderator/fraud']]
       : [];
@@ -732,6 +745,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
         {['/', '/premium'].includes(pathname) && <FreeRewardNotice entitlements={entitlements}/>}
         {promptLibraryRoute && promptLibraryContent}
         {managementPath && <ManagementPage promptLibraryEnabled={promptLibraryEnabled} path={pathname} role={managementRole} bootstrapAvailable={bootstrapAvailable && pathname === '/admin'} onBootstrap={bootstrap} notificationCounts={adminNotificationCounts}/>}
+        {pathname === '/careers/workspace' && <CareersDashboard key={authenticatedUserId}/>}
         {pathname === '/dashboard' && <Dashboard entitlementVerified={entitlementsLoaded} promptLibraryEnabled={promptLibraryEnabled} upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondsPerUsdc={diamondsPerUsdc} daily={currentChatDisplay} activePaidPlans={currentPaidPlans} entitlementUnavailable={entitlementUnavailable} retryChat={retryChat} diamondBalanceLoaded={accountBalanceLoaded} balanceUnavailable={diamondBalanceUnavailable} balanceVerifiedAt={balanceVerifiedAt} todayEarned={earnedDisplay} sendDisabled={sendDisabled} limitReached={limitReached} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={accountActivity} chat={chat}/>}
         {pathname.startsWith('/earn-more/campaigns/') && <CampaignPage path={pathname}/>}
         {pathname.startsWith('/earn-more/social/') && <SocialTaskPage taskId={pathname.split('/')[3] ?? ''}/>}
@@ -853,7 +867,8 @@ function Dashboard({ entitlementVerified, promptLibraryEnabled, upgradePrompt, u
       {daily && entitlementVerified && <FreeRewardNotice entitlements={entitlements}/>}
     </section>
     <div className="account-pair dashboard-actions">
-      <Link className="btn btn-primary" href="/chat"><MessageCircle size={17} aria-hidden="true"/> Open full chat</Link>
+      <Link className="btn btn-primary" href="/chat"><MessageCircle size={17} aria-hidden="true"/> Full Chat</Link>
+      <Link className="btn dashboard-careers" href="/careers/workspace" prefetch={false}><BriefcaseBusiness size={17} aria-hidden="true"/> Careers</Link>
       <span className="earn-more-dashboard-action"><Link className="btn" href="/earn-more" aria-label={earnMoreNotifications.hasUnreadEarnMore ? 'Earn More — new activities available' : 'Earn More'}><Gamepad2 size={17} aria-hidden="true"/> Earn More</Link>{earnMoreNotifications.hasUnreadEarnMore && <span className="earn-more-dashboard-dot" aria-hidden="true"/>}</span>
     </div>
     <section className="account-chat" aria-labelledby="dashboard-chat-heading">
@@ -1448,7 +1463,9 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
       const firstInvalid = (['username', 'email', 'password', 'confirm', 'terms'] as const).find(field => Boolean(errors[field]));
       if (firstInvalid) { focusRegistrationField(firstInvalid); return; }
       const captchaForRequest = beginCaptchaAttempt('signup'); if (!captchaForRequest) return;
-      setBusy(true); setError(''); setCaptchaError(''); try { const result = await registerEmail(email, enteredPassword, username, captchaForRequest, getAuthCallbackUrl('/auth/confirm'), referralCode); if (result.access_token) { setAccountEmail(email.trim()); setUsername(username); if (referralCode.trim()) await fetch('/api/referrals/attribute', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${result.access_token}` }, body: JSON.stringify({ referralCode }) }); goto(getPostAuthDestination(window.location.search)); notify('Account created and signed in.'); } else { sessionStorage.setItem('aiearn-pending-confirmation-email', email.trim()); setAccountEmail(email.trim()); goto('/verify-email'); } } catch (e) {
+      setBusy(true); setError(''); setCaptchaError(''); try { const result = await registerEmail(email, enteredPassword, username, captchaForRequest, getAuthCallbackUrl('/auth/confirm'), referralCode); if (result.access_token) { setAccountEmail(email.trim()); setUsername(username); if (referralCode.trim()) await fetch('/api/referrals/attribute', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${result.access_token}` }, body: JSON.stringify({ referralCode }) }); goto(getPostAuthDestination(window.location.search)); notify('Account created and signed in.'); } else { sessionStorage.setItem('aiearn-pending-confirmation-email', email.trim()); if (getPostAuthDestination(window.location.search) === '/careers/workspace?section=profile') {
+        try { sessionStorage.setItem('aiearn-careers-after-signup', '/careers/workspace?section=profile'); } catch {}
+      } setAccountEmail(email.trim()); goto('/verify-email'); } } catch (e) {
         if (e instanceof SupabaseAuthError) {
           const field = signupFieldForAuthError(e.code, e.message);
           if (field) { setRegistrationFieldError(field, field === 'username' ? 'This username is unavailable. Try another.' : field === 'password' ? 'Password does not meet the required security rules.' : 'Enter a valid email address.'); focusRegistrationField(field); }

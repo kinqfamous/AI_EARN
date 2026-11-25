@@ -49,7 +49,7 @@ export default async function HomePage() {
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}/>
     <header className={styles.header}>
       <Link href="/" className={styles.brand} aria-label="AI EARN home"><Image src="/branding/ai-earn-logo.png" width={38} height={38} alt="" priority/><span>AI EARN</span></Link>
-      <nav className={styles.nav} aria-label="Main navigation"><a href="#how-it-works">How it works</a><a href="#utilities">Explore</a><Link href="/roadmap">Roadmap</Link></nav>
+      <nav className={styles.nav} aria-label="Main navigation"><a href="#how-it-works">How it works</a><a href="#utilities">Explore</a><Link href="/roadmap">Roadmap</Link><Link href="/careers">Careers</Link></nav>
       <div className={styles.headerActions}><HomeAuthLink href="/login" className={styles.login} authenticatedLabel="Open dashboard">Log in</HomeAuthLink><HomeAuthLink href="/register" className={styles.smallCta} authenticatedLabel={<>Open dashboard <ArrowRight size={15}/></>}>Create account <ArrowRight size={15}/></HomeAuthLink></div>
     </header>
 
@@ -121,6 +121,6 @@ export default async function HomePage() {
       <section className={styles.finalCta}><span className={styles.eyebrow}>YOUR NEXT QUESTION STARTS HERE</span><h2>Curious? Start a chat.</h2><p>Create an account to meet the AI EARN assistant and explore what’s available.</p><div className={styles.heroActions}><HomeAuthLink href="/register" className={styles.primaryCta} authenticatedLabel={<>Continue to AI EARN <ArrowRight size={17}/></>}>Create your free account <ArrowRight size={17}/></HomeAuthLink><HomeAuthLink href="/login" className={styles.lightTextCta} authenticatedLabel="Open dashboard">Already a member? Log in</HomeAuthLink></div></section>
     </main>
 
-    <footer className={styles.footer}><Link href="/" className={styles.brand}><Image src="/branding/ai-earn-logo.png" width={32} height={32} alt=""/><span>AI EARN</span></Link><p>AI chat and digital rewards for eligible participation.</p><nav aria-label="Footer navigation"><Link href="/roadmap">Roadmap</Link><HomeAuthLink href="/login" className="" authenticatedLabel="Open dashboard">Log in</HomeAuthLink><HomeAuthLink href="/register" className="" authenticatedLabel="Open dashboard">Create account</HomeAuthLink><a href="mailto:Aiearnchat@gmail.com">Support</a></nav><small>Digital rewards have no guaranteed cash value. Feature eligibility and availability may change.</small></footer>
+    <footer className={styles.footer}><Link href="/" className={styles.brand}><Image src="/branding/ai-earn-logo.png" width={32} height={32} alt=""/><span>AI EARN</span></Link><p>AI chat and digital rewards for eligible participation.</p><nav aria-label="Footer navigation"><Link href="/roadmap">Roadmap</Link><Link href="/careers">Careers</Link><HomeAuthLink href="/login" className="" authenticatedLabel="Open dashboard">Log in</HomeAuthLink><HomeAuthLink href="/register" className="" authenticatedLabel="Open dashboard">Create account</HomeAuthLink><a href="mailto:Aiearnchat@gmail.com">Support</a></nav><small>Digital rewards have no guaranteed cash value. Feature eligibility and availability may change.</small></footer>
   </div>;
 }

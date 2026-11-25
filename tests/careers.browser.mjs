@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import {PDFDocument} from 'pdf-lib';
+import {browser,setup,origin,fits} from './helpers/campaign-browser.mjs';
+try {
+ const started=performance.now();
+ const landing=await fetch(origin+'/careers');
+ assert.equal(landing.status,200);
+ const html=await landing.text();
+ assert.match(html,/Your skills. Your future. Your opportunity./i);
+ assert.match(html,/rel="canonical" href="https:\/\/aiearn.chat\/careers"/);
+ assert.match(await fetch(origin+'/sitemap.xml').then(r=>r.text()),/<loc>https:\/\/aiearn.chat\/careers<\/loc>/);
+ const robots=await fetch(origin+'/robots.txt').then(r=>r.text());
+ assert.match(robots,/Allow: \/careers/);
+ assert.match(robots,/Disallow: \/careers\/workspace/);
+ assert.equal((await fetch(origin+'/api/careers')).status,401);
+ assert.equal((await fetch(origin+'/api/admin/careers')).status,403);
+ console.log('Local public HTTP checks completed in '+Math.round(performance.now()-started)+' ms.');
+ for(const [width,dark] of [[360,true],[1280,false]]){
+  const {context,page,state}=await setup(width,dark);
+  try {
+   let profile=null,draft=null, requests=0;
+   const info={state:'live',available:true,entitled:false,balance:'30',fees:{registration:10,cv:10,scan:10},tier:'free',limit:5,
+    providers:{jooble:false,himalayas:false},pdfBytes:5242880,pdfPages:10};
+   await context.route('**/api/careers**',route=>{
+    requests++;
+    const req=route.request(),query=new URL(req.url()).searchParams;
+    if(req.method()==='GET'){
+     const section=query.get('section');
+     const data=section==='profile'?{profile,draft,upload:null}:section==='discover'?profile:section==='jobs'||section==='cv'?[]:null;
+     return route.fulfill({json:{...info,registered:!!profile,entitled:!!profile,balance:profile?'20':'30',data}});
+    }
+    const body=req.postDataJSON();
+    if(body.action==='extract'){assert.match(body.text,/Software developer/);return route.fulfill({json:{profile:{title:'Software developer'}}});}
+    if(body.action==='draft')draft={profile:body.profile,step:body.step};
+    if(body.action==='register'){assert.equal(body.fee,10);profile=body.profile;draft=null;}
+    return route.fulfill({json:{ok:true}});
+   });
+   await page.goto(origin+'/dashboard');
+   const actions=page.locator('.dashboard-actions');
+   await actions.getByRole('link',{name:'Careers',exact:true}).waitFor();
+   assert.deepEqual((await actions.getByRole('link').allTextContents()).map(x=>x.trim()),['Full Chat','Careers','Earn More']);
+   assert.equal(requests,0);
+   await actions.getByRole('link',{name:'Careers',exact:true}).click();
+   await page.getByRole('heading',{name:'Create your career profile'}).waitFor();
+   await page.getByRole('button',{name:'Open Profile'}).click();
+   await page.getByLabel('Full name').fill('Jordan Example');
+   const sample=await PDFDocument.create();
+   sample.addPage().drawText('Software developer with experience supporting business and engineering teams.');
+   await page.getByLabel('PDF CV',{exact:true}).setInputFiles({name:'sample.pdf',mimeType:'application/pdf',buffer:Buffer.from(await sample.save())});
+   await page.getByText('I agree to AI processing when I import CV text.').click();
+   await page.getByRole('button',{name:'Extract CV information'}).click();
+   await page.getByText('Review imported information.',{exact:false}).waitFor();
+   assert.equal(await page.getByLabel('Professional title').inputValue(),'Software developer');
+   await page.getByLabel('Country code (e.g. NG)').fill('NG');
+   await page.getByRole('button',{name:'Continue',exact:true}).click();
+   await page.getByLabel('Career level').selectOption('Entry-level professional');
+   await page.getByRole('button',{name:'Save draft',exact:true}).click();
+   await page.reload();
+   await page.getByRole('button',{name:'Profile',exact:true}).click();
+   await page.getByLabel('Career level').waitFor();
+   assert.equal(await page.getByLabel('Career level').inputValue(),'Entry-level professional');
+   for(let step=2;step<=6;step++){
+    await page.getByRole('button',{name:'Continue',exact:true}).click();
+    await page.getByText('Step '+(step+1)+' of 7',{exact:true}).waitFor();
+   }
+   assert.equal(await page.getByRole('button',{name:'Register profile'}).isDisabled(),true);
+   await page.getByText('I reviewed my information and confirm the registration charge.').click();
+   await page.getByRole('button',{name:'Register profile'}).click();
+   await page.getByText('Profile saved.',{exact:true}).waitFor();
+   assert.ok(profile&&profile.name==='Jordan Example');
+   await fits(page).catch(async error=>{
+    console.error(await page.evaluate(()=>[...document.querySelectorAll('.content, .careers-stack, .careers-panel, .careers-panel *')]
+     .filter(node=>node.getBoundingClientRect().right>window.innerWidth+1).slice(0,30)
+     .map(node=>[node.tagName,node.className,Math.round(node.getBoundingClientRect().right)])));
+    throw error;
+   });
+   assert.deepEqual(state.errors,[]);
+   console.log('Fixture-based registration and draft resume passed at '+width+'px.');
+  }finally{await context.close();}
+ }
+}finally{await browser.close();}

@@ -1,0 +1,46 @@
+import {normalize,safeJobUrl,type Job,type Provider} from './matching.ts';
+const text=(v:unknown,max=180)=>typeof v==='string'?v.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,max):'';
+const strList=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string').map(x=>text(x,100)).filter(Boolean).slice(0,80):[];
+const date=(value:unknown)=>{
+ const timestamp=typeof value==='number'?value*1000:typeof value==='string'?Date.parse(value):NaN;
+ return Number.isFinite(timestamp)&&Math.abs(timestamp)<8.64e15?new Date(timestamp).toISOString():null;
+};
+const regionNames = new Intl.DisplayNames(['en'],{type:'region'});
+const countryCodes=new Map<string,string>();
+function countryNames(values:string[]) {
+ if(!values.length)return [];
+ if(!countryCodes.size)for(let a=65;a<=90;a++)for(let b=65;b<=90;b++){
+  const code=String.fromCharCode(a,b), name=regionNames.of(code);
+  if(name&&name!==code)countryCodes.set(normalize(name),code);
+ }
+ return [...new Set(values.flatMap(value=>{
+  const known=countryCodes.get(normalize(value));
+  return known?[known]:[];
+ }))];
+}
+
+export function normalizeProviderJob(provider:Provider,row:Record<string,unknown>):Job|null {
+ const id=provider==='jooble'?(typeof row.id==='number'?String(row.id):text(row.id)):text(row.guid,500);
+ const title=text(row.title),company=text(provider==='jooble'?row.company:row.companyName);
+ const url=safeJobUrl(provider==='jooble'?row.link:row.applicationLink);
+ if(!id||!title||!company||!url)return null;
+ if(provider==='himalayas'){
+  const restriction=strList(row.locationRestrictions);
+  const domains=new URL(url).hostname;
+  if(domains!=='himalayas.app'&&domains!=='www.himalayas.app')return null;
+  const countries=Array.isArray(row.locationRestrictions)?countryNames(restriction):null;
+  if(restriction.length&&countries?.length===0)return null;
+  const salary=typeof row.minSalary==='number'&&Number.isFinite(row.minSalary)&&typeof row.currency==='string'?
+   [row.currency,row.minSalary,typeof row.maxSalary==='number'?'– '+row.maxSalary:'',text(row.salaryPeriod,30)].filter(Boolean).join(' '):'';
+  return {provider,id,title,company,url,location:restriction.join(', ')|| (countries?'Worldwide':'Location unspecified'),
+   countries,worldwide:!!countries&&restriction.length===0,arrangement:'remote',type:text(row.employmentType),
+   description:text(row.description||row.excerpt,6000),skills:strList(row.categories),salary,publishedAt:date(row.pubDate),
+   expiresAt:date(row.expiryDate),seniority:strList(row.seniority),timezoneRestricted:Array.isArray(row.timezoneRestrictions)&&row.timezoneRestrictions.length>0};
+ }
+ const location=text(row.location);
+ const details=[title,location,text(row.snippet,3000)].join(' ');
+ const arrangement=/\bhybrid\b/i.test(details)?'hybrid':/\bremote\b/i.test(title+' '+location)?'remote':
+  /\b(?:on.site|in.office|on location)\b/i.test(details)?'on-site':null;
+ return {provider,id,title,company,url,location,countries:['NG'],worldwide:false,arrangement,type:text(row.type),
+  description:text(row.snippet,3000),skills:[],salary:text(row.salary),publishedAt:null,expiresAt:null};
+}

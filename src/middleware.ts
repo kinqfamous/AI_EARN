@@ -51,7 +51,7 @@ export function middleware(request: NextRequest) {
     ? NextResponse.next({ request: { headers: forwardedHeaders } })
     : NextResponse.next();
   if (isApiRequest) response.headers.set('X-Correlation-ID', correlationId);
-  if (process.env.CONTEXT && process.env.CONTEXT !== 'production' && (request.nextUrl.pathname === '/roadmap' || request.nextUrl.pathname === '/prompts' || request.nextUrl.pathname.startsWith('/prompts/'))) {
+  if (process.env.CONTEXT && process.env.CONTEXT !== 'production' && (request.nextUrl.pathname === '/roadmap' || request.nextUrl.pathname === '/careers' || request.nextUrl.pathname === '/prompts' || request.nextUrl.pathname.startsWith('/prompts/'))) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   }
   response.headers.set('X-Content-Type-Options', 'nosniff');

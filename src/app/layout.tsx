@@ -6,6 +6,7 @@ import { App } from '@/components/App';
 import { THEME_STORAGE_KEY } from '@/lib/theme';
 import './globals.css';
 import './account-overview.css';
+import '@/components/careers/careers.css';
 
 const title = 'AI EARN — Chat, Earn & Redeem Rewards';
 const description = 'Chat with AI, earn diamonds through eligible conversations, and redeem rewards in Solana USDC.';
