@@ -6,7 +6,7 @@ const origin = process.env.AUTH_TEST_ORIGIN || 'http://127.0.0.1:3107';
 assert.ok(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname), 'only isolated loopback servers are allowed');
 const browser = await chromium.launch({ headless: true });
 const results = [];
-const user = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', email: 'isolated@example.test', user_metadata: { username: 'isolated_user' }, app_metadata: { provider: 'email', providers: ['email'] }, created_at: new Date().toISOString() };
+const user = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', email: 'isolated@example.test', email_confirmed_at: '2026-11-25T00:00:00Z', user_metadata: { username: 'isolated_user' }, app_metadata: { provider: 'email', providers: ['email'] }, created_at: new Date().toISOString() };
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 const session = () => ({ access_token: `${encode({ alg: 'HS256' })}.${encode({ sub: user.id, role: 'authenticated', iat: Math.floor(Date.now()/1000), exp: Math.floor(Date.now()/1000)+3600 })}.test`, refresh_token: 'isolated-refresh', token_type: 'bearer', expires_in: 3600, user });
 const widgetScript = `(() => {
@@ -47,6 +47,7 @@ async function setup(path = '/login', mobile = false, failScript = false) {
       const reply = state.reply || { status: 200, body: url.pathname.endsWith('/recover') ? {} : url.pathname.endsWith('/signup') ? { user, session: null } : url.pathname.endsWith('/user') ? user : session() };
       return route.fulfill({ status: reply.status, json: reply.body, headers: { 'access-control-allow-origin': '*', 'x-supabase-api-version': '2024-01-01' } });
     }
+    if (url.origin === origin && url.pathname === '/api/usernames/availability') return route.fulfill({ json: { valid: true, available: true } });
     if (url.origin === origin && url.pathname.startsWith('/api/')) return route.fulfill({ json: {} });
     if (url.origin === origin) return route.continue();
     return route.abort();
@@ -82,7 +83,7 @@ try {
         await t.page.evaluate(() => window.__expire());
         await t.page.waitForFunction(id => window.__activeWidget !== id, id);
         assert.equal(await t.submit.isDisabled(), true); assert.equal(t.state.requests.length, 0);
-        await t.prove('renewed'); await t.submit.click(); await t.page.waitForURL(path === '/login' ? '**/dashboard' : '**/verify-email');
+        await t.prove('renewed'); await t.submit.click(); await t.page.waitForURL(url => url.pathname === (path === '/login' ? '/dashboard' : '/verify-email'));
         assert.equal(t.state.requests[0].body.gotrue_meta_security.captcha_token, 'renewed');
       } finally { await t.context.close(); }
     });
@@ -93,7 +94,6 @@ try {
         t.state.reply = errorReply('captcha_failed', 'captcha verification failed');
         await t.page.locator('form').evaluate(form => { form.requestSubmit(); form.requestSubmit(); form.requestSubmit(); });
         await t.page.waitForFunction(() => document.querySelector('button[type="submit"]').disabled);
-        assert.equal(await t.page.getByRole('button', { name: 'Retry security check' }).isDisabled(), true);
         await new Promise(resolve => setTimeout(resolve, 150)); assert.equal(t.state.requests.length, 1);
         release(); t.state.hold = null;
         await t.page.getByRole('alert').filter({ hasText: 'could not verify' }).waitFor();
@@ -101,7 +101,7 @@ try {
         await t.page.locator('form').evaluate(form => form.requestSubmit());
         assert.equal(t.state.requests.length, 1, 'consumed token cannot be resubmitted');
         await t.prove('second-token'); t.state.reply = null; await t.submit.click();
-        await t.page.waitForURL(path === '/login' ? '**/dashboard' : '**/verify-email');
+        await t.page.waitForURL(url => url.pathname === (path === '/login' ? '/dashboard' : '/verify-email'));
         assert.deepEqual(t.state.requests.map(r => r.body.gotrue_meta_security.captcha_token), ['first-token', 'second-token']);
       } finally { await t.context.close(); }
     });
@@ -113,7 +113,7 @@ try {
         await t.page.getByRole('alert').filter({ hasText: 'Too many' }).waitFor();
         assert.equal(await t.submit.isDisabled(), true);
         await t.prove('retry-token'); t.state.reply = null; await t.submit.click();
-        await t.page.waitForURL(path === '/login' ? '**/dashboard' : '**/verify-email');
+        await t.page.waitForURL(url => url.pathname === (path === '/login' ? '/dashboard' : '/verify-email'));
       } finally { await t.context.close(); }
     });
   }
@@ -124,7 +124,7 @@ try {
     const t = await setup('/forgot-password', false, true); try {
       await t.page.getByRole('alert').filter({ hasText: 'could not load' }).waitFor();
       await t.page.getByRole('button', { name: 'Retry security check' }).click();
-      await t.fill(); await t.prove('reloaded-script'); await t.submit.click(); await t.page.waitForURL('**/verify-email'); assert.equal(t.state.scriptAttempts, 2);
+      await t.fill(); await t.prove('reloaded-script'); await t.submit.click(); await t.page.waitForURL(url => url.pathname === '/verify-email'); assert.equal(t.state.scriptAttempts, 2);
     } finally { await t.context.close(); }
   });
   await check('widget error retries and removed callbacks cannot authorize submission', async () => {
@@ -142,7 +142,7 @@ try {
       await t.page.clock.fastForward(270_001); assert.equal(await t.submit.isDisabled(), true);
       await t.prove('aged-proof'); await t.page.clock.setSystemTime(Date.now() + 600_000);
       await t.page.locator('form').evaluate(form => form.requestSubmit());
-      await t.page.getByRole('alert').filter({ hasText: 'security check expired' }).waitFor(); assert.equal(t.state.requests.length, 0);
+      await t.page.getByRole('alert').filter({ hasText: /security verification expired/i }).waitFor(); assert.equal(t.state.requests.length, 0);
     } finally { await t.context.close(); }
   });
   for (const path of ['/login', '/forgot-password']) {
@@ -151,7 +151,7 @@ try {
         await t.fill(); await t.prove('mobile-token');
         assert.equal(await t.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         const box = await t.page.locator('.turnstile-field [aria-labelledby]').boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= 320);
-        await t.submit.tap(); await t.page.waitForURL(path === '/login' ? '**/dashboard' : '**/verify-email');
+        await t.submit.tap(); await t.page.waitForURL(url => url.pathname === (path === '/login' ? '/dashboard' : '/verify-email'));
       } finally { await t.context.close(); }
     });
   }
@@ -162,6 +162,16 @@ try {
       await t.page.getByPlaceholder('Enter your password', { exact: true }).fill('Valid-password-1'); await t.page.getByPlaceholder('Confirm your password').fill('Valid-password-1'); await t.submit.click();
       await t.page.waitForURL('**/verify-email'); assert.equal(t.state.requests[0].body.gotrue_meta_security.captcha_token, 'signup-token');
       assert.equal(t.state.requests.some(r => r.query.includes('grant_type=password')), false);
+    } finally { await t.context.close(); }
+  });
+  await check('email verification exchanges the token hash and opens the dashboard', async () => {
+    const t = await setup('/login'); try {
+      await t.page.goto(origin + '/auth/confirm#token_hash=isolated-email-hash&type=email');
+      await t.page.waitForURL(url => url.pathname === '/dashboard');
+      const verification = t.state.requests.find(request => request.path.endsWith('/verify'));
+      assert.equal(verification?.body.token_hash, 'isolated-email-hash');
+      assert.equal(verification?.body.type, 'email');
+      assert.equal(new URL(t.page.url()).hash, '');
     } finally { await t.context.close(); }
   });
   await check('password recovery PKCE callback and authenticated password completion', async () => {

@@ -2,6 +2,7 @@
 
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import { CURRENT_TERMS_VERSION } from '../terms.ts';
+import { GOOGLE_CALLBACK_PATH, GOOGLE_AUTH_ERROR } from './google-auth.ts';
 
 export type SupabaseSession = Session;
 export type SupabaseMfaFactor = { id: string; factor_type?: string; status?: string; friendly_name?: string };
@@ -37,7 +38,7 @@ function isTrustedAuthOrigin(origin: string) {
 }
 
 export function getAuthCallbackUrl(path = '/auth/callback', origin = window.location.origin) {
-  if (!isTrustedAuthOrigin(origin) || !['/auth/callback', '/auth/confirm'].includes(path)) {
+  if (!isTrustedAuthOrigin(origin) || !['/auth/callback', '/auth/confirm', GOOGLE_CALLBACK_PATH].includes(path)) {
     throw new Error('This site cannot complete authentication right now. Please contact support.');
   }
   return `${origin}${path}`;
@@ -441,6 +442,20 @@ export async function verifyMfaFactor(factorId: string, challengeId: string, cod
     initialized = true;
   }
   return result.data;
+}
+
+export async function startGoogleSignIn(remember: boolean) {
+  const redirectTo = getAuthCallbackUrl(GOOGLE_CALLBACK_PATH);
+  const availability = await fetch('/api/auth/google', { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+  if (!availability.ok) throw new Error(GOOGLE_AUTH_ERROR);
+  await initializeAuthSession();
+  localStorage.setItem(rememberPreferenceKey, String(remember));
+  const result = unwrap(await getSupabaseBrowserClient().auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo, scopes: 'openid email profile', skipBrowserRedirect: true },
+  }), 'google_oauth');
+  if (!result.data.url) throw new Error(GOOGLE_AUTH_ERROR);
+  window.location.assign(result.data.url);
 }
 
 export async function exchangeCallbackCode(code: string) {

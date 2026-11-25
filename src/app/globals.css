@@ -402,3 +402,44 @@ html:has(.dark-mode),body:has(.dark-mode){background:#090909;color:#f4f4f4}
 @media(max-width:420px){.auth-verify-content .auth-logo{margin-bottom:28px}.auth-verify-content .auth-sub{margin-bottom:22px}}
 .games-staking-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}.games-staking-tab{border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:999px;padding:10px 14px;font-weight:700;cursor:pointer}.games-staking-tab:hover,.games-staking-tab.active{background:var(--pale);border-color:#efcf69}.games-staking-tab:focus-visible{outline:3px solid #b68a00;outline-offset:2px}.games-staking-panel{min-width:0}.games-staking-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.games-staking-overview .card{display:grid;align-content:start;gap:10px}.games-staking-overview .card h3{margin:0;font:700 17px Manrope}.games-staking-overview .card p{margin:0 0 8px;color:var(--muted);line-height:1.55}.games-staking-overview .btn{justify-self:start}
 @media(max-width:680px){.games-staking-tabs{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;padding:3px 2px 8px}.games-staking-tab{flex:0 0 auto;white-space:nowrap}.games-staking-overview{grid-template-columns:1fr}}
+
+.google-auth {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+.google-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.google-auth-divider::before,
+.google-auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.25;
+}
+.google-auth-button.btn {
+  justify-content: center;
+  gap: 10px;
+  color: #1f1f1f;
+  background: #fff;
+  border: 1px solid #747775;
+}
+.dark-mode .google-auth-button.btn {
+  color: #e3e3e3;
+  background: #131314;
+  border-color: #8e918f;
+}
+.google-auth-button img {
+  object-fit: contain;
+}
+.google-policy-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
