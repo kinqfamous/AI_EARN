@@ -20,6 +20,7 @@ import { estimateDiamondUsdc } from '@/lib/redemption/estimate';
 import { ChatMessageContent } from '@/components/ChatMessageContent';
 import { ManagementPage } from '@/components/admin/ManagementPage';
 import { FeedbackSettingsSection } from '@/components/FeedbackSettingsSection';
+import { AccountDeletionRequest } from '@/components/AccountDeletionRequest';
 import { AdminNavBadge } from '@/components/admin/AdminNavBadge';
 import { useAdminNavigationNotifications } from '@/hooks/useAdminNavigationNotifications';
 import { DiamondSpinPage } from '@/components/diamond-spin/DiamondSpinPage';
@@ -35,7 +36,14 @@ import { LeaderboardPage } from '@/components/LeaderboardPage';
 import { NotificationBell, type Notification } from '@/components/NotificationBell';
 import { getAnnouncementFeed, markAnnouncementReadInFeed, subscribeAnnouncementFeed } from '@/lib/client/announcement-feed';
 import { useEarnMoreNotifications } from '@/lib/earn-more/useNotifications';
-import { clearAuthSession, exchangeCallbackCode, getAuthCallbackUrl, getAccessToken, getAuthIssuedAt, getAuthSession, getSupabaseProjectReference, getTurnstileSiteKeyHint, initializeAuthSession, loginEmail, logout, refreshAuthSession, registerEmail, requestPasswordReset, resendSignupConfirmation, subscribeAuthState, supabaseAuthConfigured, SupabaseAuthError, updatePassword, verifyAuthSession, verifyDisplayIdentity, verifySignupTokenHash } from '@/lib/supabase/auth';
+import { clearAuthSession, exchangeCallbackCode, getAuthCallbackUrl, getAccessToken, getAuthIssuedAt, getAuthSession, getSupabaseProjectReference, getTurnstileSiteKeyHint, initializeAuthSession, loginEmail, logout, refreshAuthSession, registerEmail, requestPasswordReset, resendSignupConfirmation, startGoogleSignIn, subscribeAuthState, supabaseAuthConfigured, SupabaseAuthError, updatePassword, verifyAuthSession, verifyDisplayIdentity, verifySignupTokenHash } from '@/lib/supabase/auth';
+import type { SupabaseSession } from '@/lib/supabase/auth';
+import { GoogleOnboarding } from '@/components/GoogleOnboarding';
+import {
+  clearGoogleDraft, googleAccountRequest, googleFailureHref, needsGoogleAccountCheck, readGoogleDraft,
+  saveGoogleDraft, storeGoogleAttempt, takeGoogleAttempt, GOOGLE_AUTH_ERROR, GOOGLE_CALLBACK_PATH,
+  GOOGLE_ONBOARDING_PATH, GOOGLE_RESTRICTED_ERROR,
+} from '@/lib/supabase/google-auth';
 import { getLoginHref, getPostAuthDestination, isAuthSessionFresh } from '@/lib/supabase/auth-navigation';
 import { emailFormatError, passwordFormatError, signupFieldForAuthError, usernameFormatError, validateSignupFields, type SignupField } from '@/lib/supabase/registration-validation';
 import { TurnstileWidget, type TurnstileWidgetStatus } from '@/components/TurnstileWidget';
@@ -88,14 +96,14 @@ function Badge({ children, good = false }: { children: ReactNode; good?: boolean
 
 const CareersDashboard = dynamic(() => import('./careers/CareersDashboard').then(module=>module.CareersDashboard));
 
-export function App({promptLibraryEnabled=false,children}:{promptLibraryEnabled?:boolean;children?:ReactNode}) {
+export function App({promptLibraryEnabled=false,googlePrivacyPolicyUrl,children}:{promptLibraryEnabled?:boolean;googlePrivacyPolicyUrl?:string;children?:ReactNode}) {
   const pathname = usePathname();
   const promptLibraryRoute = pathname === '/prompts' || Boolean(pathname?.startsWith('/prompts/'));
-  if (promptLibraryRoute) return <AccountApp promptLibraryEnabled={promptLibraryEnabled} promptLibraryContent={children}/>;
-  return ['/','/roadmap','/treasury','/careers'].includes(pathname) ? <>{children}</> : <AccountApp promptLibraryEnabled={promptLibraryEnabled}/>;
+  if (promptLibraryRoute) return <AccountApp googlePrivacyPolicyUrl={googlePrivacyPolicyUrl} promptLibraryEnabled={promptLibraryEnabled} promptLibraryContent={children}/>;
+  return ['/','/roadmap','/treasury','/careers','/privacy-policy','/terms-of-service'].includes(pathname) ? <>{children}</> : <AccountApp googlePrivacyPolicyUrl={googlePrivacyPolicyUrl} promptLibraryEnabled={promptLibraryEnabled}/>;
 }
 
-function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEnabled:boolean;promptLibraryContent?:ReactNode}) {
+function AccountApp({promptLibraryEnabled,promptLibraryContent,googlePrivacyPolicyUrl}:{promptLibraryEnabled:boolean;promptLibraryContent?:ReactNode;googlePrivacyPolicyUrl?:string}) {
   const pathname = usePathname() || '/register';
   const promptLibraryRoute = pathname === '/prompts' || pathname.startsWith('/prompts/');
   const router = useRouter();
@@ -118,7 +126,15 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
   const [accountEmail, setAccountEmail] = useState('');
   const [authReady, setAuthReady] = useState(false);
   const [authRouteReady, setAuthRouteReady] = useState(false);
-  const [authenticatedUserId, setAuthenticatedUserId] = useState<string | null>(null);
+  const [sessionUserId, setAuthenticatedUserId] = useState<string | null>(null);
+  const [googleSession, setGoogleSession] = useState<SupabaseSession | null>(null);
+  const [googleAccess, setGoogleAccess] = useState<{ userId: string; code: string; email?: string } | null>(null);
+  const [showGoogleTerms, setShowGoogleTerms] = useState(false);
+  const googleAccessCode = googleSession && googleAccess?.userId === googleSession.user.id ? googleAccess.code : null;
+  const googleAccountNeedsAttention = Boolean(googleSession && googleAccessCode !== 'READY');
+  const authenticatedUserId = googleAccountNeedsAttention ? null : sessionUserId;
+  const authorizedUserRef = useRef(authenticatedUserId);
+  authorizedUserRef.current = authenticatedUserId;
   const [entitlementLoad, setEntitlementLoad] = useState<EntitlementLoadState | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<PlanId>('starter');
   const [diamonds, setDiamonds] = useState('0');
@@ -178,8 +194,8 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
 
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2600); };
   const refreshDiamondBalance = useCallback(async (force = false, only?: 'balance' | 'activity' | 'chat' | 'plans' | 'subscriptions', queueRefresh = force) => {
-    const userId = getAuthSession()?.user.id;
-    if (!userId || !getAccessToken() || lastAuthenticatedUserRef.current !== userId) return;
+    const userId = authorizedUserRef.current;
+    if (!userId || getAuthSession()?.user.id !== userId || !getAccessToken() || lastAuthenticatedUserRef.current !== userId) return;
     const sections = only ? [only] : ['balance', 'activity', 'chat', 'plans'] as const;
     await Promise.all(sections.map(section => {
       const key = `${userId}:${section}`;
@@ -191,7 +207,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
       if (!force && Date.now() - (lastRead.current.get(key) ?? 0) < 15_000) return;
       const controller = new AbortController();
       const entry = { controller, promise: Promise.resolve(), again: false };
-      const isCurrent = () => !controller.signal.aborted && lastAuthenticatedUserRef.current === userId && getAuthSession()?.user.id === userId;
+      const isCurrent = () => !controller.signal.aborted && authorizedUserRef.current === userId && lastAuthenticatedUserRef.current === userId && getAuthSession()?.user.id === userId;
       entry.promise = Promise.resolve().then(async () => {
         do {
           entry.again = false;
@@ -306,7 +322,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
     }
   }, []);
   useEffect(() => { void loadPlans(); }, [loadPlans]);
-  const auth = ['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password'].includes(pathname);
+  const auth = ['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password', GOOGLE_CALLBACK_PATH, GOOGLE_ONBOARDING_PATH].includes(pathname);
   const maintenancePollingAllowed = !auth && !pathname.startsWith('/admin') && !pathname.startsWith('/moderator');
   const chat = useDailyChat((credited) => {
     void refreshDiamondBalance(true, 'chat');
@@ -355,7 +371,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
 
 
   useEffect(() => {
-    if (!authReady || auth || !getAccessToken()) return;
+    if (!authReady || auth || !authenticatedUserId || !getAccessToken()) return;
     let active = true;
     let lastSentAt = 0;
     let lastEngagedAt = Date.now();
@@ -421,9 +437,11 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
       }
       lastAuthenticatedUserRef.current = nextUserId;
       setAuthenticatedUserId(nextUserId);
+      setGoogleSession(session && needsGoogleAccountCheck(session) ? session : null);
       if (session?.user?.email) setAccountEmail(session.user.email);
       if (event === 'SIGNED_OUT') {
         clearDashboardDisplaySnapshot();
+        setGoogleAccess(null);
         setAccountEmail('');
         setUsername('');
         setManagementRole(null);
@@ -437,10 +455,11 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
       const verified = session && await boundedDashboardAuth(verifyDisplayIdentity(session)).catch(() => false);
       if (!active) return;
       if (sequence === accountSequence && session?.user.id === getAuthSession()?.user.id) {
-        if (verified && session) restoreDashboardDisplay(session.user.id);
+        if (verified && session && !needsGoogleAccountCheck(session)) restoreDashboardDisplay(session.user.id);
         if (session?.user.email) setAccountEmail(session.user.email);
         lastAuthenticatedUserRef.current = session?.user.id ?? null;
         setAuthenticatedUserId(lastAuthenticatedUserRef.current);
+        setGoogleSession(session && needsGoogleAccountCheck(session) ? session : null);
       }
       setAuthReady(true);
     };
@@ -461,7 +480,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
   // referral permanently; the database locks the relationship once committed.
   useEffect(() => {
     if (!authReady) return;
-    if (auth) return;
+    if (auth || googleAccountNeedsAttention) return;
     const session = getAuthSession();
     const referralCode = session?.user?.user_metadata?.referral_code?.trim();
     if (!session?.access_token || !referralCode) return;
@@ -470,7 +489,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
       body: JSON.stringify({ referralCode }),
     }).catch(() => {});
-  }, [auth, authReady, pathname]);
+  }, [auth, authReady, googleAccountNeedsAttention, pathname]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -531,8 +550,8 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
   }, [pathname, authReady, authenticatedUserId, refreshDiamondBalance]);
 
   useEffect(() => {
-    if (!authReady) return;
-    if (['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password'].includes(pathname)) return;
+    if (!authReady || googleAccountNeedsAttention) return;
+    if (['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password', GOOGLE_CALLBACK_PATH, GOOGLE_ONBOARDING_PATH].includes(pathname)) return;
     const token = getAccessToken();
     if (!token || !authenticatedUserId) {
       setManagementRole(null); setBootstrapAvailable(false);
@@ -553,7 +572,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
         }
       }).catch(() => { if (active) { setManagementRole(null); setBootstrapAvailable(false); } });
     return () => { active = false; };
-  }, [authReady, authenticatedUserId, pathname, router]);
+  }, [authReady, authenticatedUserId, googleAccountNeedsAttention, pathname, router]);
 
   useEffect(() => {
     if (!authReady || !authRouteReady || !['/login', '/register'].includes(pathname) || !authenticatedUserId) return;
@@ -569,6 +588,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
       const verified = session ? await verifyAuthSession().catch(() => session) : null;
       if (!active) return;
       setAuthenticatedUserId(verified?.user?.id ?? null);
+      setGoogleSession(verified && needsGoogleAccountCheck(verified) ? verified : null);
       setAuthRouteReady(true);
     }).catch(() => { if (active) setAuthRouteReady(true); });
     return () => { active = false; };
@@ -629,7 +649,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
   useEffect(() => {
     if (!authReady) return;
     const cutoff = Number(process.env.NEXT_PUBLIC_AUTH_FRESH_LOGIN_AFTER || 0);
-    if (!cutoff || ['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password'].includes(pathname)) return;
+    if (!cutoff || ['/register', '/login', '/forgot-password', '/verify-email', '/auth/callback', '/auth/confirm', '/reset-password', GOOGLE_CALLBACK_PATH, GOOGLE_ONBOARDING_PATH].includes(pathname)) return;
     if (!getAccessToken()) return;
     const issuedAt = getAuthIssuedAt();
     if (issuedAt === null || issuedAt < cutoff) {
@@ -651,6 +671,70 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
     });
     return () => { active = false; };
   }, [authReady, authenticatedUserId]);
+
+  useEffect(() => {
+    if (!authReady || pathname !== GOOGLE_CALLBACK_PATH || callbackHandledRef.current === GOOGLE_CALLBACK_PATH) return;
+    callbackHandledRef.current = GOOGLE_CALLBACK_PATH;
+    const params = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    const attempt = takeGoogleAttempt();
+    const code = params.get('code');
+    window.history.replaceState(window.history.state, '', GOOGLE_CALLBACK_PATH);
+    const banned = [params, hash].some(values => values.get('error_code') === 'user_banned');
+    const cancelled = [params, hash].some(values => values.get('error') === 'access_denied' &&
+      (!values.get('error_code') || values.get('error_code') === 'access_denied'));
+    if (!googlePrivacyPolicyUrl || !attempt || !code || params.has('error') || params.has('error_code') ||
+        hash.has('error') || hash.has('error_code')) {
+      router.replace(googleFailureHref(attempt, banned ? 'restricted' : cancelled ? 'cancelled' : 'failed'));
+      return;
+    }
+    void exchangeCallbackCode(code).then(async session => {
+      saveGoogleDraft(session.user.id, attempt);
+      const result = await googleAccountRequest(session.access_token);
+      if (getAuthSession()?.user.id !== session.user.id) return;
+      setGoogleAccess({ userId: session.user.id, ...result });
+      if (result.code === 'READY') {
+        clearGoogleDraft(session.user.id);
+        router.replace(attempt.destination);
+      } else if (['ACCOUNT_RESTRICTED', 'INVALID_GOOGLE_IDENTITY', 'AUTH_REQUIRED'].includes(result.code)) {
+        clearAuthSession();
+        router.replace(googleFailureHref(attempt, result.code === 'ACCOUNT_RESTRICTED' ? 'restricted' : 'failed'));
+      } else {
+        router.replace(GOOGLE_ONBOARDING_PATH);
+      }
+    }).catch(() => router.replace(googleFailureHref(attempt, 'failed')));
+  }, [authReady, googlePrivacyPolicyUrl, pathname, router]);
+
+  useEffect(() => {
+    if (!googleSession || pathname === GOOGLE_CALLBACK_PATH || googleAccessCode) return;
+    let active = true;
+    void googleAccountRequest(googleSession.access_token).then(result => {
+      if (active) setGoogleAccess({ userId: googleSession.user.id, ...result });
+    });
+    return () => { active = false; };
+  }, [googleSession, googleAccessCode, pathname]);
+
+  const exitGoogleAccount = useCallback((message?: 'restricted' | 'failed') => {
+    if (message) clearAuthSession();
+    else void logout();
+    router.replace(message ? googleFailureHref(null, message) : '/login');
+  }, [router]);
+
+  useEffect(() => {
+    if (!authReady || pathname === GOOGLE_CALLBACK_PATH) return;
+    if (googleAccessCode === 'ACCOUNT_RESTRICTED') return exitGoogleAccount('restricted');
+    if (googleAccessCode === 'INVALID_GOOGLE_IDENTITY' || googleAccessCode === 'AUTH_REQUIRED') return exitGoogleAccount('failed');
+    if (pathname === GOOGLE_ONBOARDING_PATH) {
+      if (!googleSession) router.replace('/login');
+      else if (googleAccessCode === 'READY') {
+        const { destination } = readGoogleDraft(googleSession.user.id);
+        clearGoogleDraft(googleSession.user.id);
+        router.replace(destination);
+      }
+    } else if (googleAccountNeedsAttention && googleAccessCode && !promptLibraryRoute) {
+      router.replace(GOOGLE_ONBOARDING_PATH);
+    }
+  }, [authReady, exitGoogleAccount, googleAccessCode, googleAccountNeedsAttention, googleSession, pathname, promptLibraryRoute, router]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -719,11 +803,36 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent}:{promptLibraryEn
     }
     notify(copied ? 'Copied to clipboard.' : 'Could not copy. Select and copy the value manually.');
   };
+  if (pathname === GOOGLE_CALLBACK_PATH) return <DiamondLoader message="Signing in with Google…" accessibleLabel="Signing in with Google"/>;
+  if (pathname === GOOGLE_ONBOARDING_PATH) {
+    if (googleSession && googleAccess?.email && googleAccessCode === 'PENDING' && googlePrivacyPolicyUrl) {
+      return <>
+        <GoogleOnboarding key={googleSession.user.id} userId={googleSession.user.id} token={googleSession.access_token}
+          email={googleAccess.email} privacyPolicyUrl={googlePrivacyPolicyUrl} brand={<Brand/>}
+          onTerms={() => setShowGoogleTerms(true)} onExit={exitGoogleAccount}
+          onComplete={() => setGoogleAccess({ userId: googleSession.user.id, code: 'READY' })}/>
+        {showGoogleTerms && <TermsDialog onClose={() => setShowGoogleTerms(false)}/>}
+      </>;
+    }
+    if (googleAccessCode === 'GOOGLE_AUTH_UNAVAILABLE' || (googleAccessCode === 'PENDING' && !googlePrivacyPolicyUrl)) {
+      return <main className="auth-screen"><section className="auth-card">
+        <div className="auth-logo"><Brand/></div>
+        <h1>Complete your profile</h1>
+        <p className="error" role="alert">We couldn’t check your Google account right now.</p>
+        <div className="actions">
+          <Button kind="primary" onClick={() => setGoogleAccess(null)}>Try again</Button>
+          <Button onClick={() => exitGoogleAccount()}>Sign out</Button>
+        </div>
+      </section></main>;
+    }
+    return <DiamondLoader message="Checking your Google account…" accessibleLabel="Checking your Google account"/>;
+  }
+  if (googleAccountNeedsAttention && !promptLibraryRoute) return <DiamondLoader message="Checking your Google account…" accessibleLabel="Checking your Google account"/>;
   const needsAuthRouteCheck = ['/login', '/register'].includes(pathname);
   const authPageWillRedirect = authReady && authRouteReady && needsAuthRouteCheck && Boolean(authenticatedUserId) && isAuthSessionFresh(getAuthIssuedAt());
   const protectedPageNeedsLogin = authReady && !auth && !promptLibraryRoute && pathname !== '/maintenance' && (!getAccessToken() || !authenticatedUserId);
   if ((!authReady && (!auth || needsAuthRouteCheck) && !promptLibraryRoute) || (needsAuthRouteCheck && !authRouteReady) || authPageWillRedirect || protectedPageNeedsLogin) return <DiamondLoader message={startupLoadingMessage(pathname)} accessibleLabel={startupLoadingMessage(pathname)}/>;
-  if (auth) return <AuthPage path={pathname} goto={goto} setUsername={setUsername} setAccountEmail={setAccountEmail} notify={notify} showPass={showPass} setShowPass={setShowPass} linkedReferralCode={linkedReferralCode}/>;
+  if (auth) return <AuthPage googleAuthEnabled={Boolean(googlePrivacyPolicyUrl)} path={pathname} goto={goto} setUsername={setUsername} setAccountEmail={setAccountEmail} notify={notify} showPass={showPass} setShowPass={setShowPass} linkedReferralCode={linkedReferralCode}/>;
 
   const managementPath = pathname.startsWith('/admin') || pathname.startsWith('/moderator');
   if (pathname === '/maintenance') return <main className="maintenance-screen"><section className="auth-card"><div className="auth-logo"><Brand/></div><span className="status">Maintenance</span><h1>We’ll be back soon</h1><p className="auth-sub">{maintenanceMessage}</p></section></main>;
@@ -1291,7 +1400,7 @@ function SettingsPage({ username, email, setUsername, wallet, setWallet, notify,
     <section className="card form-card settings-profile" style={{ maxWidth: 'none' }}><h3 className="section-title" style={{ marginBottom: 19 }}>Profile</h3><div className="form"><div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><div className="avatar" style={{ width: 54, height: 54 }}><UserRound/></div><div><b>@{username}</b><div className="help">Your AI EARN account</div></div></div><Field label="Username" value={name} onChange={setName} help="3–20 characters; letters, numbers, underscores."/><Field label="Email address" value={email} disabled help="Your email on the signed-in account."/><Button kind="primary" onClick={async () => { if (!/^[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)*$/.test(name) || name.length < 3 || name.length > 20) { notify('Use 3–20 letters or numbers, with single underscores between words.'); return; } if (!accessToken) { notify('Sign in to save your username.'); return; } try { const response = await fetch('/api/profile/username', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ username: name }) }); if (!response.ok) throw new Error(); setUsername(name); notify('Username saved.'); } catch { notify('Username unavailable or could not be saved.'); } }}>Save profile</Button><hr className="divider"/><h3 className="section-title">Security</h3><p className="help">Change your password for this account. You’ll stay signed in on this device.</p><Button disabled={!accessToken || passwordBusy} onClick={() => setChangingPassword((value) => !value)}>{changingPassword ? 'Cancel password change' : 'Change password'}</Button>{changingPassword && <><Field label="New password" type="password" value={newPassword} onChange={setNewPassword} help="Use at least 8 characters."/><Field label="Confirm new password" type="password" value={confirmPassword} onChange={setConfirmPassword}/><Button kind="primary" disabled={passwordBusy} onClick={() => void savePassword()}>{passwordBusy ? 'Saving…' : 'Update password'}</Button></>}</div></section>
     <FeedbackSettingsSection accessToken={accessToken}/>
     </div>
-  </div></>;
+  </div><AccountDeletionRequest accessToken={accessToken}/></>;
 }
 
 type PublicPlatformInfo = { diamondsPerUsdc: number | null; processingNoticeHours: number | null; withdrawalFeeBps: number | null; minWithdrawalDiamonds: number | null; maxDailyWithdrawalDiamonds: number | null; supportEmail: string | null; dailyResetSchedule: string | null };
@@ -1355,8 +1464,10 @@ function PayoutVisibilitySetting({ accessToken, notify }: { accessToken: string 
   return <section className="card" style={{ marginTop: 18 }}><h3 className="section-title">Public payout privacy</h3><p className="help" style={{ margin: '10px 0 16px', lineHeight: 1.6 }}>Completed, verified payouts appear in the public feed by default. Uncheck this box to keep your payouts private. A public event shows a masked username, amount, time, and an on-chain transaction link. Masking does not hide your wallet activity on Solana.</p><label className="checkrow"><input type="checkbox" checked={enabled} disabled={busy || !accessToken} onChange={e => void save(e.target.checked)}/> Allow my completed, verified USDC payouts to appear in the public feed</label>{!accessToken && <small className="help">Sign in to manage this setting.</small>}</section>;
 }
 
-function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, setShowPass, linkedReferralCode }: { path: string; goto: (s: string) => void; setUsername: (s: string) => void; setAccountEmail: (s: string) => void; notify: (s: string) => void; showPass: boolean; setShowPass: (s: boolean) => void; linkedReferralCode: string }) {
+function AuthPage({ googleAuthEnabled, path, goto, setUsername, setAccountEmail, notify, showPass, setShowPass, linkedReferralCode }: { googleAuthEnabled: boolean; path: string; goto: (s: string) => void; setUsername: (s: string) => void; setAccountEmail: (s: string) => void; notify: (s: string) => void; showPass: boolean; setShowPass: (s: boolean) => void; linkedReferralCode: string }) {
   const [username, setLocalUsername] = useState(''); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [confirm, setConfirm] = useState(''); const [terms, setTerms] = useState(false); const [showTerms, setShowTerms] = useState(false); const [rememberMe, setRememberMe] = useState(true); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleError, setGoogleError] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendOpen, setResendOpen] = useState(false);
   const [verifiedNotice, setVerifiedNotice] = useState(false); const [verificationProblem, setVerificationProblem] = useState(false); const [recoveryNotice, setRecoveryNotice] = useState(false);
@@ -1383,6 +1494,34 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
   useEffect(() => { const params = new URLSearchParams(window.location.search); if (params.get('reason') === 'session_expired') setError('Your session expired or needs fresh verification. Sign in again and complete the security check to continue.'); if (params.get('error') === 'expired') setError('That password reset link is invalid or expired. Request a fresh reset email to continue.'); }, []);
   useEffect(() => { setTerms(false); setFieldErrors({}); setError(''); }, [path]);
   useEffect(() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(''); setCaptchaReset((value) => value + 1); }, [path]);
+  useEffect(() => {
+    const status = new URLSearchParams(window.location.search).get('google');
+    setGoogleError(status === 'cancelled' ? 'Google sign-in was cancelled. You can try again.'
+      : status === 'restricted' ? GOOGLE_RESTRICTED_ERROR : status === 'failed' ? GOOGLE_AUTH_ERROR : '');
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted || !takeGoogleAttempt()) return;
+      authAttemptInFlightRef.current = false;
+      setGoogleBusy(false);
+    };
+    window.addEventListener('pageshow', restore);
+    return () => window.removeEventListener('pageshow', restore);
+  }, [path]);
+
+  const continueWithGoogle = async () => {
+    if (authAttemptInFlightRef.current) return;
+    authAttemptInFlightRef.current = true;
+    setGoogleBusy(true);
+    setGoogleError('');
+    try {
+      storeGoogleAttempt(register ? '/register' : '/login', referralCode);
+      await startGoogleSignIn(register || rememberMe);
+    } catch {
+      takeGoogleAttempt();
+      setGoogleError(GOOGLE_AUTH_ERROR);
+      setGoogleBusy(false);
+      authAttemptInFlightRef.current = false;
+    }
+  };
   const setCaptchaWidgetStatus = (status: TurnstileWidgetStatus) => { captchaWidgetStatusRef.current = status; };
   const focusRegistrationField = (field: SignupField | 'captcha') => {
     const target = field === 'username' ? usernameInput.current : field === 'email' ? emailInput.current : field === 'password' ? passwordInput.current : field === 'confirm' ? confirmInput.current : field === 'terms' ? termsInput.current : document.querySelector<HTMLElement>('.turnstile-widget');
@@ -1495,7 +1634,14 @@ function AuthPage({ path, goto, setUsername, setAccountEmail, notify, showPass, 
     onExpired={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaReset(value => value + 1); setCaptchaError('Security verification expired. Please try again.'); }}
     onError={message => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(message); }} onStatus={setCaptchaWidgetStatus}
   />;
-  return <main className="auth-screen"><section className={register ? "auth-card auth-register-card" : "auth-card"}><div className="auth-logo"><Brand/></div>{callback ? <><h1>Confirming your email</h1><p className="auth-sub">Verifying your secure confirmation link…</p><div className="notice" role="status">Keep this page open while confirmation completes.</div></> : <><h1>{reset ? 'Choose a new password' : forgot ? 'Reset your password' : register ? 'Create your account' : 'Welcome back'}</h1><p className="auth-sub">Chat with AI. Earn diamonds. Explore rewards.</p>{!forgot && <div className="tabs"><button className={register ? 'active' : ''} onClick={() => goto('/register')}>Sign Up</button><button className={!register ? 'active' : ''} onClick={() => goto('/login')}>Log In</button></div>}<form className="form" onSubmit={submit} noValidate={register}>{register && <><Field id="signup-username" inputRef={usernameInput} label="Username" placeholder="Choose a username" value={username} onChange={changeUsername} onBlur={() => setRegistrationFieldError('username', usernameFormatError(username))} error={fieldErrors.username || (usernameAvailability === 'Username is already taken' ? 'This username is already taken. Try another.' : '')} help={usernameAvailability || '3–20 letters and numbers; single underscores allowed between words.'}/></>}{register && <Field label="Referral code (optional)" placeholder="Enter a friend’s code" value={referralCode} onChange={setReferralCode} help="Referral attribution will be saved after email confirmation."/>}{!reset && <Field id="auth-email" inputRef={emailInput} label="Email address" placeholder="you@example.com" type="email" value={email} onChange={changeEmail} onBlur={() => { if (register) setRegistrationFieldError('email', emailFormatError(email)); }} error={register ? fieldErrors.email : undefined}/>}{!forgot && <div className="field"><label>Password</label><div style={{ position: 'relative' }}><input id="signup-password" ref={passwordInput} className="input" style={{ paddingRight: 48 }} type={showPass ? 'text' : 'password'} value={password} onChange={(event) => changePassword(event.target.value)} onBlur={() => { if (register) setRegistrationFieldError('password', passwordFormatError(password)); }} aria-invalid={register && fieldErrors.password ? true : undefined} aria-describedby={register && fieldErrors.password ? 'signup-password-error' : undefined} autoComplete={register || reset ? 'new-password' : 'current-password'} placeholder="Enter your password"/><button type="button" aria-label="Show or hide password" onClick={() => setShowPass(!showPass)} style={{ position: 'absolute', right: 12, top: 12, border: 0, background: 'none', color: '#888' }}>{showPass ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div>{register && fieldErrors.password && <small id="signup-password-error" className="field-error" role="alert">{fieldErrors.password}</small>}</div>}{(register || reset) && <div className="field"><label htmlFor="signup-confirm">Confirm password</label><input id="signup-confirm" ref={confirmInput} className="input" type={showPass ? 'text' : 'password'} autoComplete="new-password" placeholder="Confirm your password" value={confirm} onChange={event => changeConfirm(event.target.value)} onBlur={() => { if (register) setRegistrationFieldError('confirm', confirm === (passwordInput.current?.value ?? password) ? '' : 'Passwords do not match.'); }} aria-invalid={register && fieldErrors.confirm ? true : undefined} aria-describedby={register && fieldErrors.confirm ? 'signup-confirm-error' : undefined}/>{register && fieldErrors.confirm && <small id="signup-confirm-error" className="field-error" role="alert">{fieldErrors.confirm}</small>}</div>}{register && <div className="signup-terms"><label className="checkrow"><input ref={termsInput} type="checkbox" checked={terms} aria-invalid={fieldErrors.terms ? true : undefined} aria-describedby={fieldErrors.terms ? 'signup-terms-error' : undefined} onChange={(event) => { setTerms(event.target.checked); setRegistrationFieldError('terms', event.target.checked ? '' : fieldErrors.terms || ''); }}/> I agree to the Terms &amp; Conditions.</label>{fieldErrors.terms && <small id="signup-terms-error" className="field-error" role="alert">{fieldErrors.terms}</small>}<button type="button" className="subtle-link terms-review" aria-haspopup="dialog" onClick={() => setShowTerms(true)}>Review Terms &amp; Conditions</button></div>}{!register && !forgot && !reset && <div className="checkrow" style={{ justifyContent: 'space-between' }}><label className="checkrow"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)}/> Keep me signed in on this device</label><a className="subtle-link" href="/forgot-password">Forgot password?</a></div>}{(!reset && !verify && !callback) && <><TurnstileWidget key={path} disabled={busy} resetKey={captchaReset} onRetry={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(''); setCaptchaReset((value) => value + 1); }} onToken={(token) => { if (authAttemptInFlightRef.current) return; captchaProofRef.current = { token, issuedAt: Date.now() }; setCaptchaToken(token); setCaptchaError(''); }} onExpired={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaReset((value) => value + 1); setCaptchaError('Verification expired. Complete the security check again.'); }} onError={(message) => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(message); }} onStatus={setCaptchaWidgetStatus}/>{captchaError && <div className="error" role="alert">{captchaError}</div>}</>}{error && <div className="error" role="alert">{error}</div>}<Button type="submit" kind="primary" className="btn-wide" disabled={busy || (!register && ((!reset && !verify && !callback) && !captchaToken))}>{busy ? 'Please wait…' : forgot ? 'Send reset instructions' : reset ? 'Update password' : register ? 'Create Account' : 'Log In'} <ChevronRight size={16}/></Button></form><p className="auth-foot">{reset ? <button className="subtle-link" onClick={() => goto('/login')}>Return to login</button> : forgot ? <button className="subtle-link" onClick={() => goto('/login')}>Back to log in</button> : register ? <>Already have an account? <a className="subtle-link" href="/login">Log in</a></> : <>New to AI EARN? <a className="subtle-link" href="/register">Create an account</a></>}</p>{!register && !forgot && !reset && <p className="auth-foot"><a className="subtle-link" href="/verify-email?resend=1" onClick={() => { if (email) sessionStorage.setItem('aiearn-pending-confirmation-email', email.trim()); }}>Didn’t receive your verification email?</a></p>}<p className="footer-note">Need help? <a className="subtle-link" href="mailto:aiearnchat@gmail.com">aiearnchat@gmail.com</a></p></>}</section>{showTerms && <TermsDialog onClose={() => setShowTerms(false)}/>}</main>;
+  return <main className="auth-screen"><section className={register ? "auth-card auth-register-card" : "auth-card"}><div className="auth-logo"><Brand/></div>{callback ? <><h1>Confirming your email</h1><p className="auth-sub">Verifying your secure confirmation link…</p><div className="notice" role="status">Keep this page open while confirmation completes.</div></> : <><h1>{reset ? 'Choose a new password' : forgot ? 'Reset your password' : register ? 'Create your account' : 'Welcome back'}</h1><p className="auth-sub">Chat with AI. Earn diamonds. Explore rewards.</p>{!forgot && <div className="tabs"><button className={register ? 'active' : ''} onClick={() => goto('/register')}>Sign Up</button><button className={!register ? 'active' : ''} onClick={() => goto('/login')}>Log In</button></div>}<form className="form" onSubmit={submit} noValidate={register}>{register && <><Field id="signup-username" inputRef={usernameInput} label="Username" placeholder="Choose a username" value={username} onChange={changeUsername} onBlur={() => setRegistrationFieldError('username', usernameFormatError(username))} error={fieldErrors.username || (usernameAvailability === 'Username is already taken' ? 'This username is already taken. Try another.' : '')} help={usernameAvailability || '3–20 letters and numbers; single underscores allowed between words.'}/></>}{register && <Field label="Referral code (optional)" placeholder="Enter a friend’s code" value={referralCode} onChange={setReferralCode} help="Referral attribution will be saved after email confirmation."/>}{!reset && <Field id="auth-email" inputRef={emailInput} label="Email address" placeholder="you@example.com" type="email" value={email} onChange={changeEmail} onBlur={() => { if (register) setRegistrationFieldError('email', emailFormatError(email)); }} error={register ? fieldErrors.email : undefined}/>}{!forgot && <div className="field"><label>Password</label><div style={{ position: 'relative' }}><input id="signup-password" ref={passwordInput} className="input" style={{ paddingRight: 48 }} type={showPass ? 'text' : 'password'} value={password} onChange={(event) => changePassword(event.target.value)} onBlur={() => { if (register) setRegistrationFieldError('password', passwordFormatError(password)); }} aria-invalid={register && fieldErrors.password ? true : undefined} aria-describedby={register && fieldErrors.password ? 'signup-password-error' : undefined} autoComplete={register || reset ? 'new-password' : 'current-password'} placeholder="Enter your password"/><button type="button" aria-label="Show or hide password" onClick={() => setShowPass(!showPass)} style={{ position: 'absolute', right: 12, top: 12, border: 0, background: 'none', color: '#888' }}>{showPass ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div>{register && fieldErrors.password && <small id="signup-password-error" className="field-error" role="alert">{fieldErrors.password}</small>}</div>}{(register || reset) && <div className="field"><label htmlFor="signup-confirm">Confirm password</label><input id="signup-confirm" ref={confirmInput} className="input" type={showPass ? 'text' : 'password'} autoComplete="new-password" placeholder="Confirm your password" value={confirm} onChange={event => changeConfirm(event.target.value)} onBlur={() => { if (register) setRegistrationFieldError('confirm', confirm === (passwordInput.current?.value ?? password) ? '' : 'Passwords do not match.'); }} aria-invalid={register && fieldErrors.confirm ? true : undefined} aria-describedby={register && fieldErrors.confirm ? 'signup-confirm-error' : undefined}/>{register && fieldErrors.confirm && <small id="signup-confirm-error" className="field-error" role="alert">{fieldErrors.confirm}</small>}</div>}{register && <div className="signup-terms"><label className="checkrow"><input ref={termsInput} type="checkbox" checked={terms} aria-invalid={fieldErrors.terms ? true : undefined} aria-describedby={fieldErrors.terms ? 'signup-terms-error' : undefined} onChange={(event) => { setTerms(event.target.checked); setRegistrationFieldError('terms', event.target.checked ? '' : fieldErrors.terms || ''); }}/> I agree to the Terms &amp; Conditions.</label>{fieldErrors.terms && <small id="signup-terms-error" className="field-error" role="alert">{fieldErrors.terms}</small>}<button type="button" className="subtle-link terms-review" aria-haspopup="dialog" onClick={() => setShowTerms(true)}>Review Terms &amp; Conditions</button></div>}{!register && !forgot && !reset && <div className="checkrow" style={{ justifyContent: 'space-between' }}><label className="checkrow"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)}/> Keep me signed in on this device</label><a className="subtle-link" href="/forgot-password">Forgot password?</a></div>}{(!reset && !verify && !callback) && <><TurnstileWidget key={path} disabled={busy} resetKey={captchaReset} onRetry={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(''); setCaptchaReset((value) => value + 1); }} onToken={(token) => { if (authAttemptInFlightRef.current) return; captchaProofRef.current = { token, issuedAt: Date.now() }; setCaptchaToken(token); setCaptchaError(''); }} onExpired={() => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaReset((value) => value + 1); setCaptchaError('Verification expired. Complete the security check again.'); }} onError={(message) => { captchaProofRef.current = null; setCaptchaToken(''); setCaptchaError(message); }} onStatus={setCaptchaWidgetStatus}/>{captchaError && <div className="error" role="alert">{captchaError}</div>}</>}{error && <div className="error" role="alert">{error}</div>}<Button type="submit" kind="primary" className="btn-wide" disabled={busy || googleBusy || (!register && ((!reset && !verify && !callback) && !captchaToken))}>{busy ? 'Please wait…' : forgot ? 'Send reset instructions' : reset ? 'Update password' : register ? 'Create Account' : 'Log In'} <ChevronRight size={16}/></Button></form>{googleAuthEnabled && (register || path === '/login') && <div className="google-auth">
+  <div className="google-auth-divider"><span>or</span></div>
+  <button className="btn btn-wide google-auth-button" type="button" disabled={busy || googleBusy} aria-busy={googleBusy}
+    onClick={() => void continueWithGoogle()}>
+    <Image src="/branding/google-g.png" alt="" width={20} height={20}/>
+    {googleBusy ? 'Connecting to Google…' : 'Continue with Google'}
+  </button>
+</div>}{googleError && <p className="error" role="alert">{googleError}</p>}<p className="auth-foot">{reset ? <button className="subtle-link" onClick={() => goto('/login')}>Return to login</button> : forgot ? <button className="subtle-link" onClick={() => goto('/login')}>Back to log in</button> : register ? <>Already have an account? <a className="subtle-link" href="/login">Log in</a></> : <>New to AI EARN? <a className="subtle-link" href="/register">Create an account</a></>}</p>{!register && !forgot && !reset && <p className="auth-foot"><a className="subtle-link" href="/verify-email?resend=1" onClick={() => { if (email) sessionStorage.setItem('aiearn-pending-confirmation-email', email.trim()); }}>Didn’t receive your verification email?</a></p>}<p className="footer-note">Need help? <a className="subtle-link" href="mailto:aiearnchat@gmail.com">aiearnchat@gmail.com</a></p></>}<p className="auth-foot"><Link className="subtle-link" href="/privacy-policy">Privacy Policy</Link><span aria-hidden="true"> · </span><Link className="subtle-link" href="/terms-of-service">Terms of Service</Link></p></section>{showTerms && <TermsDialog onClose={() => setShowTerms(false)}/>}</main>;
 }
 
 function VerificationPage({ verified, expired, recovery, resendOpen, setResendOpen, email, changeEmail, emailError, resendCooldown, busy, error, captchaError, captchaToken, captchaReset, onLogin, onSubmit, onRetry, onToken, onExpired, onError, onStatus }: {
@@ -1524,6 +1670,7 @@ function VerificationPage({ verified, expired, recovery, resendOpen, setResendOp
     <div className="notice auth-verify-notice" role="status">{notice}</div>
     {error && <div className="notice auth-verify-feedback" role="status">{error}</div>}
     <Button className="btn-wide auth-verify-login" kind={verified ? 'primary' : 'default'} onClick={onLogin}>{verified ? 'Continue to Login' : 'Return to log in'}</Button>
+    <p className="auth-foot"><Link className="subtle-link" href="/privacy-policy">Privacy Policy</Link></p>
     {!verified && !recovery && <>
       <button type="button" className="subtle-link auth-resend-toggle" aria-expanded={resendOpen} onClick={() => setResendOpen(!resendOpen)}>
         {resendOpen ? 'Cancel resend' : "Didn't receive the email? Resend verification"}
@@ -1544,5 +1691,5 @@ function TermsText() {
 }
 
 function TermsDialog({ onClose }: { onClose: () => void }) {
-  return <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="dialog terms-dialog" role="dialog" aria-modal="true" aria-labelledby="terms-title"><button className="close" type="button" aria-label="Close terms and conditions" onClick={onClose}><X size={17}/></button><h3 id="terms-title">AI EARN Terms &amp; Conditions</h3><TermsText/><div className="actions"><button className="btn btn-primary" type="button" onClick={onClose}>Close</button></div></section></div>;
+  return <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="dialog terms-dialog" role="dialog" aria-modal="true" aria-labelledby="terms-title"><button className="close" type="button" aria-label="Close terms and conditions" onClick={onClose}><X size={17}/></button><h3 id="terms-title">AI EARN Terms &amp; Conditions</h3><TermsText/><p><Link className="subtle-link" href="/terms-of-service">Read the full Terms of Service</Link></p><div className="actions"><button className="btn btn-primary" type="button" onClick={onClose}>Close</button></div></section></div>;
 }

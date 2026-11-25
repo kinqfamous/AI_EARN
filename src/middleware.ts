@@ -54,16 +54,21 @@ export function middleware(request: NextRequest) {
   if (process.env.CONTEXT && process.env.CONTEXT !== 'production' && (request.nextUrl.pathname === '/roadmap' || request.nextUrl.pathname === '/careers' || request.nextUrl.pathname === '/prompts' || request.nextUrl.pathname.startsWith('/prompts/'))) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   }
+  const googleAuthPage = request.nextUrl.pathname === '/auth/callback/google' || request.nextUrl.pathname === '/auth/onboarding';
+  if (googleAuthPage) {
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    response.headers.set('Cache-Control', 'no-store');
+  }
   response.headers.set('X-Content-Type-Options', 'nosniff');
   const adminOperationsFrame = request.nextUrl.pathname === '/admin-operations-center/index.html';
   if (adminOperationsFrame) response.headers.set('Content-Security-Policy', "frame-ancestors 'self'");
   else response.headers.set('X-Frame-Options', 'DENY');
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  response.headers.set('Referrer-Policy', googleAuthPage ? 'no-referrer' : 'strict-origin-when-cross-origin');
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   if (request.nextUrl.protocol === 'https:') response.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   return response;
 }
 
 export const config = {
-  matcher: ['/api/:path*', '/((?!_next/static|_next/image|favicon.ico).*)'],
+  matcher: ['/api/:path*', '/((?!_next/static|_next/image|favicon.ico|sitemap\\.xml$|robots\\.txt$).*)'],
 };

@@ -2,6 +2,7 @@ import { libraryEnabled } from '@/lib/prompts/server';
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import Script from 'next/script';
+import { googleAuthConfig } from '@/lib/supabase/google-config';
 import { App } from '@/components/App';
 import { THEME_STORAGE_KEY } from '@/lib/theme';
 import './globals.css';
@@ -48,6 +49,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <head>
       <Script id="aiearn-theme-init" strategy="beforeInteractive">{themeInitScript}</Script>
     </head>
-    <body><App promptLibraryEnabled={libraryEnabled()}>{children}</App></body>
+    <body><App promptLibraryEnabled={libraryEnabled()} googlePrivacyPolicyUrl={googleAuthConfig()?.privacyPolicyUrl}>{children}</App></body>
   </html>;
 }

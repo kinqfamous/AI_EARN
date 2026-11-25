@@ -3,7 +3,7 @@ import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 
 type JwtMetadata = { algorithm: string | null; keyId: string | null; role: string | null; projectRef: string | null; issuerHost: string | null; sessionId: string | null; expired: boolean | null };
-type AuthUser = { id?: unknown; email?: unknown; email_confirmed_at?: unknown; created_at?: unknown };
+type AuthUser = { id?: unknown; email?: unknown; email_confirmed_at?: unknown; created_at?: unknown; app_metadata?: { provider?: unknown; providers?: unknown } };
 
 function projectRef(url: string | undefined) {
   try {
@@ -79,7 +79,7 @@ function routeOperation(request: Request) {
   } catch { return 'api:unknown'; }
 }
 
-export async function verifySupabaseAccessToken(supabaseUrl: string, token: string, correlationId: string, operation: string) {
+export async function verifySupabaseAuthUser(supabaseUrl: string, token: string, correlationId: string, operation: string) {
   const apiKey = getAuthApiKey();
   const issue = projectConfigurationIssue(supabaseUrl, apiKey);
   if (!apiKey || issue) {
@@ -121,6 +121,51 @@ export async function verifySupabaseAccessToken(supabaseUrl: string, token: stri
   }
   const user = await response.json().catch(() => null) as AuthUser | null;
   return { ok: Boolean(user && typeof user.id === 'string'), status: 200, authCode: null, user };
+}
+
+export async function googleAccountState(supabaseUrl: string, userId: string) {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!key) throw new Error('Google account status is unavailable');
+  const response = await fetch(`${supabaseUrl.replace(/\/$/, '')}/rest/v1/rpc/google_account_state`, {
+    method: 'POST',
+    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_user_id: userId }),
+    cache: 'no-store',
+    signal: deadlineSignal(REQUEST_DEADLINES.auth),
+  });
+  if (!response.ok) throw new Error('Google account status is unavailable');
+  const result: unknown = await response.json();
+  if (result === 'READY' || result === 'PENDING' || result === 'ACCOUNT_RESTRICTED' || result === 'INVALID_GOOGLE_IDENTITY') return result;
+  throw new Error('Google account status is unavailable');
+}
+
+export async function verifySupabaseAccessToken(supabaseUrl: string, token: string, correlationId: string, operation: string) {
+  const result = await verifySupabaseAuthUser(supabaseUrl, token, correlationId, operation);
+  const user = result.user;
+  if (!result.ok || typeof user?.id !== 'string') return result;
+  const metadata = user.app_metadata;
+  const googleAccount = metadata?.provider === 'google';
+  const linkedGoogle = Array.isArray(metadata?.providers) && metadata.providers.includes('google');
+  if (!googleAccount && !linkedGoogle) return result;
+  // Auth has already verified the signature of the same token used here.
+  let oauthSession = false;
+  try {
+    const { amr } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as { amr?: Array<{ method?: string }> };
+    oauthSession = Array.isArray(amr) && amr.some(entry => entry?.method === 'oauth');
+  } catch {
+    return { ok: false as const, status: 401, authCode: 'AUTH_REQUIRED', user: null };
+  }
+  if (!googleAccount && !oauthSession) return result;
+  if (oauthSession && process.env.GOOGLE_AUTH_ENABLED !== 'true') {
+    return { ok: false as const, status: 403, authCode: 'GOOGLE_AUTH_UNAVAILABLE', user: null };
+  }
+  try {
+    const state = await googleAccountState(supabaseUrl, user.id);
+    if (state === 'READY') return result;
+    return { ok: false as const, status: 403, authCode: state === 'PENDING' ? 'ONBOARDING_REQUIRED' : state, user: null };
+  } catch {
+    return { ok: false as const, status: 503, authCode: 'GOOGLE_AUTH_UNAVAILABLE', user: null };
+  }
 }
 
 export { routeOperation };
