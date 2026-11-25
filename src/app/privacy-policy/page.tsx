@@ -16,7 +16,7 @@ export default function PrivacyPolicyPage() {
         <Image src="/branding/ai-earn-logo.png" width={38} height={38} alt=""/>
         AI EARN
       </Link>
-      <Link className={styles.home} href="/">Back to home</Link>
+      <nav style={{ display: 'flex', gap: 16 }} aria-label="Legal and site navigation"><Link className={styles.home} href="/terms-of-service">Terms of Service</Link><Link className={styles.home} href="/">Back to home</Link></nav>
     </header>
     <main className={styles.content}>
       <h1>Privacy Policy</h1>
@@ -67,7 +67,8 @@ export default function PrivacyPolicyPage() {
         <h2>Account and data deletion</h2>
         <p>To request account closure or deletion of specific personal data, email <a href="mailto:aiearnchat@gmail.com?subject=Privacy%20request">aiearnchat@gmail.com</a> from your account address if possible. Identify what you want deleted. We may ask you to verify ownership before acting on a request. Never send your password, verification codes or wallet recovery phrase.</p>
         <p>Permanent closure ends access to account benefits, including subscriptions and future referral commissions. Pending deposits, withdrawals, staking, game settlements, referral commissions and other financial obligations must be resolved before closure. Timing depends on the account and any outstanding settlement or verification.</p>
-        <p>When self-service deletion becomes available in Settings, you will be able to withdraw eligible Diamonds under the usual withdrawal rules before confirming deletion. Permanent deletion through that feature will burn all remaining available Diamonds, including balances below the withdrawal minimum. The burn carries no withdrawal fee and pays no other account or pool. You will need to verify your identity again and acknowledge the exact balance being burned.</p>
+        <p>You can submit an account deletion request in Settings after reviewing your available Diamond balance and its current USDC equivalent. You may withdraw eligible Diamonds and resolve outstanding obligations while the request awaits review. A Super Admin reviews the final balance and outstanding obligations before approving the burn. Approval burns the full remaining available balance, including balances below the withdrawal minimum, with no withdrawal fee and no transfer to another account or pool. You must acknowledge the displayed amount. If the balance changes before approval, the request cannot be approved against the stale amount.</p>
+        <p>Submitting a request does not immediately close the account. Requests with pending financial obligations wait until those items are resolved. The current implementation records the approved Diamond burn; permanent removal of the sign-in identity and associated personal information is not yet complete through Settings. For account closure or a personal-data deletion request, contact <a href="mailto:aiearnchat@gmail.com?subject=Privacy%20request">aiearnchat@gmail.com</a>. We may ask you to verify ownership. Never send your password, verification codes or wallet recovery phrase.</p>
         <p>Deletion requests can cover your AI EARN sign-in identity and Google association, profile, conversations, preferences and other personal information. Some transaction, accounting, security or audit records may need to be kept for reconciliation, fraud prevention, disputes or applicable legal requirements. Public blockchain records remain available independently of AI EARN.</p>
       </section>
 

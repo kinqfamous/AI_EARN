@@ -443,3 +443,10 @@ html:has(.dark-mode),body:has(.dark-mode){background:#090909;color:#f4f4f4}
   flex-wrap: wrap;
   gap: 8px 16px;
 }
+
+.account-deletion-card { margin-top: 18px; border: 1px solid #dc6b6b !important; }
+.account-deletion-card > .section-title { display: flex; align-items: center; gap: 8px; color: #a52626; }
+.account-deletion-card .field { display: block; margin: 12px 0; }
+.account-deletion-card .checkrow { margin: 14px 0; }
+.dark-mode .account-deletion-card > .section-title { color: #ff9c9c; }
+@media (max-width: 640px) { .account-deletion-card { padding: 16px; } }

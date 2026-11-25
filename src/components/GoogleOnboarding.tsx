@@ -79,6 +79,7 @@ export function GoogleOnboarding({ userId, token, email, privacyPolicyUrl, brand
       </label>
       <div className="google-policy-links">
         <button type="button" className="subtle-link" aria-haspopup="dialog" onClick={onTerms}>Terms &amp; Conditions</button>
+        <a className="subtle-link" href="/terms-of-service" target="_blank" rel="noopener noreferrer">Terms of Service</a>
         <a className="subtle-link" href={privacyPolicyUrl} target="_blank" rel="noopener noreferrer">Privacy Policy</a>
       </div>
       <TurnstileWidget disabled={busy} resetKey={captchaReset}
