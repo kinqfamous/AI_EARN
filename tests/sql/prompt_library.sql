@@ -12,6 +12,10 @@ declare
   result jsonb;
   generated jsonb;
   fixture jsonb;
+  page_one jsonb;
+  page_two jsonb;
+  page_three jsonb;
+  page_four jsonb;
 begin
   assert has_function_privilege('anon','public.prompt_library_catalog(text,text,text,integer)','EXECUTE');
   assert not has_function_privilege('anon','public.prompt_library_action(uuid,uuid,text,uuid)','EXECUTE');
@@ -108,6 +112,11 @@ begin
     into generated from generate_series(1,10) n;
   assert public.prompt_library_finish(day_utc,lease,generated,'{"accepted":10}')->>'published'='10';
   assert jsonb_array_length(public.prompt_library_catalog()->'picks')=10;
+  assert not exists(
+    select 1 from jsonb_array_elements(public.prompt_library_catalog()->'picks') as p(picked)
+    where not exists(select 1 from jsonb_array_elements(public.prompt_library_catalog()->'items') as i(listed)
+      where listed->>'id'=picked->>'id')
+  ), 'today picks are included in the All Prompts catalog';
   assert public.prompt_library_begin(day_utc)->>'skipped' is not null;
   perform public.prompt_library_admin(admin_id,'settings','{"generate":true,"auto_publish":false,"trending_announcements":false,"free_limit":2}');
   assert public.prompt_library_announcement() is null;
@@ -123,5 +132,54 @@ begin
   assert (result->'stats'->>'launches')::integer=3;
   assert (result->'stats'->>'generated')::integer=20;
   assert (select count(*) from public.admin_audit_logs where action_type like 'prompt_library_%')=6;
+
+  -- Exercise less-than-page, exact-page, and multi-page datasets using a
+  -- separate category so prior business fixtures do not affect the counts.
+  page_one:=public.prompt_library_catalog('no matching pagination prompt','creativity',null,0);
+  assert jsonb_array_length(page_one->'items')=0 and (page_one->>'page')::int=1
+    and not (page_one->>'hasNext')::boolean, 'empty filtered results return a valid final page';
+  insert into prompt_private.prompts(slug,title,description,body,category,keywords,topic,state,published_at)
+  select 'pagination-fixture-'||n,'Pagination fixture '||lpad(n::text,2,'0'),
+    'A pagination fixture prompt for server browsing.',
+    'Please create one concise pagination example for fixture number '||n||' with stable sort ordering.',
+    'creativity','server pagination','pagination fixture topic '||n,'published',now()-n*interval '1 second'
+  from generate_series(1,14) n;
+  page_one:=public.prompt_library_catalog('pagination','creativity',null,0);
+  assert jsonb_array_length(page_one->'items')=14 and (page_one->>'page')::int=1
+    and (page_one->>'perPage')::int=15 and (page_one->>'hasNext')::boolean=false,
+    'fewer than 15 matching prompts form one final page';
+
+  insert into prompt_private.prompts(slug,title,description,body,category,keywords,topic,state,published_at)
+    values('pagination-fixture-15','Pagination fixture 15','A pagination fixture prompt for server browsing.',
+      'Please create one concise pagination example for fixture number 15 with stable sort ordering.',
+      'creativity','server pagination','pagination fixture topic 15','published',now()-interval '15 seconds');
+  page_one:=public.prompt_library_catalog('pagination','creativity',null,0);
+  assert jsonb_array_length(page_one->'items')=15 and not (page_one->>'hasNext')::boolean,
+    'exactly 15 matches produce no next page';
+
+  insert into prompt_private.prompts(slug,title,description,body,category,keywords,topic,state,published_at)
+  select 'pagination-fixture-'||n,'Pagination fixture '||lpad(n::text,2,'0'),
+    'A pagination fixture prompt for server browsing.',
+    'Please create one concise pagination example for fixture number '||n||' with stable sort ordering.',
+    'creativity','server pagination','pagination fixture topic '||n,'published',now()-n*interval '1 second'
+  from generate_series(16,46) n;
+  page_one:=public.prompt_library_catalog('pagination','creativity',null,0);
+  page_two:=public.prompt_library_catalog('pagination','creativity',null,15);
+  page_three:=public.prompt_library_catalog('pagination','creativity',null,30);
+  page_four:=public.prompt_library_catalog('pagination','creativity',null,45);
+  assert jsonb_array_length(page_one->'items')=15 and (page_one->>'page')::int=1 and (page_one->>'hasNext')::boolean;
+  assert jsonb_array_length(page_two->'items')=15 and (page_two->>'page')::int=2 and (page_two->>'hasNext')::boolean;
+  assert jsonb_array_length(page_three->'items')=15 and (page_three->>'page')::int=3 and (page_three->>'hasNext')::boolean;
+  assert jsonb_array_length(page_four->'items')=1 and (page_four->>'page')::int=4 and not (page_four->>'hasNext')::boolean;
+  assert page_one->'items'->0->>'slug'='pagination-fixture-1' and page_four->'items'->0->>'slug'='pagination-fixture-46',
+    'newest prompts sort first and stable pages retain their order';
+  assert (select count(*)=46 and count(distinct prompt_id)=46 from (
+    select item->>'id' prompt_id from jsonb_array_elements(page_one->'items') as x(item)
+    union all select item->>'id' from jsonb_array_elements(page_two->'items') as x(item)
+    union all select item->>'id' from jsonb_array_elements(page_three->'items') as x(item)
+    union all select item->>'id' from jsonb_array_elements(page_four->'items') as x(item)
+  ) pages), 'separate pages contain all matching prompt IDs exactly once';
+  assert jsonb_array_length(public.prompt_library_catalog('server pagination','creativity',null,15)->'items')=15,
+    'search and category filters are applied consistently on later pages';
 end
 $$;

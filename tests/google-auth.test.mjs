@@ -18,6 +18,7 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
 }).outputText, filename);
 const route = require('../src/app/api/auth/google/route.ts');
 const payments = require('../src/app/api/admin/payments/route.ts');
+const { googleAuthConfig, googleAuthConfigStatus } = require('../src/lib/supabase/google-config.ts');
 const { verifySupabaseAccessToken } = require('../src/lib/supabase/server-auth.ts');
 const { getAuthCallbackUrl } = require('../src/lib/supabase/auth.ts');
 Module._resolveFilename = originalResolve;
@@ -83,12 +84,59 @@ const authRequest = body => new Request(url, {
 });
 const valid = { username: 'ChosenName', referralCode: 'earn23456789', termsVersion: '2026-10-30', captchaToken: 'one-use-captcha' };
 
+test('Google auth UI configuration is safely diagnosed and passed through the server layout', t => {
+  const original = process.env;
+  t.after(() => { process.env = original; });
+  process.env = {
+    ...original,
+    GOOGLE_AUTH_ENABLED: ' true ',
+    GOOGLE_AUTH_PRIVACY_POLICY_URL: 'https://testing--aiearnchat.netlify.app/privacy-policy',
+    TURNSTILE_SECRET_KEY: 'private-turnstile-secret',
+    NEXT_PUBLIC_TURNSTILE_SITE_KEY: 'public-turnstile-site-key',
+  };
+  assert.deepEqual(googleAuthConfigStatus(), {
+    enabled: true, enabledFlag: true, privacyPolicyUrlConfigured: true, privacyPolicyUrlValid: true,
+    turnstileSiteKeyConfigured: true, turnstileSecretConfigured: true, missing: [],
+  });
+  assert.equal(googleAuthConfig().privacyPolicyUrl, 'https://testing--aiearnchat.netlify.app/privacy-policy');
+
+  process.env.GOOGLE_AUTH_PRIVACY_POLICY_URL = 'http://testing--aiearnchat.netlify.app/privacy-policy';
+  const invalid = googleAuthConfigStatus();
+  assert.equal(invalid.enabled, false);
+  assert.deepEqual(invalid.missing, ['GOOGLE_AUTH_PRIVACY_POLICY_URL (valid HTTPS URL required)']);
+  assert.doesNotMatch(JSON.stringify(invalid), /private-turnstile-secret|public-turnstile-site-key|testing--aiearnchat/);
+
+  const layout = readFileSync('src/app/layout.tsx', 'utf8');
+  const app = readFileSync('src/components/App.tsx', 'utf8');
+  assert.match(layout, /googlePrivacyPolicyUrl=\{googleConfig\?\.privacyPolicyUrl\}/);
+  assert.match(app, /googleAuthEnabled=\{Boolean\(googlePrivacyPolicyUrl\)\}/);
+  const buttonIndex = app.indexOf("{googleAuthEnabled && (register || path === '/login') && <div className=\"google-auth\">");
+  const formIndex = app.indexOf('<form className="form" onSubmit={submit} noValidate={register}>');
+  assert.ok(buttonIndex >= 0 && formIndex > buttonIndex, 'Google sign-in should appear above the email form on both supported auth routes');
+  assert.match(app.slice(buttonIndex, formIndex), /Continue with Google[\s\S]*?or continue with email/);
+});
+
 test('OAuth redirect uses exact first-party staging and production callback origins', () => {
   assert.equal(getAuthCallbackUrl('/auth/callback/google', 'https://aiearn.chat'), 'https://aiearn.chat/auth/callback/google');
   assert.equal(getAuthCallbackUrl('/auth/callback/google', 'https://testing--aiearnchat.netlify.app'), 'https://testing--aiearnchat.netlify.app/auth/callback/google');
   assert.equal(getAuthCallbackUrl('/auth/callback/google', 'http://localhost:3000'), 'http://localhost:3000/auth/callback/google');
   assert.throws(() => getAuthCallbackUrl('/auth/callback/google', 'https://aiearn.chat.attacker.test'));
   assert.throws(() => getAuthCallbackUrl('/auth/callback/google?next=//attacker.test', 'https://aiearn.chat'));
+});
+
+test('Google availability logs missing configuration names without logging credentials', async t => {
+  mock(t);
+  process.env.GOOGLE_AUTH_ENABLED = 'false';
+  const previousWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args);
+  try {
+    const response = await route.GET(new Request(url));
+    assert.equal(response.status, 503);
+    assert.equal(warnings[0][0], '[google-auth-availability]');
+    assert.deepEqual(warnings[0][1].configuration.missing, ['GOOGLE_AUTH_ENABLED']);
+    assert.doesNotMatch(JSON.stringify(warnings), /test-turnstile-key|test-service-key|test-public-key|mock-project/);
+  } finally { console.warn = previousWarn; }
 });
 
 test('Google endpoint checks rollout, provider configuration and verified sessions', async t => {

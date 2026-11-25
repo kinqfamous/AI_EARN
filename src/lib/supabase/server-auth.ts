@@ -156,7 +156,7 @@ export async function verifySupabaseAccessToken(supabaseUrl: string, token: stri
     return { ok: false as const, status: 401, authCode: 'AUTH_REQUIRED', user: null };
   }
   if (!googleAccount && !oauthSession) return result;
-  if (oauthSession && process.env.GOOGLE_AUTH_ENABLED !== 'true') {
+  if (oauthSession && process.env.GOOGLE_AUTH_ENABLED?.trim().toLowerCase() !== 'true') {
     return { ok: false as const, status: 403, authCode: 'GOOGLE_AUTH_UNAVAILABLE', user: null };
   }
   try {

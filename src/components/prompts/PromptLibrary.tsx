@@ -1,13 +1,14 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { Bookmark, BookOpen, Copy, Play } from 'lucide-react';
 import { AccessibleDialog } from '@/components/AccessibleDialog';
 import { getAuthSession, initializeAuthSession, subscribeAuthState } from '@/lib/supabase/auth';
 import { getLoginHref } from '@/lib/supabase/auth-navigation';
 import { promptRequest, PromptRequestError } from '@/lib/prompts/client';
 import { normalizePromptAccount, promptAccessLabel } from '@/lib/prompts/normalize';
-import type { PromptAccount, PromptCard, PromptCatalog } from '@/lib/prompts/catalog';
+import { PROMPT_MAX_OFFSET, type PromptAccount, type PromptCard, type PromptCatalog } from '@/lib/prompts/catalog';
 import styles from './PromptLibrary.module.css';
 
 export function PromptLibrary({ catalog, category, selected, query, offset, unavailable }: {
@@ -25,9 +26,15 @@ export function PromptLibrary({ catalog, category, selected, query, offset, unav
   const [accessError,setAccessError] = useState(false);
   const [limited,setLimited] = useState(false);
   const [favorites,setFavorites] = useState(false);
+  const [pagePending,startPageTransition] = useTransition();
   const [opened,setOpened] = useState<{item:PromptCard;content:string}>();
   const inFlight = useRef(false);
+  const pageRequestInFlight = useRef(false);
+  const router = useRouter();
   const accountRequest = useRef(0);
+  useEffect(()=>{
+    if (!pagePending) pageRequestInFlight.current=false;
+  },[pagePending,offset]);
   const refresh = async () => normalizePromptAccount(await promptRequest<unknown>('/api/prompts?account=1'));
   useEffect(()=>{
     let active=true;
@@ -149,6 +156,11 @@ export function PromptLibrary({ catalog, category, selected, query, offset, unav
     if (position) params.set('offset',String(position));
     return params.size ? base+'?'+params.toString() : base;
   };
+  const movePage = (position: number) => {
+    if (pagePending || pageRequestInFlight.current || position < 0 || position === offset) return;
+    pageRequestInFlight.current=true;
+    startPageTransition(()=>router.push(url(position),{scroll:false}));
+  };
   const card = (item: PromptCard, badge?: string) => {
     const saved=account?.favorites.some(favorite=>favorite.id===item.id);
     const label=badge ?? (item.featured?'Featured':'');
@@ -194,9 +206,12 @@ export function PromptLibrary({ catalog, category, selected, query, offset, unav
       {list.length ? <div className={styles.grid}>{list.map(item=>card(item))}</div> : <p>{favorites?'Your saved prompts will appear here.':query?'No prompts match this search.':'No prompts have been published here yet.'}</p>}
     </section>
     {selected&&preview&&!favorites&&<section className="card"><h2>Full Prompt</h2><p className={styles.content}>{preview}</p></section>}
-    {!favorites&&!selected&&(offset>0||catalog.hasNext)&&<nav className={styles.actions} aria-label="Prompt pages">
-      {offset>0&&<Link className="btn" href={url(Math.max(0,offset-20))}>Previous</Link>}
-      {catalog.hasNext&&offset<10000&&<Link className="btn" href={url(offset+20)}>Next</Link>}
+    {!favorites&&!selected&&<nav className={styles.pagination} aria-label="Prompt pages" aria-busy={pagePending}>
+      <button className="btn" type="button" disabled={pagePending||offset===0}
+        onClick={()=>movePage(Math.max(0,offset-catalog.perPage))}>Previous</button>
+      <span aria-live="polite">Page {catalog.page}</span>
+      <button className="btn" type="button" disabled={pagePending||!catalog.hasNext||offset>=PROMPT_MAX_OFFSET}
+        onClick={()=>movePage(offset+catalog.perPage)}>Next</button>
     </nav>}
     {opened&&<AccessibleDialog titleId="prompt-view-title" busy={false} onClose={()=>setOpened(undefined)} className={styles.dialog}>
       <h3 id="prompt-view-title">{opened.item.title}</h3><p className={styles.content}>{opened.content}</p>

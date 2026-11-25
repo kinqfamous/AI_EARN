@@ -119,8 +119,7 @@ export async function POST(request:Request) {
    revalidateTag('careers-public');
    return response({ok:true});
   }
-  const {state,providers,requestTimeout,data}=await careersRead(user,'discover');
-  if(!eligible(state,testing))return response({code:'CAREERS_UNAVAILABLE'},503);
+  if(!testing&&!operationsEnabled())return response({code:'CAREERS_UNAVAILABLE'},503);
   if(body.action==='register')return response(await adminRpc('careers_save_profile',{
    p_user:user,p_id:body.id,p_profile:body.profile,p_fee:body.fee,p_testing:testing,
   }));
@@ -133,6 +132,8 @@ export async function POST(request:Request) {
    if(body.action==='feedback')revalidateTag('careers-public');
    return response(result);
   }
+  const {state,providers,requestTimeout,data}=await careersRead(user,'discover');
+  if(!eligible(state,testing))return response({code:'CAREERS_UNAVAILABLE'},503);
   const old=await careersRead(user,'operation',0,'',body.id);
   if(old.data)return response(old.data);
   const profile=requireCareerProfile(data);

@@ -1,7 +1,7 @@
 import { adminDbConfig, adminRpc } from '@/lib/admin/auth';
 import { isValidReferralCode, normalizeReferralCode } from '@/lib/referrals/core';
 import { usernameFormatError } from '@/lib/supabase/registration-validation';
-import { googleAuthConfig } from '@/lib/supabase/google-config';
+import { googleAuthConfig, googleAuthConfigStatus } from '@/lib/supabase/google-config';
 import { googleAccountState, requestCorrelationId, routeOperation, verifySupabaseAuthUser } from '@/lib/supabase/server-auth';
 import { CURRENT_TERMS_VERSION } from '@/lib/terms';
 import { deadlineSignal, REQUEST_DEADLINES } from '@/lib/security/request-deadline';
@@ -28,11 +28,33 @@ export async function GET(request: Request) {
     if (!request.headers.has('authorization')) {
       const { url, configured } = adminDbConfig();
       const publicKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-      if (!googleAuthConfig() || !configured || !publicKey) return reply('GOOGLE_AUTH_UNAVAILABLE', 503);
+      const googleConfigStatus = googleAuthConfigStatus();
+      if (!googleConfigStatus.enabled || !configured || !publicKey) {
+        console.warn('[google-auth-availability]', {
+          requestId: requestCorrelationId(request),
+          configuration: googleConfigStatus,
+          supabaseUrlConfigured: Boolean(url),
+          supabaseServiceRoleKeyConfigured: configured,
+          supabasePublicKeyConfigured: Boolean(publicKey),
+          deploymentContext: process.env.CONTEXT?.trim() || process.env.NODE_ENV || 'unknown',
+          branch: process.env.BRANCH?.trim() || 'unknown',
+        });
+        return reply('GOOGLE_AUTH_UNAVAILABLE', 503);
+      }
       const settings = await fetch(`${url}/auth/v1/settings`, {
         headers: { apikey: publicKey }, cache: 'no-store', signal: deadlineSignal(REQUEST_DEADLINES.auth),
       });
-      if (!settings.ok || (await settings.json()).external?.google !== true) return reply('GOOGLE_AUTH_UNAVAILABLE', 503);
+      const settingsBody = settings.ok ? await settings.json() : null;
+      if (!settings.ok || settingsBody?.external?.google !== true) {
+        console.warn('[google-auth-availability]', {
+          requestId: requestCorrelationId(request),
+          settingsStatus: settings.status,
+          googleProviderEnabled: settingsBody?.external?.google === true,
+          deploymentContext: process.env.CONTEXT?.trim() || process.env.NODE_ENV || 'unknown',
+          branch: process.env.BRANCH?.trim() || 'unknown',
+        });
+        return reply('GOOGLE_AUTH_UNAVAILABLE', 503);
+      }
       return reply('AVAILABLE');
     }
     const session = await googleRequest(request);

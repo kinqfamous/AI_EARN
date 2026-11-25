@@ -406,7 +406,7 @@ html:has(.dark-mode),body:has(.dark-mode){background:#090909;color:#f4f4f4}
 .google-auth {
   display: grid;
   gap: 12px;
-  margin-top: 14px;
+  margin: 14px 0;
 }
 .google-auth-divider {
   display: flex;

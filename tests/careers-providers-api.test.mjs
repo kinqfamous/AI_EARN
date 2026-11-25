@@ -43,6 +43,7 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
   let deploymentEnabled = true;
   let state = 'live';
   let aal2 = true;
+  let role = 'super_admin';
   let signedIn = true;
   let quotaAllowed = true;
   let adminError = null;
@@ -52,7 +53,7 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
     'next/cache': { revalidateTag() {} },
     '@/lib/admin/auth': {
       adminDbConfig: () => ({ url: 'https://careers-fixture.supabase.co', key: 'fixture-only', configured: true }),
-      getManagementContext: async () => ({ userId: user, role: 'super_admin', aal2 }),
+      getManagementContext: async () => ({ userId: user, role, aal2 }),
       isSuperAdmin: (context) => context?.role === 'super_admin',
       noStoreHeaders: () => ({ 'Cache-Control': 'no-store' }),
       adminRpc: async (name, args) => {
@@ -64,6 +65,10 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
           });
           if (args.p_config) persistedSettings = { ...args.p_config, revision: args.p_config.revision + 1 };
           return { settings: persistedSettings, stats: { state: persistedSettings.state, registrations: 0 }, operations: [], providers: [], reviews: [] };
+        }
+        if (name === 'careers_available_jobs') return { enabled: true, jobs: [], remaining: 2 };
+        if (name === 'careers_available_refresh') {
+          return args.p_lease ? { new: args.p_jobs?.length ?? 0 } : { lease, timeout: 4500 };
         }
         if (name === 'careers_begin') return { id: operation, state: 'reserved', lease };
         if (name === 'careers_provider_request') return { allowed: quotaAllowed };
@@ -95,6 +100,7 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
   }).outputText, filename);
   const admin = require('../src/app/api/admin/careers/route.ts');
   const careers = require('../src/app/api/careers/route.ts');
+  const browsing = require('../src/app/api/careers/available/route.ts');
 
   const fetches = [];
   t.mock.method(globalThis, 'fetch', async (input, init) => {
@@ -109,7 +115,7 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
       }] });
     }
     assert.equal(url.href, 'https://himalayas.app/jobs/api/search?q=software+developer&country=NG');
-    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer himalayas-fixture-key');
+    assert.equal(new Headers(init.headers).get('Authorization'), process.env.HIMALAYAS_API_KEY ? 'Bearer himalayas-fixture-key' : null);
     return Response.json({ jobs: [{
       guid: 'fixture', title: 'Software Developer', companyName: 'Remote Co', locationRestrictions: ['Nigeria'],
       applicationLink: 'https://himalayas.app/companies/remote/jobs/developer',
@@ -131,7 +137,8 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
   assert.equal(settings.status, 200);
   const saved = await settings.json();
   assert.deepEqual(saved.configuration, {
-    jooble: { configured: true }, himalayas: { configured: true },
+    jooble: { configured: true, keyRequired: true, apiKeyConfigured: true },
+    himalayas: { configured: true, keyRequired: false, apiKeyConfigured: true },
   });
   assert.equal(saved.settings.state, 'live');
   assert.equal(saved.settings.revision, 2);
@@ -153,6 +160,24 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
     assert.doesNotMatch(JSON.stringify(body), /internal database detail/);
   } finally { console.error = oldError; adminError = null; }
 
+  adminError = Object.assign(new Error('ON CONFLICT DO UPDATE command cannot affect row a second time'), {
+    status: 400, databaseCode: '21000', databaseDetails: 'Key (provider)=(jooble) appears more than once.',
+    databaseHint: 'Ensure the input rows are unique before updating.',
+  });
+  const logged = [];
+  console.error = (...args) => logged.push(args);
+  try {
+    const failure = await save();
+    assert.equal(failure.status, 503);
+    const body = await failure.json();
+    assert.equal(body.code, 'CAREERS_ADMIN_SAVE_FAILED');
+    assert.doesNotMatch(JSON.stringify(body), /ON CONFLICT|jooble|unique before updating/);
+    assert.equal(logged[0][1].databaseCode, '21000');
+    assert.match(logged[0][1].databaseMessage, /cannot affect row a second time/);
+    assert.match(logged[0][1].databaseDetails, /provider/);
+    assert.match(logged[0][1].databaseHint, /input rows are unique/);
+  } finally { console.error = oldError; adminError = null; }
+
   const available = await careers.GET(request('careers'));
   assert.deepEqual((await available.json()).providers, { jooble: true, himalayas: true });
   assert.equal((await scan()).status, 200);
@@ -166,10 +191,45 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
   assert.equal(calls.find(x => x.args.p_provider === 'jooble' && x.args.p_store).args.p_cache_seconds, 0);
   assert.equal(calls.find(x => x.args.p_provider === 'himalayas' && x.args.p_store).args.p_cache_seconds, 600);
 
+  const browse = () => browsing.POST(request('careers/available', {}));
+  const readBrowse = () => browsing.GET(request('careers/available'));
+  assert.equal((await readBrowse()).status, 405);
+  assert.equal((await browse()).status, 200);
+  assert.equal(calls.at(-1).args.p_allocate, true);
+  assert.equal(calls.at(-1).args.p_user, user);
+  assert.deepEqual(Object.keys(calls.at(-1).args).sort(), ['p_allocate','p_testing','p_user']);
+  assert.equal(fetches.length, 2, 'free browsing must make no provider or AI calls');
+  isTrustedOrigin = false;
+  assert.equal((await browse()).status, 403);
+  isTrustedOrigin = true;
+  signedIn = false;
+  assert.equal((await browse()).status, 401);
+  signedIn = true;
+
+  const refresh = () => admin.POST(request('admin/careers', {
+    refresh: { provider: 'himalayas', country: 'NG', term: 'software developer' },
+    reason: 'Refresh fixture inventory',
+  }));
+  aal2 = false;
+  assert.equal((await refresh()).status, 403);
+  aal2 = true;
+  role = 'moderator';
+  assert.equal((await refresh()).status, 403);
+  role = 'super_admin';
+  delete process.env.HIMALAYAS_API_KEY;
+  assert.equal((await refresh()).status, 200);
+  assert.equal(fetches.length, 3);
+  assert.equal((await (await admin.GET(request('admin/careers'))).json()).configuration.himalayas.configured, true,
+    'Himalayas refresh remains available without its optional rate-limit key');
+  assert.equal(calls.find(x => x.name === 'careers_available_refresh' && x.args.p_lease).args.p_jobs.length, 1);
+  quotaAllowed = false;
+  assert.equal((await refresh()).status, 429);
+  assert.equal(fetches.length, 3, 'provider quota must block the manual request');
+
   quotaAllowed = false;
   assert.equal((await (await scan()).json()).state, 'failed');
   assert.equal(calls.at(-1).args.p_failed, true);
-  assert.equal(fetches.length, 2);
+  assert.equal(fetches.length, 3);
 
   delete process.env.JOOBLE_NG_API_KEY;
   providers.himalayas = false;

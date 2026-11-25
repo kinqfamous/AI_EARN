@@ -114,6 +114,12 @@ test('catalog uses public credentials and private content requires verified auth
   assert.equal(publicResponse.headers.get('netlify-vary'),'query');
   assert.equal((await publicResponse.json()).items[0].content,undefined);
   assert.equal(fetchCalls[0].options.headers.apikey,'fixture-public');
+  const secondPage=await publicRoute.GET(request('/api/prompts?q=shop&category=business&offset=15'));
+  assert.equal(secondPage.status,200);
+  assert.deepEqual(JSON.parse(fetchCalls.at(-1).options.body),{
+    p_query:'shop',p_category:'business',p_slug:null,p_offset:15,
+  });
+  assert.equal((await publicRoute.GET(request('/api/prompts?offset=14'))).status,400);
   assert.equal((await publicRoute.GET(request('/api/prompts?launch='+token))).status,401);
   const accountDenied=await publicRoute.GET(request('/api/prompts?account=1'));
   assert.equal(accountDenied.status,401);
@@ -128,6 +134,21 @@ test('catalog uses public credentials and private content requires verified auth
   assert.equal(response.headers.get('cache-control'),'private, no-store');
   assert.equal(response.headers.get('netlify-vary'),'query');
   assert.deepEqual(calls.at(-1).args,{p_user:user,p_prompt:id,p_action:'launch',p_token:token});
+});
+
+test('server pagination metadata and UI navigation are bounded, filter preserving and race guarded',()=>{
+  const migration=readFileSync(new URL('../supabase/migrations/202611260008_prompt_library_server_pagination.sql',import.meta.url),'utf8');
+  const component=readFileSync(new URL('../src/components/prompts/PromptLibrary.tsx',import.meta.url),'utf8');
+  assert.match(migration,/order by p\.published_at desc,p\.id\s+limit 16 offset/);
+  assert.match(migration,/limit 15\) p/);
+  assert.match(migration,/'page'.*page_offset\/15\+1/);
+  assert.match(migration,/'perPage',15/);
+  assert.match(migration,/'hasNext',\(select count\(\*\)>15 from public_rows\)/);
+  assert.match(component,/if \(query\) params\.set\('q',query\)/);
+  assert.match(component,/pageRequestInFlight\.current/);
+  assert.match(component,/router\.push\(url\(position\),\{scroll:false\}\)/);
+  assert.match(component,/disabled=\{pagePending\|\|offset===0\}/);
+  assert.match(component,/disabled=\{pagePending\|\|!catalog\.hasNext/);
 });
 
 test('administrator writes require the existing super-admin role and MFA',async()=>{
