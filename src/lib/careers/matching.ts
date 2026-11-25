@@ -2,7 +2,7 @@ import type { CareerProfile, Preferences } from './schema';
 export type Provider = 'jooble' | 'himalayas';
 export type Job = {
  provider:Provider; id:string; title:string; company:string; location:string; countries:string[]|null;
- worldwide:boolean; arrangement:'remote'|'hybrid'|'on-site'|null; type:string; description:string;
+ worldwide:boolean; unavailable?:boolean; availableUntil?:string; arrangement:'remote'|'hybrid'|'on-site'|null; type:string; description:string;
  salary:string; publishedAt:string|null; expiresAt:string|null; url:string; skills:string[];
  requiredSkills?:string[]; certifications?:string[]; minimumYears?:number; education?:string;
  industry?:string; seniority?:string[]; sponsorship?:boolean; authorization?:string[]; timezoneRestricted?:boolean;
@@ -29,7 +29,7 @@ export function providerSelection(profile:CareerProfile,p:Preferences):Provider[
 }
 export const baselineWeights={skills:40,title:25,experience:15,location:15,education:5};
 export function rankJob(job:Job,profile:CareerProfile,p:Preferences,weights=baselineWeights,now=Date.now()) {
- if(job.expiresAt&&Date.parse(job.expiresAt)<=now)return null;
+ if(job.unavailable||(job.expiresAt&&Date.parse(job.expiresAt)<=now))return null;
  if(job.arrangement&&!p.arrangements.includes(job.arrangement))return null;
  if(!job.arrangement)return null;
  const countries=p.countries.length?p.countries:[profile.country];

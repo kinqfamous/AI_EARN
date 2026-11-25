@@ -1,6 +1,6 @@
 import { adminRpc, getVerifiedSession, noStoreHeaders } from '@/lib/admin/auth';
 import { isAllowedMutationOrigin } from '@/lib/security/request-origin';
-import { categorySlug, libraryEnabled, promptFailure, promptId, promptJson, readCatalog, readAnnouncement } from '@/lib/prompts/server';
+import { categorySlug, libraryEnabled, promptFailure, promptId, promptJson, promptMaxOffset, promptPageSize, readCatalog, readAnnouncement } from '@/lib/prompts/server';
 
 export const dynamic = 'force-dynamic';
 const publicCatalogHeaders = { 'Cache-Control': 'public, max-age=0, s-maxage=60', 'Netlify-Vary': 'query' };
@@ -26,7 +26,8 @@ export async function GET(request: Request) {
     }
     const category = query.get('category');
     const offset = Number(query.get('offset') ?? 0);
-    if ((category && !categorySlug.test(category)) || !Number.isInteger(offset) || offset < 0 || offset > 10000) {
+    if ((category && !categorySlug.test(category)) || !Number.isInteger(offset) || offset < 0
+      || offset > promptMaxOffset || offset % promptPageSize !== 0) {
       return promptJson('INVALID_FILTER',400);
     }
     const catalog = await readCatalog({ category,offset,query:(query.get('q')??'').slice(0,120) });

@@ -7,7 +7,7 @@ import { careerProfile,type CareerProfile } from './schema';
 import type { Provider } from './matching';
 
 type State='coming_soon'|'live'|'maintenance';
-export type CareerRead={state:State;registered:boolean;entitled:boolean;balance:string;fees:{registration:number;cv:number;scan:number};
+export type CareerRead={state:State;availableJobsEnabled?:boolean;registered:boolean;entitled:boolean;balance:string;fees:{registration:number;cv:number;scan:number};
  tier:string;limit:number;providers:Record<Provider,boolean>;requestTimeout:number;pdfBytes:number;pdfPages:number;data:unknown};
 export function careersRead(user:string,section:string,offset=0,filter='',id:string|null=null,query='') {
  return adminRpc<CareerRead>('careers_read',{p_user:user,p_section:section,p_offset:offset,p_filter:filter,p_action_id:id,p_query:query});

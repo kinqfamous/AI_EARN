@@ -9,10 +9,11 @@ export const prompts=[
   ['33333333-3333-4333-8333-333333333333','career-portfolio','Plan a portfolio','Develop exercises to demonstrate career skills through small projects.','career'],
 ].map(([id,slug,title,description,category],i)=>({id,slug,title,description,category,publishedAt:'2026-11-21T00:00:00Z',
   updatedAt:'2026-11-21T00:00:00Z',featured:false,indexable:i===0}));
-export function catalog({p_category,p_slug,p_query}={}) {
-  return {categories,items:prompts.filter(item=>(!p_slug||item.slug===p_slug)&&(!p_category||item.category===p_category)
-    &&(!p_query||item.title.toLowerCase().includes(p_query.toLowerCase()))),
-  picks:prompts,trending:[prompts[0]],announcement:prompts[0],hasNext:false};
+export function catalog({p_category,p_slug,p_query,p_offset=0}={}) {
+  const matching=prompts.filter(item=>(!p_slug||item.slug===p_slug)&&(!p_category||item.category===p_category)
+    &&(!p_query||item.title.toLowerCase().includes(p_query.toLowerCase())));
+  return {categories,items:matching.slice(p_offset,p_offset+15),
+    picks:prompts,trending:[prompts[0]],announcement:prompts[0],page:Math.floor(p_offset/15)+1,perPage:15,hasNext:matching.length>p_offset+15};
 }
 export function startPromptFixture() {
   const server=createServer(async(req,res)=>{

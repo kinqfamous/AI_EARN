@@ -22,6 +22,8 @@
 .dashboard-actions .dashboard-careers {border:1px solid #d9a900;}
 .dashboard-careers svg {color:#d9a900;}
 .careers-panel input[type='file'] { display:block; max-width:100%; min-width:0; margin-block:8px; }
+.careers-loading-region { min-height:min(68vh,760px); display:grid; place-items:center; padding:clamp(12px,3vw,28px); }
+.careers-loading-region > .diamond-loader-content { max-width:440px; background:transparent; }
 .careers-status-page { min-height:min(68vh,760px); display:grid; place-items:center; padding:clamp(16px,4vw,40px); }
 .careers-status-card { width:min(100%,620px); min-height:330px; align-content:center; justify-items:center; text-align:center; padding:clamp(24px,6vw,54px); gap:14px; }
 .careers-status-icon { color:#d9a900; }
@@ -33,4 +35,12 @@
 .careers-status-actions { justify-content:center; margin-top:6px; }
 .dark-mode .careers-status-label { color:#f2cb45; }
 .dark-mode .careers-status-badge { color:#ffe78b; background:#3a3117; border-color:#806920; }
-@media(max-width:520px) { .careers-status-page { min-height:65vh; padding:14px; } .careers-status-card { min-height:290px; } .careers-status-actions { width:100%; flex-direction:column; } .careers-status-actions .btn { width:100%; justify-content:center; } }
+@media(max-width:520px) { .careers-loading-region { min-height:65vh; padding:12px; } .careers-status-page { min-height:65vh; padding:14px; } .careers-status-card { min-height:290px; } .careers-status-actions { width:100%; flex-direction:column; } .careers-status-actions .btn { width:100%; justify-content:center; } }
+.careers-inline-loading{min-height:5rem;display:flex;align-items:center;justify-content:center;color:var(--muted,#777);text-align:center}
+.careers-coverage{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+.careers-coverage>div{display:grid;gap:5px;min-width:0;padding:12px;border:1px solid var(--line,#eaeaea);border-radius:10px}
+.careers-coverage>div>span{color:var(--muted,#777);font-size:.92rem}
+.careers-browse-form { padding:0; }
+.careers-browse-form > button { justify-self:start; }
+.careers-coverage-message { border:1px solid var(--border,#8886); border-radius:10px; padding:14px; }
+.careers-coverage-message .btn { display:inline-flex; margin-top:8px; }

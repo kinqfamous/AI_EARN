@@ -11,10 +11,10 @@ const description='Discover local and international job opportunities matching y
 export const metadata:Metadata={title,description,alternates:{canonical:url},
  openGraph:{title,description,url,type:'website',images:[{url:'/opengraph-image',alt:'AI EARN'}]},
  twitter:{card:'summary_large_image',title,description,images:['/opengraph-image']}};
-type PublicStats={state:string;fees:number[];limits:number[];rating:number|null;reviews:number;testimonials:string[]}&Record<string,unknown>;
+type PublicStats={state:string;availableEnabled?:boolean;availableFreeLimit?:number;availablePaidLimit?:number;fees:number[];limits:number[];rating:number|null;reviews:number;testimonials:string[]}&Record<string,unknown>;
 const load=unstable_cache(()=>adminRpc<PublicStats>('careers_public',{}),['careers-public-v1'],{revalidate:180,tags:['careers-public']});
 const metrics={registrations:'Lifetime registrations',activeProfiles:'Active profiles',scans:'Successful scans',
- jobs:'Unique jobs discovered',cvs:'CVs generated',applications:'Applications reported',interviews:'Interviews reported',hired:'Employment outcomes reported'};
+ jobs:'Unique jobs discovered',cvs:'CVs generated',applications:'Applications reported',interviews:'Interviews reported',hired:'Employment outcomes reported',availableInventory:'Available vacancies',availableViews:'Free job views',availableDiscoveries:'Distinct free job discoveries'};
 const destination=encodeURIComponent('/careers/workspace?section=profile');
 const faq=[
  ['Can I use an existing CV?','Yes. Import a PDF with selectable text or build a profile with the guided questionnaire. Review any information extracted from your CV before registering.'],
@@ -37,7 +37,7 @@ export default async function CareersLanding(){
      <Link href={'/register?next='+destination} className={styles.secondary}>Create an account</Link></div>
     {!live&&<p className={styles.availability}>{stats?.state==='maintenance'?'Careers is under maintenance.':'Career registration and discovery are coming soon.'}</p>}
    </div>
-   <aside className={styles.heroAside}><BriefcaseBusiness size={42} aria-hidden="true"/><h2>Explore a career that fits</h2><p>Look for local roles in Nigeria and international remote openings when provider coverage is available.</p></aside>
+   <aside className={styles.heroAside}><BriefcaseBusiness size={42} aria-hidden="true"/><h2>Explore a career that fits</h2><p>Discover local opportunities in your selected country and international remote roles, subject to available job coverage.</p></aside>
   </section>
   <section id="how" className={styles.section}><h2>How Careers works</h2>
    <div className={styles.grid}>
@@ -50,10 +50,12 @@ export default async function CareersLanding(){
    {stats?<><div className={styles.grid}>{['One-time profile registration','Successful AI CV generation','Scan delivering new jobs'].map((label,i)=><article key={label}><h3>{label}</h3><strong>{stats.fees[i]} Diamonds</strong></article>)}</div>
     <p>Maximum new jobs per scan.</p><ul className={styles.limits}>{['Free','Starter','Basic','Pro','Business','Elite'].map((label,i)=><li key={label}>{label} <strong>{stats.limits[i]}</strong></li>)}</ul></>:
     <p>Current fees and membership limits are shown before you confirm a paid action in Careers.</p>}
+   {stats?.availableEnabled&&live&&typeof stats.availableFreeLimit==='number'&&typeof stats.availablePaidLimit==='number'&&
+    <p>AI EARN members can browse and apply for Available Jobs without spending Diamonds or registering a Careers profile. Browse up to {stats.availableFreeLimit} jobs per day on Free or {stats.availablePaidLimit} with an active paid membership.</p>}
    <p>Profile edits, CV replacements, manual CV edits, downloads and application tracking are free.</p>
   </section>
   <section className={styles.section}><h2>Careers activity</h2>
-   {stats?<div className={styles.metrics}>{Object.entries(metrics).map(([key,label])=><div key={key}><b>{Number(stats[key]).toLocaleString('en')}</b><span>{label}</span></div>)}</div>:<p>Careers statistics are temporarily unavailable.</p>}
+   {stats?<div className={styles.metrics}>{Object.entries(metrics).filter(([key])=>typeof stats[key]==='number').map(([key,label])=><div key={key}><b>{Number(stats[key]).toLocaleString('en')}</b><span>{label}</span></div>)}</div>:<p>Careers statistics are temporarily unavailable.</p>}
    <h3>Community feedback</h3>
    <p>{stats?.reviews?stats.rating+' out of 5 from '+stats.reviews+' community ratings.':'Community ratings will appear once eligible users leave feedback.'}</p>
    {stats?.testimonials.map((value,index)=><blockquote key={index}>{value}</blockquote>)}

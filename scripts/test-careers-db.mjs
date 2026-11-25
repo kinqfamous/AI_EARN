@@ -3,13 +3,14 @@ if(!modulePath)throw new Error('Set CAREERS_PGLITE_MODULE to an installed @elect
 const {PGlite}=await import(modulePath);
 import {readFile} from 'node:fs/promises';
 const db=await PGlite.create();
-await db.exec(`
+const prelude=`
  create role anon;create role authenticated;create role service_role;
- create schema auth;create schema storage;create schema game_private;
+ create schema auth;create schema storage;create schema game_private;create schema account_closure_private;
  create table auth.users(id uuid primary key);
+ create table account_closure_private.diamond_burns(request_id uuid primary key,user_id uuid not null,reason text not null,amount bigint not null,created_at timestamptz not null default now());
  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit integer,allowed_mime_types text[]);
  create table user_subscriptions(user_id uuid, status text, activated_at timestamptz, expires_at timestamptz, plan_id text);
- create table diamond_wallets(user_id uuid primary key, available_diamonds bigint check(available_diamonds>=0),reserved_diamonds bigint default 0 check(reserved_diamonds>=0), burned_diamonds bigint default 0,updated_at timestamptz);
+ create table diamond_wallets(user_id uuid primary key references auth.users on delete cascade, available_diamonds bigint check(available_diamonds>=0),reserved_diamonds bigint default 0 check(reserved_diamonds>=0), burned_diamonds bigint default 0,updated_at timestamptz);
  create function admin_user_is_restricted(uuid) returns boolean language sql as 'select false';
  create table user_notifications(recipient_user_id uuid,title text,message text);
  create table admin_staff_roles(user_id uuid,role text);
@@ -37,12 +38,84 @@ await db.exec(`
  create function game_private.diamond_flip_reconciled_deep() returns boolean language sql as 'select true';
  create function game_private.diamond_flip_reconciled() returns boolean language sql as 'select true';
  create function game_private.stake_reconciled() returns boolean language sql as 'select true';
+`;
+const migrations=['202611260001_careers_foundations','202611260002_careers_interfaces','202611260003_careers_storage','202611260004_careers_admin_settings_update_scope','202611260005_careers_available_jobs','202611260006_careers_daily_job_feed'];
+const migrationSql=await Promise.all([...migrations,'202611260007_careers_financial_reconciliation'].map(name=>readFile('supabase/migrations/'+name+'.sql','utf8')));
+const dailyFreshnessMigration=await readFile('supabase/migrations/202611260009_careers_inventory_daily_freshness.sql','utf8');
+await db.exec(prelude);
+const accountDeletionMigration=await readFile('supabase/migrations/202611250003_account_deletion_burn.sql','utf8');
+const priorTotals=accountDeletionMigration.match(/create or replace function public\.get_public_diamond_totals\(\)[\s\S]*?\$\$;/i);
+if(!priorTotals)throw new Error('Could not locate account-deletion reporting predecessor for regression fixture.');
+await db.exec(priorTotals[0]);
+await db.exec(`
+ insert into auth.users values('00000000-0000-4000-8000-000000000007');
+ insert into diamond_wallets(user_id,available_diamonds,reserved_diamonds,burned_diamonds)
+   values('00000000-0000-4000-8000-000000000007',0,0,13);
+ insert into eligible_chat_earning_events(user_id,chat_request_id,eligible_diamonds)
+   values('00000000-0000-4000-8000-000000000007','00000000-0000-4000-8000-000000000047',47);
+ insert into account_closure_private.diamond_burns(request_id,user_id,reason,amount)
+   values('00000000-0000-4000-8000-000000000107','00000000-0000-4000-8000-000000000008','account_deletion',7);
+ insert into withdrawals(id,status,completed_at,verified_payout_signature)
+   values('00000000-0000-4000-8000-000000000102','completed',now(),'fixture-signature');
+ insert into withdrawal_wallet_ledger(user_id,withdrawal_id,event_type,burned_delta)
+   values('00000000-0000-4000-8000-000000000008','00000000-0000-4000-8000-000000000102','withdrawal_burn',2);
+ insert into prediction_fee_burns values(3);
+ insert into diamond_flip_ledger(user_id,burned_delta,reserved_delta) values('00000000-0000-4000-8000-000000000008',4,0);
+ insert into platform_wallet_operations(action,burned_delta) values('burn',5);
+ insert into game_private.diamond_spin_ledger(burned,escrow_delta) values(6,0);
+ insert into game_private.stake_ledger(burned) values(7);
 `);
-for(const name of ['202611260001_careers_foundations','202611260002_careers_interfaces','202611260003_careers_storage']){
- try {await db.exec(await readFile('supabase/migrations/'+name+'.sql','utf8'));}
+const baseline=await db.query("select public.get_public_diamond_totals() as totals");
+const baselineTotals=baseline.rows[0].totals;
+if(baselineTotals.totalDiamondsBurned!=='34'||baselineTotals.accountDeletionDiamondsBurned!=='7')
+ throw new Error('Account-deletion predecessor did not reconcile every seeded burn source: '+JSON.stringify(baselineTotals));
+for(const [index,name] of migrations.entries()){
+ try {await db.exec(migrationSql[index]);}
  catch(e){throw new Error(name+' '+e.message+' '+e.code+' '+e.where);}
 }
-try{await db.exec(await readFile('tests/sql/careers.sql','utf8'));}
-catch(e){throw new Error(e.message+' '+e.code+' '+e.where+' '+e.detail);}
+const afterCareers=await db.query("select public.get_public_diamond_totals() as totals");
+if(afterCareers.rows[0].totals.totalDiamondsBurned!=='27'||afterCareers.rows[0].totals.accountDeletionDiamondsBurned!==undefined)
+ throw new Error('The historical CAREERS-01 reporting regression fixture did not reproduce.');
+await db.exec(`
+ insert into careers_private.entitlements(user_id) values('00000000-0000-4000-8000-000000000007');
+ insert into careers_private.profiles(user_id,profile) values('00000000-0000-4000-8000-000000000007','{"name":"synthetic"}');
+ insert into careers_private.operations(user_id,id,kind,state,fee,result_limit,result_count,finished_at)
+   values('00000000-0000-4000-8000-000000000007','00000000-0000-4000-8000-000000000013','cv','completed',13,0,1,now());
+`);
+try {await db.exec(migrationSql[migrationSql.length-1]);}
+catch(e){throw new Error('202611260007_careers_financial_reconciliation '+e.message+' '+e.code+' '+e.where);}
+try {await db.exec(dailyFreshnessMigration);}
+catch(e){throw new Error('202611260009_careers_inventory_daily_freshness '+e.message+' '+e.code+' '+e.where);}
+const repaired=await db.query("select public.get_public_diamond_totals() as totals");
+if(repaired.rows[0].totals.totalDiamondsBurned!=='47'||repaired.rows[0].totals.accountDeletionDiamondsBurned!=='7'
+  ||repaired.rows[0].totals.careersDiamondsBurned!=='13')
+ throw new Error('The repaired global burn total did not preserve each source: '+JSON.stringify(repaired.rows[0].totals));
+if((await db.query("select count(*)::int as count from careers_private.financial_burns")).rows[0].count!==1)
+ throw new Error('Completed Careers history was not backfilled exactly once.');
+const historicalReference=(await db.query("select financial_reference::text as reference from careers_private.operations where user_id='00000000-0000-4000-8000-000000000007'")).rows[0].reference;
+await db.exec("select public.careers_change('00000000-0000-4000-8000-000000000007','delete_profile','{}'::jsonb,false)");
+if((await db.query("select count(*)::int as count from careers_private.operations where user_id='00000000-0000-4000-8000-000000000007'")).rows[0].count!==1)
+ throw new Error('Profile deletion removed the operation reconciliation row.');
+await db.exec("delete from auth.users where id='00000000-0000-4000-8000-000000000007'");
+const afterErase=await db.query("select public.get_public_diamond_totals() as totals");
+if(afterErase.rows[0].totals.totalDiamondsBurned!=='47'
+  ||(await db.query("select count(*)::int as count from careers_private.operations where user_id='00000000-0000-4000-8000-000000000007'")).rows[0].count!==0)
+ throw new Error('Career financial history did not survive account erasure independently.');
+if((await db.query("select count(*)::int as count from careers_private.financial_burns where reference='"+historicalReference+"'")).rows[0].count!==1)
+ throw new Error('Career financial ledger unexpectedly stores an operation or account identifier.');
+if((await db.query("select public.get_public_roadmap_supply()->>'status' as status")).rows[0].status!=='verified')
+ throw new Error('Roadmap supply did not reconcile after the reporting correction.');
+console.log('CAREERS-01 and CAREERS-17 financial history assertions passed across account deletion, Careers, withdrawal, prediction, Diamond Flip, platform-wallet, Diamond Spin and stake sources.');
+for(const fixture of ['careers.sql','careers-available-jobs.sql']){
+ try{await db.exec(await readFile('tests/sql/'+fixture,'utf8'));}
+ catch(e){throw new Error(fixture+' '+e.message+' '+e.code+' '+e.where+' '+e.detail);}
+}
+try{await db.exec(await readFile('tests/sql/careers-financial-reconciliation.sql','utf8'));}
+catch(e){throw new Error('careers-financial-reconciliation.sql '+e.message+' '+e.code+' '+e.where+' '+e.detail);}
 console.log('Careers SQL assertions passed against isolated PostgreSQL (PGlite).');
 await db.close();
+
+if(process.env.CAREERS_POSTGRES_BIN){
+ const {testConcurrentBrowsing}=await import('../tests/helpers/careers-postgres.mjs');
+ await testConcurrentBrowsing(process.env.CAREERS_POSTGRES_BIN,prelude,migrationSql);
+}

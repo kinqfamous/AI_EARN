@@ -5,6 +5,8 @@ declare
   u uuid:=gen_random_uuid(); other uuid:=gen_random_uuid();
   id uuid:=gen_random_uuid(); idem uuid:=gen_random_uuid(); scan uuid:=gen_random_uuid(); retry uuid:=gen_random_uuid();
   op jsonb; answer jsonb; job jsonb; tier_name text; tier_limit integer; admin_result jsonb;
+  save_state text; audit_count integer;
+  baseline_burns numeric:=(public.get_public_diamond_totals()->>'totalDiamondsBurned')::numeric;
   admin_config jsonb:=jsonb_build_object('state','live','revision',1,'registration_fee',10,'cv_fee',10,'scan_fee',10,
     'limits',array[5,10,10,20,20,20],'jooble_enabled',true,'himalayas_enabled',true,'daily_provider_budget',100,
     'request_timeout_ms',4500,'pdf_bytes',5242880,'pdf_pages',10);
@@ -32,6 +34,40 @@ begin
   assert public.careers_public()->>'state'='live';
   assert admin_result#>>'{settings,jooble_enabled}'='true';
   assert admin_result#>>'{settings,himalayas_enabled}'='true';
+  select count(*) into audit_count from public.admin_audit_logs;
+  for save_state in select unnest(array['coming_soon','maintenance','live']) loop
+    admin_config:=jsonb_set(admin_config,'{revision}',to_jsonb((admin_result#>>'{settings,revision}')::integer));
+    admin_config:=jsonb_set(admin_config,'{state}',to_jsonb(save_state));
+    admin_config:=jsonb_set(admin_config,'{registration_fee}','11'::jsonb);
+    admin_config:=jsonb_set(admin_config,'{cv_fee}','12'::jsonb);
+    admin_config:=jsonb_set(admin_config,'{scan_fee}','13'::jsonb);
+    admin_config:=jsonb_set(admin_config,'{limits}','[1,2,3,4,5,6]'::jsonb);
+    admin_config:=jsonb_set(admin_config,'{jooble_enabled}',to_jsonb(save_state='live'));
+    admin_config:=jsonb_set(admin_config,'{himalayas_enabled}',to_jsonb(save_state<>'coming_soon'));
+    admin_result:=public.careers_admin(u,admin_config,'Verify Careers settings save',null,null);
+    if admin_result#>>'{settings,state}' is distinct from save_state then raise exception 'state mismatch: expected %, got %, full=%',save_state,admin_result#>>'{settings,state}',admin_result; end if;
+    assert admin_result#>>'{stats,state}'=save_state;
+    assert admin_result#>'{settings,limits}'='[1,2,3,4,5,6]'::jsonb;
+  end loop;
+  -- Repeat an identical effective update with the refreshed revision; it must
+  -- advance the revision once, retain every setting, and append one audit row.
+  admin_config:=jsonb_set(admin_config,'{revision}',to_jsonb((admin_result#>>'{settings,revision}')::integer));
+  admin_result:=public.careers_admin(u,admin_config,'Verify repeated Careers save',null,null);
+  assert (admin_result#>>'{settings,revision}')::integer= (admin_config->>'revision')::integer+1;
+  assert admin_result#>>'{settings,registration_fee}'='11';
+  assert admin_result#>>'{settings,cv_fee}'='12';
+  assert admin_result#>>'{settings,scan_fee}'='13';
+  assert admin_result#>>'{settings,jooble_enabled}'='true';
+  assert admin_result#>>'{settings,himalayas_enabled}'='true';
+  assert (select count(*) from public.admin_audit_logs)=audit_count+4;
+  admin_config:=jsonb_set(admin_config,'{revision}',to_jsonb((admin_result#>>'{settings,revision}')::integer));
+  admin_config:=jsonb_set(admin_config,'{registration_fee}','10'::jsonb);
+  admin_config:=jsonb_set(admin_config,'{cv_fee}','10'::jsonb);
+  admin_config:=jsonb_set(admin_config,'{scan_fee}','10'::jsonb);
+  admin_config:=jsonb_set(admin_config,'{limits}','[5,10,10,20,20,20]'::jsonb);
+  admin_result:=public.careers_admin(u,admin_config,'Restore Careers test settings',null,null);
+  assert admin_result#>>'{settings,state}'='live';
+  assert admin_result#>'{settings,limits}'='[5,10,10,20,20,20]'::jsonb;
   perform public.careers_change(u,'draft','{"profile":{},"step":1}',true);
   assert (public.careers_read(u,'profile')#>>'{data,draft,step}')::int=1;
   assert (public.careers_save_profile(u,idem,'{"name":"Sample"}',10,true)->>'charged')::boolean;
@@ -83,7 +119,7 @@ begin
   op:=public.careers_begin(u,retry,'scan',10,true);
   assert public.careers_finish(u,retry,(op->>'lease')::uuid,job,false,false)->>'state'='empty';
   assert (select available_diamonds=20 and reserved_diamonds=0 and burned_diamonds=30 from public.diamond_wallets where user_id=u);
-  assert public.get_public_diamond_totals()->>'totalDiamondsBurned'='30';
+  assert (public.get_public_diamond_totals()->>'totalDiamondsBurned')::numeric=baseline_burns+30;
   assert public.get_public_roadmap_supply()->>'status'='verified';
   perform public.careers_change(u,'job','{"fingerprint":"unique","status":"applied","notes":"private"}',true);
   perform public.careers_change(u,'job','{"fingerprint":"unique","status":"applied","notes":"private"}',true);
@@ -105,7 +141,7 @@ begin
   update careers_private.operations set expires_at=clock_timestamp()-interval '1 second' where user_id=u and operations.id=(op->>'id')::uuid;
   assert public.careers_read(u,'operation',0,'',id)#>>'{data,state}'='failed';
   assert public.careers_finish(u,id,(op->>'lease')::uuid,job,false,false)->>'state'='failed';
-  assert public.get_public_diamond_totals()->>'totalDiamondsBurned'='30';
+  assert (public.get_public_diamond_totals()->>'totalDiamondsBurned')::numeric=baseline_burns+30;
   update careers_private.settings set daily_provider_budget=1;
   assert (public.careers_provider_request('himalayas','sample')->>'allowed')::boolean;
   assert not (public.careers_provider_request('himalayas','sample')->>'allowed')::boolean;

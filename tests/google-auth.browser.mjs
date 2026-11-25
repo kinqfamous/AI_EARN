@@ -94,9 +94,12 @@ test.after(() => browser.close());
 test('new Google registration on a 320px dark screen preserves referral and resumes after reload', async t => {
   const { page, state } = await setup(t, { mobile: true, dark: true });
   await page.goto(`${origin}/register?ref=${referral}`);
-  await page.getByRole('button', { name: 'Continue with Google' }).waitFor();
+  const googleButton = page.getByRole('button', { name: 'Continue with Google' });
+  await googleButton.waitFor();
+  assert.equal(await googleButton.evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('form')) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
+  await page.getByText('or continue with email').waitFor();
   assert.equal(await page.locator('html').evaluate(node => node.classList.contains('dark-mode')), true);
-  assert.equal(await page.getByRole('button', { name: 'Continue with Google' }).evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(19, 19, 20)');
+  assert.equal(await googleButton.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(19, 19, 20)');
   assert.ok(await page.getByLabel('Confirm password').isVisible());
   await page.getByRole('button', { name: 'Continue with Google' }).evaluate(button => { button.click(); button.click(); });
   await page.waitForURL('**/auth/onboarding');
@@ -153,7 +156,10 @@ test('verified linked account uses its original session and skips onboarding on 
   const { page, state, token } = await setup(t, { linked: true });
   await page.goto(`${origin}/login?next=%2F%2Fevil.example%2Fpath`);
   assert.ok(await page.getByLabel('Email address').isVisible());
-  assert.equal(await page.getByRole('button', { name: 'Continue with Google' }).evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(255, 255, 255)');
+  const googleButton = page.getByRole('button', { name: 'Continue with Google' });
+  assert.equal(await googleButton.evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('form')) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
+  await page.getByText('or continue with email').waitFor();
+  assert.equal(await googleButton.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(255, 255, 255)');
   const access = page.waitForRequest(request => request.url().includes('/api/admin/access'));
   await page.getByRole('button', { name: 'Continue with Google' }).click();
   await page.waitForURL(`${origin}/dashboard`);

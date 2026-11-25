@@ -1,13 +1,15 @@
 import 'server-only';
-import { initialCategories, type PromptCatalog, type PromptCard } from './catalog';
+import { initialCategories, PROMPT_MAX_OFFSET, PROMPT_PAGE_SIZE, type PromptCatalog, type PromptCard } from './catalog';
 
 export const libraryEnabled = () => process.env.PROMPT_LIBRARY_ENABLED === 'true';
 export const generationEnabled = () => libraryEnabled() && process.env.PROMPT_LIBRARY_GENERATION_ENABLED === 'true';
+export const promptPageSize = PROMPT_PAGE_SIZE;
+export const promptMaxOffset = PROMPT_MAX_OFFSET;
 export const categorySlug = /^[a-z][a-z0-9-]{0,60}$/;
 export const promptSlug = /^[a-z0-9][a-z0-9-]{1,100}$/;
 export const promptId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const emptyCatalog: PromptCatalog = {
-  categories: initialCategories, items: [], picks: [], trending: [], announcement: null, hasNext: false,
+  categories: initialCategories, items: [], picks: [], trending: [], announcement: null, page: 1, perPage: promptPageSize, hasNext: false,
 };
 
 async function publicRead<T>(name: 'prompt_library_catalog' | 'prompt_library_sitemap' | 'prompt_library_announcement', body: object): Promise<T> {

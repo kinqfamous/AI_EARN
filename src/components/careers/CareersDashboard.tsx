@@ -3,11 +3,13 @@
 import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowUpRight,Bookmark,BriefcaseBusiness,FileText,UserRound} from 'lucide-react';
+import {DiamondLoader} from '@/components/DiamondLoader';
 import {getAccessToken,getAuthSession} from '@/lib/supabase/auth';
 import {deadlineSignal,REQUEST_DEADLINES} from '@/lib/security/request-deadline';
-import {emptyProfile,languages,templates,type CV,type CareerProfile,type Preferences} from '@/lib/careers/schema';
-import {safeJobUrl,type Job,type Provider} from '@/lib/careers/matching';
+import {careerProfile,cvRecord,emptyProfile,languages,templates,type CV,type CareerProfile,type Preferences} from '@/lib/careers/schema';
+import {providerSelection,safeJobUrl,type Job,type Provider} from '@/lib/careers/matching';
 import type {CareerRead as DatabaseRead} from '@/lib/careers/server';
+import {AvailableJobs,updateAvailableJobCache,type AvailableJob} from './AvailableJobs';
 import {Field,PreferenceFields,ProfileForm} from './ProfileForm';
 
 type CareerRead=DatabaseRead&{available:boolean};
@@ -16,20 +18,23 @@ type Section=typeof sections[number];
 const tabs=[['Discover',BriefcaseBusiness],['My CV',FileText],['My Jobs',Bookmark],['Profile',UserRound]] as const;
 const states=['discovered','saved','applied','interviewing','hired','rejected'] as const;
 type Item={fingerprint:string;job:Job;score:number;explanations:string[];status:typeof states[number];notes:string};
+type TrackedJob=Item|AvailableJob;
 type CVItem={id:string;cv:CV};
+type CareerCache=Map<string,{value:CareerRead;expiresAt:number}>;
 type Operation={id:string;state:string;count?:number;partial?:boolean};
 const messages:Record<string,string>={
  CAREERS_UNAVAILABLE:'Careers is currently unavailable.',CAREERS_FEE_CHANGED:'The fee changed. Review the updated price and confirm again.',
  CAREERS_INSUFFICIENT_DIAMONDS:'You do not have enough available Diamonds.',CAREERS_PROFILE_REQUIRED:'Register your Careers profile first.',
  CAREERS_BUSY:'Another Careers operation is processing. Check its status before starting another.',
- CAREERS_PROVIDERS_UNAVAILABLE:'Providers for these preferences are unavailable. No Diamonds were charged.',
- CAREERS_UNSUPPORTED_COVERAGE:'These employment preferences are outside current provider coverage. No Diamonds were charged.',
+ CAREERS_PROVIDERS_UNAVAILABLE:'Job coverage is currently unavailable for these preferences. No Diamonds were charged.',
+ CAREERS_UNSUPPORTED_COVERAGE:'These location and employment preferences are not currently supported. No Diamonds were charged.',
  CAREERS_RATE_LIMIT:'Please wait briefly before trying again.',CAREERS_INVALID_UPLOAD:'Select a valid PDF within the size and page limits.',
  CAREERS_REQUEST_UNAVAILABLE:'Careers could not confirm the request. Check its status before starting another paid operation.',
  CAREERS_FEEDBACK_INELIGIBLE:'Complete a successful scan or AI CV generation to leave feedback.',
  AUTH_REQUIRED:'Sign in again to continue.',
 };
 class CareerRejection extends Error {}
+function readCareerCache(cache:CareerCache,key:string){const entry=cache.get(key);if(!entry)return null;if(entry.expiresAt<=Date.now()){cache.delete(key);return null;}return entry.value;}
 async function careerRequest<T>(query='',payload?:object|FormData):Promise<T>{
  const multipart=payload instanceof FormData;
  const result=await fetch('/api/careers'+query,{method:payload?'POST':'GET',cache:'no-store',
@@ -46,38 +51,41 @@ async function careerRequest<T>(query='',payload?:object|FormData):Promise<T>{
  return body;
 }
 
-function JobCard({item,save}:{item:Item;save:(value:Item)=>Promise<void>}){
+function JobCard({item,save,busy}:{item:TrackedJob;save:(value:TrackedJob)=>Promise<boolean>;busy:boolean}){
  const {job}=item;
  const [notes,setNotes]=useState(item.notes);
  const [status,setStatus]=useState(item.status);
  const [details,setDetails]=useState(false);
- const expired=job.expiresAt&&Date.parse(job.expiresAt)<=Date.now();
+ const expiry=job.availableUntil||job.expiresAt;
+ const expired=job.unavailable||(expiry&&Date.parse(expiry)<=Date.now());
+ const free='source' in item&&item.source==='available';
  const url=safeJobUrl(job.url);
  const providerHref=job.provider==='jooble'?'https://ng.jooble.org/':'https://himalayas.app/';
  const source:Record<Provider,string>={jooble:'Jooble Nigeria',himalayas:'Himalayas'};
- const apply=(value:Item['status'])=>{setStatus(value);void save({...item,status:value,notes});};
+ const apply=async(value:Item['status'])=>{if(await save({...item,status:value,notes}))setStatus(value);};
  return <article className="card careers-panel">
   <div className="careers-heading"><h3>{job.title}</h3>{expired&&<strong>Expired</strong>}</div>
   <p>{job.company} · {job.location||'Location unconfirmed'}</p>
   <p className="help">{[job.arrangement,job.type,job.salary,job.publishedAt&&new Date(job.publishedAt).toLocaleDateString()].filter(Boolean).join(' · ')}</p>
-  <p>{item.score}% estimated compatibility</p><ul>{item.explanations.map(text=><li key={text}>{text}</li>)}</ul>
+    {free?<><p>{job.arrangement==='remote'?'Remote job':'Local job'} · Free to Apply</p>
+   {!expired&&<><p>{job.description?.slice(0,220)}</p><p className="help">{job.countries?.length?'Geographic eligibility: '+job.countries.map(code=>{try{return new Intl.DisplayNames(['en'],{type:'region'}).of(code)||code;}catch{return code;}}).join(', '):job.worldwide?'Geographic eligibility: worldwide':'Geographic eligibility: not specified'}. Check work authorization on the original listing.{job.timezoneRestricted?' Time zone restrictions apply.':''}</p></>}</>:
+    'score' in item&&<><p>{item.score}% estimated compatibility</p><ul>{item.explanations.map(text=><li key={text}>{text}</li>)}</ul></>}
   <div className="careers-actions">
-   <button type="button" className="btn" aria-expanded={details} onClick={()=>setDetails(v=>!v)}>{details?'Hide details':'View details'}</button>
-   <button type="button" className="btn" onClick={()=>apply('saved')} disabled={status==='saved'}>Save</button>
-   {url&&!expired&&<a className="btn btn-primary" href={url} target="_blank" rel="noopener noreferrer">Apply now <ArrowUpRight size={16}/></a>}
-   <button className="btn" type="button" onClick={()=>apply('applied')}>Mark as applied</button>
+   <button type="button" className="btn" aria-expanded={details} onClick={()=>setDetails(v=>!v)}>{details?'Hide Details':'View Details'}</button>
+   <button type="button" className="btn" onClick={()=>void apply('saved')} disabled={busy||status==='saved'}>{free?'Save Job':'Save'}</button>
+   {url&&!expired&&<a className="btn btn-primary" href={url} target="_blank" rel="noopener noreferrer">Apply Now <ArrowUpRight size={16}/></a>}
+   <button className="btn" type="button" disabled={busy} onClick={()=>void apply('applied')}>Mark as Applied</button>
   </div>
   {details&&<><p>{job.description||'No job description was provided.'}</p><Field label="Private application notes" value={notes} change={setNotes} max={2000} multiline/>
    <Field label="Application status" value={status} change={v=>{if(states.includes(v as Item['status']))setStatus(v as Item['status']);}} options={states}/>
-   <button className="btn" type="button" onClick={()=>apply(status)}>Save status and notes</button></>}
+   <button className="btn" type="button" disabled={busy} onClick={()=>void apply(status)}>Save status and notes</button></>}
   <a href={providerHref} target="_blank" rel="noopener noreferrer" className="subtle-link">Source {source[job.provider]}</a>
  </article>;
 }
 
-function CVEditor({item,save,remove,report}:{item:CVItem;save:(cv:CV)=>Promise<void>;remove:()=>Promise<void>;report:(error:unknown)=>void}){
- const [cv,setCV]=useState(item.cv);
+function CVEditor({item,cv,change,save,remove,report}:{item:CVItem;cv:CV;change:(cv:CV)=>void;save:(cv:CV)=>Promise<unknown>;remove:()=>Promise<unknown>;report:(error:unknown)=>void}){
  const [preview,setPreview]=useState(false);
- const update=(key:keyof CV,value:CV[keyof CV])=>setCV({...cv,[key]:value});
+ const update=(key:keyof CV,value:CV[keyof CV])=>change({...cv,[key]:value});
  return <section className="card careers-panel">
   <div className="careers-heading"><h3>{cv.profession}</h3><button type="button" className="btn" onClick={()=>setPreview(!preview)}>{preview?'Edit CV':'Preview CV'}</button></div>
   {preview?<article className="careers-preview" data-template={cv.template}><h3>{cv.name}</h3><strong>{cv.profession}</strong><p>{Object.values(cv.contact).filter(Boolean).join(' · ')}</p>
@@ -102,7 +110,11 @@ export function CareersDashboard(){
  const account=getAuthSession()?.user;
  const initial=typeof window==='undefined'?null:new URLSearchParams(window.location.search).get('section');
  const [section,setSection]=useState<Section>(sections.includes(initial as Section)?initial as Section:'discover');
- const [data,setData]=useState<CareerRead|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [feedVisited,setFeedVisited]=useState(section==='discover');
+ const [feedAvailable,setFeedAvailable]=useState(false);
+ const [storedData,setData]=useState<CareerRead|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [initialLoaded,setInitialLoaded]=useState(false),[availabilityKnown,setAvailabilityKnown]=useState(false),[loadingSection,setLoadingSection]=useState(false),[dataKey,setDataKey]=useState('');
+ const [cvDrafts,setCVDrafts]=useState<Record<string,CV>>({});
  const [profile,setProfile]=useState<CareerProfile>(()=>emptyProfile(account?.email)),[step,setStep]=useState(0);
  const [pdf,setPDF]=useState<File|null>(null),[importConsent,setImportConsent]=useState(false);
  const [offset,setOffset]=useState(0),[filter,setFilter]=useState(''),[query,setQuery]=useState(''),[search,setSearch]=useState(''),[scanResults,setScanResults]=useState<Item[]>([]);
@@ -111,33 +123,51 @@ export function CareersDashboard(){
  const [language,setLanguage]=useState<CV['language']>('English'),[include,setInclude]=useState(['experience','education','skills','credentials','projects']);
  const [rating,setRating]=useState(5),[feedback,setFeedback]=useState(''),[publish,setPublish]=useState(false),[showFeedback,setShowFeedback]=useState(false);
  const operationKey='careers-operation:'+account?.id;
- const busyRef=useRef(false), seq=useRef(0);
+ const busyRef=useRef(false), seq=useRef(0), cache=useRef(new Map<string,{value:CareerRead;expiresAt:number}>()), pending=useRef(new Map<string,Promise<CareerRead>>());
  const report=(cause:unknown)=>setError(cause instanceof Error?cause.message:'Careers is temporarily unavailable.');
- const refresh=useCallback(async()=>{
+ const requestKey=`${section}|${offset}|${filter}|${search}`;
+ const data=dataKey===requestKey?storedData:null;
+ useEffect(()=>{if(data)setFeedAvailable(Boolean(data.availableJobsEnabled));},[data]);
+ const showAvailableJobs=data?.availableJobsEnabled??feedAvailable;
+ const refresh=useCallback(async(force=true)=>{
+  const key=`${section}|${offset}|${filter}|${search}`;
+  if(!force){const cached=readCareerCache(cache.current,key);if(cached){setData(cached);setDataKey(key);setLoadingSection(false);return cached;}}
+  let task=pending.current.get(key);
+  if(!task){
+   task=careerRequest<CareerRead>('?'+new URLSearchParams({section,offset:String(offset),filter,q:search}));
+   pending.current.set(key,task);
+  }
   const id=++seq.current;
-  const result=await careerRequest<CareerRead>('?'+new URLSearchParams({section,offset:String(offset),filter,q:search}));
-  if(id!==seq.current)return;
-  setData(result);
+  try{
+   const result=await task;
+   if(!cache.current.has(key)&&cache.current.size>=12){const oldest=cache.current.keys().next().value;if(oldest)cache.current.delete(oldest);}
+   cache.current.set(key,{value:result,expiresAt:Date.now()+20_000});
+   if(id!==seq.current)return result;
+   setData(result);setDataKey(key);setLoadingSection(false);setInitialLoaded(true);setAvailabilityKnown(true);
   if(section==='profile'){
    const info=result.data as {profile:CareerProfile|null;draft:{profile:CareerProfile;step:number}|null};
-   setProfile(info.draft?.profile||info.profile||emptyProfile(account?.email));
-   setStep(info.draft?.step??0);
+   const parsed=careerProfile.safeParse(info.draft?.profile??info.profile);
+   setProfile(parsed.success?parsed.data:emptyProfile(account?.email));
+   setStep(typeof info.draft?.step==='number'&&Number.isInteger(info.draft.step)?Math.min(6,Math.max(0,info.draft.step)):0);
   }
+   return result;
+  }finally{if(pending.current.get(key)===task)pending.current.delete(key);}
  },[section,offset,filter,search,account?.email]);
  useEffect(()=>{
-  let active=true;
-  setData(null);setError('');
-  void refresh().catch(cause=>{if(active)setError(cause instanceof Error?cause.message:'Careers is unavailable.');});
-  return()=>{active=false;};
- },[refresh]);
+  setError('');setLoadingSection(true);
+  const cached=readCareerCache(cache.current,requestKey);
+  if(cached){setData(cached);setDataKey(requestKey);setLoadingSection(false);setInitialLoaded(true);void refresh(false).catch(()=>{});return;}
+  if(!initialLoaded)setData(null);
+  void refresh(true).catch(cause=>{setLoadingSection(false);setInitialLoaded(true);setError(cause instanceof Error?cause.message:'Careers is unavailable.');});
+ },[refresh,requestKey,initialLoaded]);
  useEffect(()=>{try{setOperation(sessionStorage.getItem(operationKey));}catch{}},[operationKey]);
  const run=async(action:()=>Promise<void>)=>{
-  if(busyRef.current)return;
+  if(busyRef.current)return false;
   busyRef.current=true;setBusy(true);setError('');setNotice('');
-  try{await action();}catch(cause){report(cause);}
+  try{await action();return true;}catch(cause){report(cause);return false;}
   finally{busyRef.current=false;setBusy(false);}
  };
- const post=(body:object|FormData)=>careerRequest<Operation>('',body);
+ const post=async(body:object|FormData)=>{const result=await careerRequest<Operation>('',body);cache.current.clear();return result;};
  const storeOperation=(id:string|null)=>{
   setOperation(id);
   try{if(id)sessionStorage.setItem(operationKey,id);else sessionStorage.removeItem(operationKey);}catch{}
@@ -145,7 +175,7 @@ export function CareersDashboard(){
  const showOperation=async(result:Operation)=>{
   if(result.state==='reserved'){setNotice('This operation is still processing. Check its status again shortly.');return;}
   storeOperation(null);
-  setNotice(result.state==='completed'?(result.partial?'New results delivered with limited provider coverage.':'Operation completed.'):
+  setNotice(result.state==='completed'?(result.partial?'New results delivered with limited job coverage.':'Operation completed.'):
    result.state==='empty'?'No new relevant jobs were found. No Diamonds were charged.':'The operation failed. The reservation was released.');
   if(result.state==='completed')window.dispatchEvent(new Event('diamond-wallet-changed'));
   if(section==='discover'&&result.state==='completed'){
@@ -173,13 +203,22 @@ export function CareersDashboard(){
   if(status.data)await showOperation(status.data as Operation);
   else{storeOperation(null);setNotice('No active operation was found.');await refresh();}
  });
- const navigate=(next:Section)=>{seq.current++;setSection(next);setOffset(0);setFilter('');setSearch('');setQuery('');setError('');setNotice('');setAgree(false);};
+ const navigate=(next:Section)=>{seq.current++;const nextKey=`${next}|0||`;setData(readCareerCache(cache.current,nextKey));setDataKey(nextKey);if(next==='discover')setFeedVisited(true);setSection(next);setOffset(0);setFilter('');setSearch('');setQuery('');setError('');setNotice('');setAgree(false);};
  const profileInfo=section==='profile'?data?.data as {upload:{path:string}|null}|undefined:undefined;
- const discovered=section==='discover'?data?.data as CareerProfile|null:null;
+ const parsedDiscovered=section==='discover'?careerProfile.safeParse(data?.data):null;
+ const discovered=parsedDiscovered?.success?parsedDiscovered.data:null;
  const choice=overrides||discovered?.preferences;
+ const selectedProviders=discovered&&choice?providerSelection(discovered,choice):[];
+ const selectedCountries=choice?(choice.countries.length?choice.countries:[discovered?.country||'']):[];
+ const localRequested=Boolean(choice?.arrangements.some(value=>value==='hybrid'||value==='on-site'));
+ const localCovered=selectedProviders.includes('jooble')&&Boolean(data?.providers.jooble);
+ const remoteRequested=Boolean(choice?.arrangements.includes('remote'));
+ const remoteCovered=selectedProviders.includes('himalayas')&&Boolean(data?.providers.himalayas);
+ const scanHasCoverage=selectedProviders.some(provider=>Boolean(data?.providers[provider]));
+ const countryName=(code:string)=>{try{return new Intl.DisplayNames(['en'],{type:'region'}).of(code)||code;}catch{return code;}};
  const totalRows=Array.isArray(data?.data)?data.data.length:0;
  const jobItems=(section==='jobs'&&Array.isArray(data?.data)?data.data.slice(0,20):scanResults) as Item[];
- const saveJob=(item:Item)=>run(async()=>{await post({action:'job',fingerprint:item.fingerprint,status:item.status,notes:item.notes});setScanResults(rows=>rows.map(x=>x.fingerprint===item.fingerprint?item:x));await refresh();});
+ const saveJob=(item:TrackedJob)=>run(async()=>{await post({action:'job',fingerprint:item.fingerprint,status:item.status,notes:item.notes});updateAvailableJobCache(item.fingerprint,item.status,item.notes);setScanResults(rows=>rows.map(x=>x.fingerprint===item.fingerprint?{...x,status:item.status,notes:item.notes}:x));if(section==='jobs')await refresh();});
  const verifyProfile=()=>run(async()=>{
   if(!data)return;
   const id=crypto.randomUUID(),quote=data.entitled?0:data.fees.registration;
@@ -205,16 +244,26 @@ export function CareersDashboard(){
   if(!next.linkedin&&linkedin)next.linkedin=linkedin;
   setProfile(next);setNotice('Review imported information. Add missing contact details and employment preferences.');
  });
- if(!data)return <main className="careers-status-page" aria-labelledby="careers-status-heading">
-  <section className="card careers-status-card">
-   <BriefcaseBusiness className="careers-status-icon" size={38} aria-hidden="true"/>
-   <p className="careers-status-label">AI EARN CAREERS</p>
-   <h2 id="careers-status-heading">{error?'Careers could not be loaded':'Checking Careers availability'}</h2>
-   <p>{error||'Please wait while we check the current feature settings.'}</p>
-   {error&&<button className="btn btn-primary" type="button" onClick={()=>void run(refresh)}>Retry</button>}
-   <Link href="/dashboard" className="careers-status-back"><ArrowLeft size={16} aria-hidden="true"/> Return to dashboard</Link>
-  </section>
- </main>;
+ if(!data&&(!initialLoaded||!availabilityKnown)){
+  if(error)return <main className="careers-status-page" aria-labelledby="careers-status-heading">
+   <section className="card careers-status-card">
+    <BriefcaseBusiness className="careers-status-icon" size={38} aria-hidden="true"/>
+    <p className="careers-status-label">AI EARN CAREERS</p>
+    <h2 id="careers-status-heading">Careers could not be loaded</h2>
+    <p role="alert">{error}</p>
+    <button className="btn btn-primary" type="button" disabled={busy} onClick={()=>void run(()=>refresh(true).then(()=>{}))}>Retry</button>
+    <Link href="/dashboard" className="careers-status-back"><ArrowLeft size={16} aria-hidden="true"/> Return to dashboard</Link>
+   </section>
+  </main>;
+  return <main className="careers-loading-region"><DiamondLoader mode="content" size="medium" message="Loading Careers" accessibleLabel="Loading Careers"/></main>;
+ }
+ if(!data)return <div className="careers-stack">
+  <nav className="careers-actions careers-nav" aria-label="Careers sections">
+   {tabs.map(([label,Icon],i)=><button className="btn" key={label} type="button" disabled={busy} aria-current={section===sections[i]?'page':undefined} onClick={()=>navigate(sections[i])}><Icon size={16} aria-hidden="true"/> {label}</button>)}
+  </nav>
+  {error?<div className="error" role="alert">{error} <button type="button" className="btn" disabled={busy} onClick={()=>void run(()=>refresh(true).then(()=>{}))}>Retry</button></div>:
+   <p className="careers-inline-loading" role="status">{loadingSection?'Loading '+tabs[sections.indexOf(section)][0]+'…':'No Careers data is available yet.'}</p>}
+ </div>;
  if(!data.available){
   const maintenance=data.state==='maintenance',comingSoon=data.state==='coming_soon';
   const status=maintenance?'Maintenance':comingSoon?'Coming Soon':'Temporarily unavailable';
@@ -227,7 +276,7 @@ export function CareersDashboard(){
     <span className="careers-status-badge">{status}</span>
     <h2 id="careers-status-heading">{heading}</h2>
     <p>{description}</p>
-    <div className="careers-actions careers-status-actions"><Link href="/careers" className="btn btn-primary">Explore AI EARN Careers</Link>
+    <div className="careers-actions careers-status-actions">{!comingSoon&&<Link href="/careers" className="btn btn-primary">Explore AI EARN Careers</Link>}
      <Link href="/dashboard" className="btn"><ArrowLeft size={16} aria-hidden="true"/> Return to dashboard</Link></div>
    </section>
   </main>;
@@ -236,7 +285,7 @@ export function CareersDashboard(){
   <nav className="careers-actions careers-nav" aria-label="Careers sections">
    {tabs.map(([label,Icon],i)=><button className="btn" key={label} type="button" disabled={busy} aria-current={section===sections[i]?'page':undefined} onClick={()=>navigate(sections[i])}><Icon size={16} aria-hidden="true"/> {label}</button>)}
   </nav>
-  {error&&<div className="error" role="alert">{error} <button type="button" className="btn" onClick={()=>void run(refresh)}>Retry</button></div>}
+  {error&&<div className="error" role="alert">{error} <button type="button" className="btn" disabled={busy} onClick={()=>void run(()=>refresh(true).then(()=>{}))}>Retry</button></div>}
   {notice&&<div className="notice" role="status">{notice}</div>}
   {busy&&<p role="status">Processing your request…</p>}
   {!data&&!error&&<p role="status">Loading {tabs[sections.indexOf(section)][0]}…</p>}
@@ -252,34 +301,55 @@ export function CareersDashboard(){
    </fieldset>}/>}
   {data&&section==='profile'&&(data.registered||data.entitled||profileInfo)&&<section className="card careers-panel"><h2>Career privacy</h2><Link href="/careers#privacy">Read Careers terms and privacy</Link><p>Delete your profile, drafts, CVs, job history and feedback. Your registration entitlement survives deletion.</p>
    <button className="btn" type="button" disabled={busy} onClick={()=>{if(window.confirm('Permanently remove your private Careers information?'))void run(async()=>{await post({action:'delete_profile',confirm:true});setPDF(null);setScanResults([]);setOverrides(null);await refresh();});}}>Delete Careers data</button></section>}
-  {data&&section!=='profile'&&!data.registered&&data.available&&<section className="card careers-panel"><h2>Create your career profile</h2><p>Register for {data.entitled?0:data.fees.registration} Diamonds. Profile edits are free.</p><button className="btn btn-primary" onClick={()=>navigate('profile')}>Open Profile</button></section>}
+  {showAvailableJobs&&feedVisited&&<div hidden={section!=='discover'}><AvailableJobs active={section==='discover'}
+   renderJob={item=><JobCard key={item.fingerprint} item={item} save={saveJob} busy={busy}/>}/></div>}
+  {data&&(section==='discover'||section==='cv')&&!data.registered&&data.available&&<section className="card careers-panel"><h2>{section==='discover'?'Personalized Job Discovery':'Create your career profile'}</h2><p>Register for {data.entitled?0:data.fees.registration} Diamonds. Profile edits are free.</p><button className="btn btn-primary" onClick={()=>navigate('profile')}>Open Profile</button></section>}
+  {data&&section==='discover'&&data.registered&&!discovered&&<section className="card careers-panel"><h2>Review your career profile</h2><p>Your saved profile needs attention before job matching can continue. Review it without changing your Diamond balance.</p><button className="btn btn-primary" type="button" onClick={()=>navigate('profile')}>Open Profile</button></section>}
   {data&&section==='discover'&&discovered&&choice&&<section className="card careers-panel">
-   <h2>Find jobs for {discovered.title}</h2><p>{data.tier} membership · Up to {data.limit} new jobs · {data.balance} Diamonds available</p>
-   <p>Coverage: Nigerian jobs through Jooble and international remote jobs through Himalayas when enabled. Check employer eligibility before applying.</p>
+   <h2>Personalized Job Discovery</h2><p>Find additional employment opportunities matched to your skills, qualifications, experience and career preferences.</p><h3>Find jobs for {discovered.title}</h3><p>{data.tier} membership · Up to {data.limit} new jobs · {data.balance} Diamonds available</p>
+   <p>Discover local and international remote job opportunities matching your qualifications, location and career preferences.</p>
+   <div className="careers-coverage" aria-label="Job coverage">
+    <div><strong>Local Jobs</strong><span>{localRequested?(localCovered?`Available for ${selectedCountries.filter(code=>code==='NG').map(countryName).join(', ')||'your selected country'}`:`Currently unavailable for ${selectedCountries.filter(Boolean).map(countryName).join(', ')||'your selected country'}`):'Choose hybrid or on-site preferences to include local roles.'}</span></div>
+    <div><strong>International Remote Jobs</strong><span>{remoteRequested?(remoteCovered?'Available for matching remote preferences.':'Currently unavailable for your selected remote preferences.'):'Choose remote preferences to include international roles.'}</span></div>
+   </div>
+   {localRequested&&selectedCountries.some(code=>code&&code!=='NG')&&<p className="help">Local Jobs are not currently available for {selectedCountries.filter(code=>code&&code!=='NG').map(countryName).join(', ')}. No local results for those countries will be included.</p>}
    <p>Current preferences: {[...choice.titles,...choice.countries,...choice.arrangements].join(' · ')||'Set your search preferences'}</p>
    <details><summary>Change preferences for this scan</summary><PreferenceFields data={choice} change={setOverrides}/></details>
    <p>One scan costs {data.fees.scan} Diamonds when new relevant jobs are delivered. Empty scans, duplicates and failed scans are free.</p>
    <label><input type="checkbox" checked={agree} onChange={e=>setAgree(e.target.checked)}/> I confirm the scan fee.</label>
-   <button className="btn btn-primary" type="button" disabled={!agree||!data.available||busy||!!operation||Number(data.balance)<data.fees.scan} onClick={()=>{setAgree(false);void start('scan',{fee:data.fees.scan,preferences:choice});}}>Scan for jobs</button>
+   <button className="btn btn-primary" type="button" disabled={!agree||!scanHasCoverage||!data.available||busy||!!operation||Number(data.balance)<data.fees.scan} onClick={()=>{setAgree(false);void start('scan',{fee:data.fees.scan,preferences:choice});}}>Scan for jobs</button>
   </section>}
   {data&&section==='cv'&&data.registered&&<section className="card careers-panel"><h2>Generate a tailored CV</h2>
    <div className="careers-grid"><Field label="Target profession" value={profession} change={setProfession}/><Field label="Template" value={template} options={templates} change={v=>{if(v)setTemplate(v as CV['template']);}}/>
     <Field label="Language" value={language} options={languages} change={v=>{if(v)setLanguage(v as CV['language']);}}/></div>
    <fieldset><legend>Information to include</legend><div className="careers-tags">{['experience','education','skills','credentials','projects'].map(x=><label key={x}><input type="checkbox" checked={include.includes(x)} onChange={e=>setInclude(e.target.checked?[...include,x]:include.filter(v=>v!==x))}/> {x}</label>)}</div></fieldset>
-   <p>Gemini rewrites selected professional information. Review the result. Contact details are inserted separately. Each successful generation costs {data.fees.cv} Diamonds.</p>
+   <p>AI EARN intelligently refines your professional information to create a tailored CV. Review and personalize your CV before downloading. Each successful generation costs {data.fees.cv} Diamonds.</p>
    <p>{data.balance} Diamonds available. Edits, template changes and PDF downloads are free.</p>
    <label><input type="checkbox" checked={agree} onChange={e=>setAgree(e.target.checked)}/> I agree to AI processing and confirm the generation fee.</label>
    <button type="button" className="btn btn-primary" disabled={!agree||!profession.trim()||!include.length||!data.available||busy||!!operation||Number(data.balance)<data.fees.cv}
     onClick={()=>{setAgree(false);void start('generate',{fee:data.fees.cv,consent:true,options:{profession,template,language,include}});}}>Generate CV</button>
   </section>}
-  {data&&section==='cv'&&((data.data||[]) as CVItem[]).slice(0,20).map(item=><CVEditor item={item} key={item.id} report={report}
-   save={cv=>run(async()=>{await post({action:'edit_cv',id:item.id,cv});await refresh();setNotice('CV saved.');})}
-   remove={()=>run(async()=>{await post({action:'delete_cv',id:item.id});await refresh();})}/>)}
-  {data&&section==='jobs'&&data.registered&&<section className="card careers-panel"><h2>My Jobs</h2>
+  {data&&section==='cv'&&(()=>{
+   const raw=Array.isArray(data.data)?data.data:[];
+   const valid:CVItem[]=[],invalid:number[]=[];
+   for(const [index,value] of raw.slice(0,20).entries()){
+    if(!value||typeof value!=='object'||typeof (value as {id?:unknown}).id!=='string'){invalid.push(index);continue;}
+    const row=value as {id:string;cv?:unknown},parsed=cvRecord.safeParse(row.cv);
+    if(parsed.success)valid.push({id:row.id,cv:parsed.data});else invalid.push(index);
+   }
+   return <>
+    {invalid.length>0&&<div className="error" role="alert">{invalid.length} saved CV {invalid.length===1?'record is':'records are'} incomplete and could not be opened. Your saved data has not been changed.</div>}
+    {valid.map(item=><CVEditor item={item} cv={cvDrafts[item.id]||item.cv} change={cv=>setCVDrafts(current=>({...current,[item.id]:cv}))} key={item.id} report={report}
+     save={cv=>run(async()=>{await post({action:'edit_cv',id:item.id,cv});setCVDrafts(current=>{const next={...current};delete next[item.id];return next;});await refresh();setNotice('CV saved.');})}
+     remove={()=>run(async()=>{await post({action:'delete_cv',id:item.id});setCVDrafts(current=>{const next={...current};delete next[item.id];return next;});await refresh();})}/>)}
+    {valid.length===0&&invalid.length===0&&<section className="card careers-panel"><h2>No saved CVs yet</h2><p>Create a CV with the form above. Saved CVs will appear here for editing, preview and PDF download.</p></section>}
+   </>;
+  })()}
+  {data&&section==='jobs'&&<section className="card careers-panel"><h2>My Jobs</h2>
    <div className="careers-grid"><Field label="Search saved jobs by title or company" value={query} change={setQuery} max={80}/><button className="btn" type="button" onClick={()=>{setOffset(0);setSearch(query.trim());}}>Search</button><Field label="Filter application status" value={filter} options={[...states,'expired']} change={v=>{setOffset(0);setFilter(v);}}/></div>
    {!jobItems.length&&<p>No jobs in this view. New matches appear here after a successful scan.</p>}
   </section>}
-  {(section==='jobs'||section==='discover')&&jobItems.map(x=><JobCard key={x.fingerprint} item={x} save={saveJob}/>)}
+  {(section==='jobs'||section==='discover')&&jobItems.map(x=><JobCard key={x.fingerprint} item={x} save={saveJob} busy={busy}/>)}
   {data&&(section==='cv'||section==='jobs')&&(offset>0||totalRows>20)&&<div className="careers-actions"><button className="btn" disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-20))}>Previous</button><button className="btn" disabled={totalRows<=20} onClick={()=>setOffset(offset+20)}>Next</button></div>}
   {data?.registered&&section==='profile'&&data.available&&<section className="card careers-panel">
    <h2>Careers feedback</h2><button className="btn" type="button" aria-expanded={showFeedback} onClick={()=>void run(async()=>{if(showFeedback){setShowFeedback(false);return;}

@@ -36,8 +36,10 @@ try {
     create function public.admin_user_is_restricted(p_user uuid) returns boolean language sql stable
       as $$select exists(select 1 from public.test_prompt_restricted where id=p_user)$$;`);
   sql(readFileSync('supabase/migrations/202611210008_prompt_library.sql','utf8'));
+  sql(readFileSync('supabase/migrations/202611260008_prompt_library_server_pagination.sql','utf8'));
   sql(readFileSync('tests/sql/prompt_library.sql','utf8'));
   console.log('PASS metadata, RLS grants, Free and paid access, expiry, UTC reset, favorites, chat-linked analytics, generation modes and administrator audit');
+  console.log('PASS 15-item server pagination for short, exact, and multi-page datasets, search/category filters, ordering, stable page numbers, and duplicate-free coverage');
   const actor=randomUUID();
   sql(`insert into auth.users values('${actor}');`);
   const prompts=JSON.parse(sql("select json_agg(id) from (select id from prompt_private.prompts where state='published' limit 5) p"));

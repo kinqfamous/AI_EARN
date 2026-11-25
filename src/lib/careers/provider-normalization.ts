@@ -19,28 +19,35 @@ function countryNames(values:string[]) {
  }))];
 }
 
-export function normalizeProviderJob(provider:Provider,row:Record<string,unknown>):Job|null {
+export type ProviderJobRejection='missing_required_fields'|'unsafe_application_link'|'unsupported_application_host'|'unsupported_location_restriction';
+export function normalizeProviderJobWithReason(provider:Provider,row:Record<string,unknown>):{job:Job;reason:null}|{job:null;reason:ProviderJobRejection} {
+ const unavailable=row.active===false||row.expired===true||row.withdrawn===true||
+  /^(closed|expired|withdrawn|inactive|removed|unavailable)$/i.test(text(row.status));
  const id=provider==='jooble'?(typeof row.id==='number'?String(row.id):text(row.id)):text(row.guid,500);
  const title=text(row.title),company=text(provider==='jooble'?row.company:row.companyName);
  const url=safeJobUrl(provider==='jooble'?row.link:row.applicationLink);
- if(!id||!title||!company||!url)return null;
+ if(!id||!title||!company)return {job:null,reason:'missing_required_fields'};
+ if(!url)return {job:null,reason:'unsafe_application_link'};
  if(provider==='himalayas'){
   const restriction=strList(row.locationRestrictions);
   const domains=new URL(url).hostname;
-  if(domains!=='himalayas.app'&&domains!=='www.himalayas.app')return null;
+  if(domains!=='himalayas.app'&&domains!=='www.himalayas.app')return {job:null,reason:'unsupported_application_host'};
   const countries=Array.isArray(row.locationRestrictions)?countryNames(restriction):null;
-  if(restriction.length&&countries?.length===0)return null;
+  if(restriction.length&&countries?.length===0)return {job:null,reason:'unsupported_location_restriction'};
   const salary=typeof row.minSalary==='number'&&Number.isFinite(row.minSalary)&&typeof row.currency==='string'?
    [row.currency,row.minSalary,typeof row.maxSalary==='number'?'– '+row.maxSalary:'',text(row.salaryPeriod,30)].filter(Boolean).join(' '):'';
-  return {provider,id,title,company,url,location:restriction.join(', ')|| (countries?'Worldwide':'Location unspecified'),
+  return {job:{provider,id,title,company,url,...(unavailable?{unavailable:true}:{}),location:restriction.join(', ')|| (countries?'Worldwide':'Location unspecified'),
    countries,worldwide:!!countries&&restriction.length===0,arrangement:'remote',type:text(row.employmentType),
    description:text(row.description||row.excerpt,6000),skills:strList(row.categories),salary,publishedAt:date(row.pubDate),
-   expiresAt:date(row.expiryDate),seniority:strList(row.seniority),timezoneRestricted:Array.isArray(row.timezoneRestrictions)&&row.timezoneRestrictions.length>0};
+   expiresAt:date(row.expiryDate),seniority:strList(row.seniority),timezoneRestricted:Array.isArray(row.timezoneRestrictions)&&row.timezoneRestrictions.length>0},reason:null};
  }
  const location=text(row.location);
  const details=[title,location,text(row.snippet,3000)].join(' ');
  const arrangement=/\bhybrid\b/i.test(details)?'hybrid':/\bremote\b/i.test(title+' '+location)?'remote':
   /\b(?:on.site|in.office|on location)\b/i.test(details)?'on-site':null;
- return {provider,id,title,company,url,location,countries:['NG'],worldwide:false,arrangement,type:text(row.type),
-  description:text(row.snippet,3000),skills:[],salary:text(row.salary),publishedAt:null,expiresAt:null};
+ return {job:{provider,id,title,company,url,...(unavailable?{unavailable:true}:{}),location,countries:['NG'],worldwide:false,arrangement,type:text(row.type),
+  description:text(row.snippet,3000),skills:[],salary:text(row.salary),publishedAt:null,expiresAt:null},reason:null};
+}
+export function normalizeProviderJob(provider:Provider,row:Record<string,unknown>):Job|null {
+ return normalizeProviderJobWithReason(provider,row).job;
 }
