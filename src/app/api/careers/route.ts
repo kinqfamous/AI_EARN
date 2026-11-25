@@ -7,7 +7,7 @@ import { isAllowedMutationOrigin } from '@/lib/security/request-origin';
 import { careerProfile,registeredProfile,cvOptions,cvRecord,preferences,operationId,fee } from '@/lib/careers/schema';
 import { careerFile,careerStorage,careersRead,clearPendingFiles,operationsEnabled,requireCareerProfile,stagingAccess } from '@/lib/careers/server';
 import { providerSelection } from '@/lib/careers/matching';
-import { providerApproved,providerConfigured,scanProviders } from '@/lib/careers/providers';
+import { providerConfigured,scanProviders } from '@/lib/careers/providers';
 import { extractProfile,generateCV } from '@/lib/careers/ai';
 export const dynamic='force-dynamic';
 const response=(data:unknown,status=200)=>Response.json(data,{status,headers:noStoreHeaders()});
@@ -34,8 +34,8 @@ const failure=(error:unknown)=>{
 const eligible=(state:string,testing:boolean)=>state!=='maintenance'&&(testing||(operationsEnabled()&&state==='live'));
 const availability=(settings:Awaited<ReturnType<typeof careersRead>>,testing:boolean)=>({
  ...settings,available:eligible(settings.state,testing),
- providers:{jooble:settings.providers.jooble&&providerConfigured('jooble')&&providerApproved('jooble'),
-  himalayas:settings.providers.himalayas&&providerConfigured('himalayas')&&providerApproved('himalayas')},
+ providers:{jooble:settings.providers.jooble&&providerConfigured('jooble'),
+  himalayas:settings.providers.himalayas&&providerConfigured('himalayas')},
 });
 
 export async function GET(request:Request) {
@@ -138,7 +138,7 @@ export async function POST(request:Request) {
   const profile=requireCareerProfile(data);
   const selected=body.action==='scan'?(body.preferences||profile.preferences):profile.preferences;
   const coverage=providerSelection(profile,selected);
-  const enabled=coverage.filter(provider=>providers[provider]&&providerConfigured(provider)&&providerApproved(provider));
+  const enabled=coverage.filter(provider=>providers[provider]&&providerConfigured(provider));
   if(body.action==='scan'&&!coverage.length)throw new Error('CAREERS_UNSUPPORTED_COVERAGE');
   if(body.action==='scan'&&!enabled.length)throw new Error('CAREERS_PROVIDERS_UNAVAILABLE');
   const op=await adminRpc<{id:string;state:string;lease?:string}>('careers_begin',{

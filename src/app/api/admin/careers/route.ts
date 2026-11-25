@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {adminRpc,getManagementContext,isSuperAdmin,noStoreHeaders} from '@/lib/admin/auth';
 import {isAllowedMutationOrigin} from '@/lib/security/request-origin';
-import {providerApproved,providerConfigured} from '@/lib/careers/providers';
+import {providerConfigured} from '@/lib/careers/providers';
 import {fee,operationId} from '@/lib/careers/schema';
 import {revalidateTag} from 'next/cache';
 export const dynamic='force-dynamic';
@@ -17,7 +17,7 @@ const input=z.union([
  z.object({settings,reason:z.string().trim().min(8).max(250)}),
  z.object({review:operationId,moderation:z.enum(['approved','pending','invalid']),reason:z.string().trim().min(8).max(250)}),
 ]);
-const providers=()=>Object.fromEntries((['jooble','himalayas'] as const).map(p=>[p,{configured:providerConfigured(p),approved:providerApproved(p)}]));
+const providers=()=>Object.fromEntries((['jooble','himalayas'] as const).map(p=>[p,{configured:providerConfigured(p)}]));
 export async function GET(request:Request){
  const context=await getManagementContext(request).catch(()=>null);
  if(!isSuperAdmin(context)||!context.aal2)return send({code:'MFA_SUPER_ADMIN_REQUIRED'},403);
@@ -31,8 +31,6 @@ export async function POST(request:Request){
  const body=input.safeParse(await request.json().catch(()=>null));
  if(!body.success)return send({code:'INVALID_REQUEST'},400);
  const update=body.data;
- if('settings'in update&&(update.settings.jooble_enabled&&!providerApproved('jooble')||
-  update.settings.himalayas_enabled&&!providerApproved('himalayas')))return send({code:'PAID_PROVIDER_APPROVAL_REQUIRED'},409);
  try{
   const result=await adminRpc<Record<string,unknown>>('careers_admin',{p_actor:context.userId,p_reason:update.reason,
    ...('settings'in update?{p_config:update.settings}:{p_review:update.review,p_moderation:update.moderation})});

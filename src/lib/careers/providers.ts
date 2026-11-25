@@ -7,7 +7,6 @@ import { normalizeProviderJob } from './provider-normalization';
 import type { CareerProfile, Preferences } from './schema';
 
 export const providerConfigured = (provider:Provider) => Boolean((provider==='jooble'?process.env.JOOBLE_NG_API_KEY:process.env.HIMALAYAS_API_KEY)?.trim());
-export const providerApproved=(provider:Provider)=>provider==='jooble'?process.env.CAREERS_JOOBLE_PAID_APPROVED==='true':process.env.CAREERS_HIMALAYAS_PAID_APPROVED==='true';
 const providerOutput=z.object({jobs:z.array(z.record(z.unknown())).max(250)});
 async function queryProvider(provider:Provider,params:{keyword:string;location:string;country:string},timeout:number) {
  const cacheKey=createHash('sha256').update(JSON.stringify(params)).digest('hex');

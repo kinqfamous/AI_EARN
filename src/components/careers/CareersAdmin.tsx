@@ -13,7 +13,7 @@ const fields={
 type Settings=Record<keyof typeof fields,number>&{state:string;revision:number;limits:number[];jooble_enabled:boolean;himalayas_enabled:boolean};
 type Admin={settings:Settings;stats:Record<string,unknown>;operations:{kind:string;state:string;count:number;burned:number|null}[]|null;
  providers:{provider:string;day:string;requests:number;errors:number;elapsed_ms:number;cache_hits:number}[]|null;
- configuration:Record<'jooble'|'himalayas',{configured:boolean;approved:boolean}>;
+ configuration:Record<'jooble'|'himalayas',{configured:boolean}>;
  reviews:{user_id:string;rating:number;body:string;consent:boolean;moderation:string}[]|null};
 async function request(payload?:object):Promise<Admin>{
  const result=await fetch('/api/admin/careers',{cache:'no-store',method:payload?'POST':'GET',headers:{
@@ -21,7 +21,6 @@ async function request(payload?:object):Promise<Admin>{
   body:payload?JSON.stringify(payload):undefined,signal:deadlineSignal(REQUEST_DEADLINES.browserRead)});
  const body=await result.json().catch(()=>({}));
  if(!result.ok)throw new Error(body.code==='MFA_SUPER_ADMIN_REQUIRED'?'A super administrator with MFA is required.':
-  body.code==='PAID_PROVIDER_APPROVAL_REQUIRED'?'Approve the paid provider integration in deployment configuration first.':
   body.code==='CAREERS_SETTINGS_CHANGED'?'Settings changed. Refresh before editing.':'The Careers admin request failed.');
  return body;
 }
@@ -49,7 +48,7 @@ export function CareersAdmin(){
     <Field label="Availability" value={settings.state} options={['coming_soon','live','maintenance']} change={state=>state&&setSettings({...settings,state})}/>
     <div className="careers-grid">{(Object.keys(fields) as (keyof typeof fields)[]).map(key=><Field key={key} type="number" label={fields[key]} value={String(settings[key])} change={value=>setSettings({...settings,[key]:Number(value)})}/>)}
     {['Free','Starter','Basic','Pro','Business','Elite'].map((tier,i)=><Field key={tier} type="number" label={tier+' scan limit'} value={String(settings.limits[i])} change={value=>setSettings({...settings,limits:settings.limits.map((n,k)=>k===i?Number(value):n)})}/>)}</div>
-    {(['jooble','himalayas'] as const).map(p=><label key={p}><input type="checkbox" checked={settings[`${p}_enabled`]} disabled={!data.configuration[p].approved} onChange={e=>setSettings({...settings,[p+'_enabled']:e.target.checked})}/> Enable {p} · {data.configuration[p].configured?'Key configured':'Key missing'} · {data.configuration[p].approved?'Paid use approved':'Paid use approval pending'}</label>)}
+    {(['jooble','himalayas'] as const).map(p=><label key={p}><input type="checkbox" checked={settings[`${p}_enabled`]} onChange={e=>setSettings({...settings,[p+'_enabled']:e.target.checked})}/> Enable {p} · {data.configuration[p].configured?'Key configured':'Key missing'}</label>)}
     <Field label="Audit reason" value={reason} change={setReason} max={250}/>
     <button className="btn btn-primary" type="button" disabled={busy||reason.trim().length<8} onClick={()=>void load({settings,reason})}>Save settings</button>
    </section>

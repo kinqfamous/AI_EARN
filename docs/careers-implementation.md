@@ -2,7 +2,7 @@
 
 ## 1. Executive summary
 
-The Careers feature is in the `feature/ai-earn-careers` worktree. It adds an authenticated workspace, a public landing page and super-admin controls. The implementation starts in Coming Soon. The production operations switch and both paid provider approval switches default to off. This branch is a staging candidate and requires the verification listed below before activation.
+The Careers feature is in the `feature/ai-earn-careers` worktree. It adds an authenticated workspace, a public landing page and super-admin controls. The implementation starts in Coming Soon. The production operations switch and both provider settings default to off. This branch is a staging candidate and requires the verification listed below before activation.
 
 ## 2. Implemented functionality
 
@@ -49,7 +49,7 @@ The established public burn total includes completed Careers operations once, an
 
 ## 8. External providers
 
-- Jooble Nigeria uses the regional REST endpoint with an NG-issued server key. Search sends a job term and Nigerian location. The free quota documented by Jooble is capped locally at 100 requests per UTC day. Jooble responses are kept out of the shared recent-response cache pending retention permission.
+- Jooble Nigeria uses the regional REST endpoint with an NG-issued server key. Search sends a job term and Nigerian location. The free quota documented by Jooble is capped locally at 100 requests per UTC day. Jooble responses are kept out of the shared recent-response cache.
 - Himalayas uses its filtered remote jobs endpoint and a server-side bearer key. Original supplied application URLs and linked source attribution are preserved. Remotely restricted jobs are filtered by the worker's country or explicit relocation preference. A small shared cache uses a bounded lifetime, and known expired matches are excluded.
 - Adapters issue bounded, timed requests only from a user scan. Concurrent identical searches share an in-process request. Usage, failures, time and cache hits are tracked by provider and UTC day.
 
@@ -64,14 +64,14 @@ References: [Jooble REST API](https://jooblehelpcenter.freshdesk.com/en/support/
 | `CAREERS_OPERATIONS_ENABLED` | Deployment switch for live operations. Leave false on production until activation. |
 | `CAREERS_STAGING_ACCESS` | Enable staging tester access on a branch deploy or deploy preview. |
 | `CAREERS_STAGING_TESTERS` | Comma-separated Supabase user IDs allowed to access disabled functionality on staging. |
-| `CAREERS_JOOBLE_PAID_APPROVED` | Controls whether the approved Jooble integration can accept a paid scan. |
-| `CAREERS_HIMALAYAS_PAID_APPROVED` | Controls whether the approved Himalayas integration can accept a paid scan. |
 
 The existing `GEMINI_API_KEY`, `GEMINI_MODEL`, and Supabase variables are reused. The Next build captures the Netlify deploy context. Use `npm run build` so the pinned PDF worker is staged before compilation.
 
-## 10. Provider permissions
+## 10. Provider operation and data handling
 
-Himalayas allows commercial integrations under its attribution, linking, expiry and redistribution conditions. Explicit permission for the proposed Diamond-charged scan remains unconfirmed. Jooble documents the regional search API and quota, but commercial charging and retention terms for this use also remain unconfirmed. Leave each paid approval switch false until the provider confirms the intended use. Review expiration and archival handling with Himalayas before enabling scans. The workspace keeps private application history and suppresses expired provider descriptions and application links. Persisted payloads are still retained in the private jobs table, so confirm and implement any required purge before enabling paid use.
+Add the corresponding server-side API key and enable the provider under **Admin → Careers**. A missing key leaves the provider unavailable for scans. Successful scans use the configured Diamond fee and existing delivery and settlement rules.
+
+Himalayas listings retain the supplied application URL and linked source attribution and are kept within AI EARN. The shared response cache has a ten-minute lifetime. Expired listings are excluded from discovery, and expired application-history entries hide the provider description, salary, skills and application link. Jooble uses the original listing link, credits Jooble Nigeria and skips the shared response cache.
 
 ## 11. Matching and deduplication
 
@@ -87,7 +87,7 @@ Open **Admin → Careers** with a super-admin MFA session. Set feature state, fe
 
 ## 14. Automated verification
 
-- Careers unit tests check required fields, provider selection and normalization, unsafe links, ranking and eligibility, selectable multi-page PDF export, and private/public route contracts.
+- Careers unit tests check required fields, provider selection and normalization, unsafe links, ranking and eligibility, selectable multi-page PDF export, and private/public route contracts. The provider API fixture also exercises both provider requests through the admin, scan and financial finalization endpoints, including missing keys, disabled providers and exhausted quotas.
 - The SQL fixture runs all three migrations against an isolated PostgreSQL engine with stubbed upstream relations. Assertions cover insufficient balance, stale fees, duplicate keys, single-flight exclusion, open reservation reconciliation, full burns, failed and empty releases, late completion, every tier and expiry, private access, upload replacement metadata, explicit application counts, feedback, deletion and free recreation.
 - Type checking, lint and the optimized build passed. The full Node regression run passed 96 of 104 test files. The eight failures also reproduce at the original branch head: dashboard-display-cache, Diamond Flip deployment and history, homepage SEO, referral claims migration, roadmap HTTP and content, and treasury security API. The Careers and updated sitemap suites passed.
 - Reproduce locally with `npm run test:careers`, `CAREERS_PGLITE_MODULE=/path/to/pglite/dist/index.js npm run test:careers-db`, and `npm run lint && npm run typecheck && npm run build`. The database harness creates an in-memory database using fixture upstream relations.
@@ -114,23 +114,23 @@ Private routes verify the user and ignore client-supplied account identities and
 - The Gemini prose check rejects unsupported numbers and reconstructs factual sections, but it cannot prove every natural-language paraphrase. Review of AI output remains required.
 - Browser-stored registration return targets survive same-tab verification. Verification on a different browser or device uses the existing default sign-in destination.
 - Long or graphics-only PDFs can require manual fallback. PDF labels remain in English even when rewritten prose is generated in another supported language, and the embedded font does not cover all writing systems.
-- Public statistics use a short server cache. The underlying job table still retains provider payloads after expiration. The UI hides expired descriptions, salaries and links. Storage retention and any required purge must be agreed and implemented before enabling paid provider use.
+- Public statistics use a short server cache. The underlying job table still retains provider payloads after expiration. The UI hides expired descriptions, salaries and links. Automatic purge of persisted provider payloads remains an operational data-retention limitation.
 - Feedback approval screens obvious emails, phone-like numbers and URLs, but moderators must also check for names and less obvious contact information.
 
 ## 19. Launch blockers
 
-Obtain both provider approvals and credentials, test Gemini against representative multilingual CVs, run the staging database and Storage integration suite against the actual migration chain, test concurrent requests with independent connections, verify privacy deletion and operational cleanup, and measure realistic scan latency and query plans. Review legal/privacy wording, provider retention and AI output safeguards before declaring production readiness. The full repository regression suite also contains baseline failures listed in local validation results.
+Configure the provider credentials and test Gemini against representative multilingual CVs, run the staging database and Storage integration suite against the actual migration chain, test concurrent requests with independent connections, verify privacy deletion and operational cleanup, and measure realistic scan latency and query plans. Review legal/privacy wording, provider retention and AI output safeguards before declaring production readiness. The full repository regression suite also contains baseline failures listed in local validation results.
 
 ## 20. Staging deployment
 
 1. Use a disposable or isolated staging Supabase database for permission and wallet tests. Reconcile migration history, including applicable migration files from other branches, before applying the three Careers migrations.
 2. Deploy the feature branch to a staging context with `npm run build`. Configure a staging-only tester ID allowlist and set `CAREERS_STAGING_ACCESS=true`.
-3. Use mocked provider responses while approvals are pending. With authorized test keys, confirm that configured coverage, quotas, charging, signed files, consent and deletion behave correctly.
+3. Use fixture responses for automated tests. With valid staging keys, confirm that configured coverage, quotas, charging, signed files, consent and deletion behave correctly.
 4. Verify the public routes at their staging URLs, including production-equivalent sitemap URLs and staging crawler restrictions. Review logs for secret and personal-data exposure.
 
 ## 21. Production activation checklist
 
-Confirm migration reconciliation and backups, pass the staging checks, confirm both provider approvals individually, and confirm Netlify environment scopes. Deploy with Careers Coming Soon and operations disabled, verify the existing application, then explicitly approve `CAREERS_OPERATIONS_ENABLED=true` and set Live in the super-admin Careers panel. The production rollout is outside the current task.
+Confirm migration reconciliation and backups, pass the staging checks and confirm Netlify environment scopes. Deploy with Careers Coming Soon and operations disabled, verify the existing application, then explicitly approve `CAREERS_OPERATIONS_ENABLED=true` and set Live in the super-admin Careers panel. The production rollout is outside the current task.
 
 ## 22. Safe rollback
 
