@@ -1,0 +1,6 @@
+{
+  "name": "aiearn-remove-local-env-artifacts",
+  "version": "1.0.0",
+  "main": "index.mjs",
+  "private": true
+}

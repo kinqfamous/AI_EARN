@@ -28,3 +28,11 @@ X-Content-Type-Options = "nosniff"
 
 [[plugins]]
 package = "./netlify/plugins/indexnow"
+
+# The Next.js server handler stages the project root as an included file tree.
+# Keep developer-local environment files out of this one server function bundle.
+[functions."___netlify-server-handler"]
+included_files = ["!**/.env.local"]
+
+[[plugins]]
+package = "./netlify/plugins/remove-local-env-artifacts"
