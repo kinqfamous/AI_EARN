@@ -23,8 +23,8 @@ try {
     providers:{jooble:false,himalayas:false},pdfBytes:5242880,pdfPages:10};
    const freeJob={
     fingerprint:'a'.repeat(64),status:'discovered',notes:'',source:'available',
-    job:{title:'Fixture developer vacancy',company:'Fixture employer',provider:'himalayas',arrangement:'remote',location:'Canada',
-     countries:['CA'],type:'full-time',salary:'CAD 70,000',description:'Fixture job description.',
+    job:{title:'Fixture developer vacancy',company:'Fixture employer',provider:'himalayas',arrangement:'remote',location:'Nigeria, Canada, United Kingdom, Ghana',
+     countries:['NG','CA','GB','GH'],type:'full-time',salary:'CAD 70,000',description:'Fixture job description.',
      url:'https://himalayas.app/companies/fixture/jobs/developer'},
    };
    let freeJobs=[],browsePosts=0,browseFailure=false,browsingEnabled=true;
@@ -64,9 +64,12 @@ try {
    assert.deepEqual((await actions.getByRole('link').allTextContents()).map(x=>x.trim()),['Full Chat','Careers','Earn More']);
    assert.equal(requests,0);
    await actions.getByRole('link',{name:'Careers',exact:true}).click();
-   await page.getByRole('heading',{name:'Personalized Job Discovery'}).waitFor();
+   await page.getByRole('heading',{name:'Available Jobs'}).waitFor();
    await page.getByRole('heading',{name:freeJob.job.title}).waitFor();
-   assert.equal(browsePosts,1,'opening Discover automatically loads the daily selection');
+   const jobCard=page.locator('article').filter({has:page.getByRole('heading',{name:freeJob.job.title})});
+   assert.equal(await jobCard.getByText('Fixture employer · Nigeria, Canada, United Kingdom, Ghana',{exact:true}).count(),1);
+   assert.doesNotMatch(await jobCard.innerText(),/Worldwide/);
+   assert.equal(browsePosts,1,'opening Available Jobs automatically loads the daily selection');
    for(const label of ['Employment country code (e.g. CA)','Profession (optional)','Work arrangement (optional)','Employment type (optional)'])
     assert.equal(await page.getByLabel(label,{exact:true}).count(),0);
    for(const label of ['All Jobs','Local Jobs','International Remote Jobs','Browse free jobs'])
@@ -76,11 +79,11 @@ try {
    await page.goBack();
    await page.locator('.dashboard-welcome').waitFor();
    await page.goForward();
-   await page.getByRole('heading',{name:'Personalized Job Discovery'}).waitFor();
+   await page.getByRole('heading',{name:'Available Jobs'}).waitFor();
    assert.equal(await page.getByRole('link',{name:'Apply Now'}).getAttribute('href'),freeJob.job.url);
-   await page.getByRole('button',{name:'My Jobs',exact:true}).click();
+   await page.getByRole('button',{name:'Saved Jobs',exact:true}).click();
    await page.getByRole('heading',{name:freeJob.job.title}).waitFor();
-   await page.getByRole('button',{name:'Discover',exact:true}).click();
+   await page.getByRole('button',{name:'Available Jobs',exact:true}).click();
    await page.getByRole('heading',{name:freeJob.job.title}).waitFor();
    assert.equal(browsePosts,1,'internal navigation reuses the loaded daily selection');
    await page.getByRole('button',{name:'View Details',exact:true}).click();
@@ -88,9 +91,11 @@ try {
    await page.getByRole('button',{name:'Save Job',exact:true}).click();
    await page.getByRole('button',{name:'Mark as Applied',exact:true}).click();
    assert.equal(await page.getByRole('link',{name:'Explore Membership'}).getAttribute('href'),'/premium');
-   await page.getByRole('button',{name:'My Jobs',exact:true}).click();
+   await page.getByRole('button',{name:'Saved Jobs',exact:true}).click();
    await page.getByRole('heading',{name:freeJob.job.title}).waitFor();
    assert.equal(freeJobs[0].status,'applied');
+   await page.getByRole('button',{name:'Available Jobs',exact:true}).click();
+   await page.getByRole('heading',{name:freeJob.job.title}).waitFor();
    await fits(page);
    await page.reload();
    await page.getByRole('heading',{name:freeJob.job.title}).waitFor();
@@ -104,41 +109,45 @@ try {
    assert.equal(browsePosts,4,'retry reads the same server-side selection');
    browsingEnabled=false;
    await page.reload();
-   await page.getByRole('heading',{name:'Personalized Job Discovery'}).waitFor();
+   await page.getByRole('heading',{name:'Daily vacancies'}).waitFor();
    assert.equal(await page.getByRole('heading',{name:'Available Jobs',exact:true}).count(),0);
    assert.equal(browsePosts,4,'disabled Available Jobs does not make an API request');
    browsingEnabled=true;
-   await page.getByRole('button',{name:'Open Profile'}).click();
+   await page.getByRole('button',{name:'Create Career Profile'}).click();
    await page.getByLabel('Full name').fill('Jordan Example');
    const sample=await PDFDocument.create();
    sample.addPage().drawText('Software developer with experience supporting business and engineering teams.');
+   await page.getByText('Import an existing PDF CV',{exact:true}).click();
    await page.getByLabel('PDF CV',{exact:true}).setInputFiles({name:'sample.pdf',mimeType:'application/pdf',buffer:Buffer.from(await sample.save())});
    await page.getByText('I agree to AI processing when I import CV text.').click();
    await page.getByRole('button',{name:'Extract CV information'}).click();
-   await page.getByText('Review imported information.',{exact:false}).waitFor();
-   assert.equal(await page.getByLabel('Professional title').inputValue(),'Software developer');
-   await page.getByLabel('Country code (e.g. NG)').fill('NG');
-   await page.getByRole('button',{name:'Continue',exact:true}).click();
-   await page.getByLabel('Career level').selectOption('Entry-level professional');
+   await page.getByText('Review the imported information',{exact:false}).waitFor();
+   assert.equal(await page.getByLabel('Profession or desired job title').inputValue(),'Software developer');
+   await page.getByLabel('Experience level').selectOption('Entry-level professional');
    await page.getByRole('button',{name:'Save draft',exact:true}).click();
+   await page.getByText('Draft saved.',{exact:true}).waitFor();
    await page.reload();
-   await page.getByRole('button',{name:'Profile',exact:true}).click();
-   await page.getByLabel('Career level').waitFor();
-   assert.equal(await page.getByLabel('Career level').inputValue(),'Entry-level professional');
-   for(let step=2;step<=6;step++){
+   await page.getByLabel('Experience level').waitFor();
+   assert.equal(await page.getByLabel('Experience level').inputValue(),'Entry-level professional');
+   for(let step=1;step<=3;step++){
     await page.getByRole('button',{name:'Continue',exact:true}).click();
-    await page.getByText('Step '+(step+1)+' of 7',{exact:true}).waitFor();
+    await page.getByText('Step '+(step+1)+' of 4',{exact:true}).waitFor();
    }
-   assert.equal(await page.getByRole('button',{name:'Register profile'}).isDisabled(),true);
-   await page.getByText('I reviewed my information and confirm the registration charge.').click();
+   await page.getByText('10 Diamonds on successful registration',{exact:false}).waitFor();
    await page.getByRole('button',{name:'Register profile'}).click();
    await page.getByText('Profile saved.',{exact:true}).waitFor();
    assert.ok(profile&&profile.name==='Jordan Example');
-   await page.getByRole('button',{name:'My CV',exact:true}).click();
+   assert.equal(await page.getByRole('button',{name:'Check operation'}).count(),0);
+   await page.evaluate(()=>sessionStorage.setItem('careers-operation:33333333-3333-4333-8333-333333333333','66666666-6666-4666-8666-666666666666'));
+   await page.reload();
+   await page.getByRole('button',{name:'Check operation'}).click();
+   await page.getByText('No active operation was found.').waitFor();
+   assert.equal(await page.getByRole('button',{name:'Check operation'}).count(),0);
+   await page.getByRole('button',{name:'CV Management',exact:true}).click();
    await page.getByRole('heading',{name:'Software Developer',exact:true}).waitFor();
    await page.getByLabel('Name',{exact:true}).fill('Unsaved Jordan');
-   await page.getByRole('button',{name:'My Jobs',exact:true}).click();
-   await page.getByRole('button',{name:'My CV',exact:true}).click();
+   await page.getByRole('button',{name:'Saved Jobs',exact:true}).click();
+   await page.getByRole('button',{name:'CV Management',exact:true}).click();
    assert.equal(await page.getByLabel('Name',{exact:true}).inputValue(),'Unsaved Jordan','unsaved CV edits survive section changes');
    await page.getByRole('button',{name:'Preview CV',exact:true}).click();
    await page.getByRole('heading',{name:'Unsaved Jordan',exact:true}).waitFor();
@@ -151,12 +160,12 @@ try {
 
    const beforeRepeat=getRequests;
    await page.goto(origin+'/careers/workspace');
-   await page.getByRole('button',{name:'My CV',exact:true}).waitFor();
-   for(const name of ['My CV','My Jobs','Profile','Discover','My CV','My Jobs','Profile'])await page.getByRole('button',{name,exact:true}).click();
+   await page.getByRole('button',{name:'CV Management',exact:true}).waitFor();
+   for(const name of ['CV Management','Saved Jobs','Career Profile','Available Jobs','CV Management','Saved Jobs','Career Profile'])await page.getByRole('button',{name,exact:true}).click();
    assert.equal(getRequests-beforeRepeat,4,'revisiting cached Careers sections does not make duplicate GET requests');
    injectMalformedCV=true;
    await page.reload();
-   await page.getByRole('button',{name:'My CV',exact:true}).click();
+   await page.getByRole('button',{name:'CV Management',exact:true}).click();
    await page.getByRole('alert').filter({hasText:'saved CV record is incomplete'}).waitFor();
    assert.equal(await page.getByRole('navigation',{name:'Careers sections'}).count(),1,'malformed saved CVs do not blank the workspace');
    await fits(page).catch(async error=>{

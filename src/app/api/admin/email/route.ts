@@ -1,13 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { adminDb, adminRpc, getManagementContext, isSuperAdmin, noStoreHeaders } from '@/lib/admin/auth';
 import { emailAppUrl } from '@/lib/email/app-url';
+import { newsletterOrigin, newsletterRpcUnavailable, newsletterTopics, queueMarketingCampaign } from '@/lib/email/newsletter';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 const allowedTags = new Set(['p','br','strong','b','em','i','u','ul','ol','li','h2','h3','blockquote','a']);
 function cleanHtml(input: string) {
   if (/<\s*(script|style|iframe|object|svg|form)\b/i.test(input)) throw new Error('UNSAFE_HTML');
-  return input.replace(/<([^>]+)>/g, (whole, raw: string) => {
+  return input.replace(/<([^>]+)>|</g, (tagText, raw: string | undefined) => {
+    if (!raw) return '&lt;';
     const closing = raw.startsWith('/'); const match = raw.replace(/^\//, '').match(/^([a-z0-9]+)/i); if (!match) return '';
     const tag = match[1].toLowerCase(); if (!allowedTags.has(tag)) return '';
     if (closing) return `</${tag}>`;
@@ -54,14 +56,18 @@ export async function GET(request: Request) {
       adminRpc<Array<Record<string, number | string>>>('admin_email_campaign_delivery_stats', {}),
     ]);
     return Response.json({ verifiedUsers: Number(users), analytics, campaigns, campaignStats }, { headers: noStoreHeaders() });
-  } catch { return Response.json({ code: 'EMAIL_ADMIN_UNAVAILABLE' }, { status: 503, headers: noStoreHeaders() }); }
+  } catch (error) {
+    const code = newsletterRpcUnavailable(error, ['admin_email_marketing_analytics', 'newsletter_campaign'])
+      ? 'EMAIL_NEWSLETTER_MIGRATION_REQUIRED' : 'EMAIL_ADMIN_UNAVAILABLE';
+    return Response.json({ code }, { status: 503, headers: noStoreHeaders() });
+  }
 }
 
 export async function POST(request: Request) {
   const context = await getManagementContext(request);
   if (!isSuperAdmin(context)) return Response.json({ code: 'SUPER_ADMIN_REQUIRED' }, { status: 403, headers: noStoreHeaders() });
   if (!context.aal2) return Response.json({ code: 'MFA_REQUIRED' }, { status: 403, headers: noStoreHeaders() });
-  const body = await request.json().catch(() => null) as { audience?: unknown; subject?: unknown; html?: unknown; scheduledAt?: unknown; testEmail?: unknown; includeMarketingInvitation?: unknown; operationalNotice?: { service?: unknown; notice?: unknown; startedAt?: unknown; expectedAt?: unknown } } | null;
+  const body = await request.json().catch(() => null) as { audience?: unknown; subject?: unknown; html?: unknown; scheduledAt?: unknown; topic?: unknown; testEmail?: unknown; includeMarketingInvitation?: unknown; operationalNotice?: { service?: unknown; notice?: unknown; startedAt?: unknown; expectedAt?: unknown } } | null;
   if (body?.audience === 'verified_users') {
     if (body.includeMarketingInvitation !== undefined && typeof body.includeMarketingInvitation !== 'boolean') return Response.json({ code: 'INVALID_MARKETING_INVITATION_OPTION' }, { status: 400, headers: noStoreHeaders() });
     const includeInvitation = body.includeMarketingInvitation === true;
@@ -122,7 +128,12 @@ export async function POST(request: Request) {
   }
   if (body?.includeMarketingInvitation !== undefined && typeof body.includeMarketingInvitation !== 'boolean') return Response.json({ code: 'INVALID_MARKETING_INVITATION_OPTION' }, { status: 400, headers: noStoreHeaders() });
   if (!body || body.audience !== 'marketing_subscribers' || body.includeMarketingInvitation === true || typeof body.subject !== 'string' || body.subject.trim().length < 1 || body.subject.length > 160 || typeof body.html !== 'string' || body.html.length < 1 || body.html.length > 30000) return Response.json({ code: 'INVALID_CAMPAIGN' }, { status: 400, headers: noStoreHeaders() });
-  const html = cleanHtml(body.html);
+  const topic = newsletterTopics.find(topic => topic === (body.topic ?? 'offers'));
+  if (!topic || /[\x00-\x1f\x7f]/.test(body.subject)) return Response.json({ code: 'INVALID_CAMPAIGN' }, { status: 400, headers: noStoreHeaders() });
+  let html: string;
+  try { html = cleanHtml(body.html).replaceAll('{', '&#123;').replaceAll('}', '&#125;'); }
+  catch { return Response.json({ code: 'UNSAFE_HTML' }, { status: 400, headers: noStoreHeaders() }); }
+  const subject = body.subject.trim().replace(/\{\{(?=[\w]+\}\})/g, '｛｛');
   const scheduled = body.scheduledAt === null || body.scheduledAt === undefined || body.scheduledAt === '' ? null : new Date(String(body.scheduledAt));
   if (scheduled && Number.isNaN(scheduled.getTime())) return Response.json({ code: 'INVALID_SCHEDULE' }, { status: 400, headers: noStoreHeaders() });
   if (body.audience === 'marketing_subscribers' && (!process.env.EMAIL_UNSUBSCRIBE_SECRET || Buffer.byteLength(process.env.EMAIL_UNSUBSCRIBE_SECRET) < 32)) return Response.json({ code: 'EMAIL_UNSUBSCRIBE_SECRET_REQUIRED' }, { status: 503, headers: noStoreHeaders() });
@@ -135,7 +146,7 @@ export async function POST(request: Request) {
       const suffix = marketing ? '<p><a href="{{unsubscribe_url}}">Unsubscribe from marketing emails</a></p>' : '';
       const footer = '<p><a href="{{dashboard_url}}">Open your AI EARN dashboard</a></p>';
       const text = textFromHtml(html) + (marketing ? '\nUnsubscribe: {{unsubscribe_url}}' : '') + '\nDashboard: {{dashboard_url}}';
-      await adminDb('email_templates', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ id: templateId, category: marketing ? 'marketing' : 'transactional', subject: `[TEST] ${body.subject.trim()}`, html_body: html + suffix + footer, text_body: text, allowed_variables: [...(marketing ? ['unsubscribe_url'] : []), 'dashboard_url'], version: 1 }) });
+      await adminDb('email_templates', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ id: templateId, category: marketing ? 'marketing' : 'transactional', subject: `[TEST] ${subject}`, html_body: html + suffix + footer, text_body: text, allowed_variables: [...(marketing ? ['unsubscribe_url'] : []), 'dashboard_url'], version: 1 }) });
       const variables: Record<string,string | boolean> = {};
       if (marketing) {
         const unsubTokens = await createActionTokens(null, [{ id: 'test', user_id: context.userId, email: context.email }], 'unsubscribe');
@@ -148,42 +159,15 @@ export async function POST(request: Request) {
       return Response.json({ testQueued: true }, { status: 202, headers: noStoreHeaders() });
     } catch { return Response.json({ code: 'EMAIL_TEST_QUEUE_FAILED' }, { status: 503, headers: noStoreHeaders() }); }
   }
-  let campaignId: string | null = null;
   try {
-    campaignId = await adminRpc<string>('create_email_campaign', { p_actor: context.userId, p_audience: body.audience, p_subject: body.subject.trim(), p_html: html, p_text: textFromHtml(html), p_scheduled_at: scheduled?.toISOString() ?? null });
-    await adminDb(`email_campaigns?id=eq.${campaignId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ include_marketing_invitation: false }) });
-    let recipients: Array<{ id: string; user_id: string; email: string }> = [];
-    for (let offset = 0; ; offset += 1000) {
-      const page = await adminDb<Array<{ id: string; user_id: string; email: string }>>(`campaign_recipients?select=id,user_id,email&campaign_id=eq.${campaignId}&order=id&limit=1000&offset=${offset}`);
-      recipients = recipients.concat(page);
-      if (page.length < 1000) break;
-    }
-    const templateId = `campaign_${campaignId.replaceAll('-', '')}`;
-    const withUnsubscribe = true;
-    const suffix = withUnsubscribe ? '<p><a href="{{unsubscribe_url}}">Unsubscribe from marketing emails</a></p>' : '';
-    const footer = '<p><a href="{{dashboard_url}}">Open your AI EARN dashboard</a></p>';
-    const text = textFromHtml(html) + (withUnsubscribe ? '\nUnsubscribe: {{unsubscribe_url}}' : '') + '\nDashboard: {{dashboard_url}}';
-    await adminDb('email_templates', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ id: templateId, category: withUnsubscribe ? 'marketing' : 'transactional', subject: body.subject.trim(), html_body: html + suffix + footer, text_body: text, allowed_variables: [...(withUnsubscribe ? ['unsubscribe_url'] : []), 'dashboard_url'], version: 1 }) });
-    const unsubTokens = await createActionTokens(campaignId, recipients, 'unsubscribe');
-    const rows = recipients.map((recipient) => {
-      const variables: Record<string,string> = {};
-      if (withUnsubscribe) {
-        const token = unsubTokens.get(recipient.user_id);
-        if (!token) throw new Error('EMAIL_UNSUBSCRIBE_TOKEN_CREATE_FAILED');
-        variables.unsubscribe_url = unsubscribeUrl(token);
-      }
-      return { event_key: `campaign:${campaignId}:${recipient.id}`, user_id: recipient.user_id, recipient_email: recipient.email, template_id: templateId, template_version: 1, variables, campaign_recipient_id: recipient.id, campaign_id: campaignId, available_at: scheduled?.toISOString() ?? new Date().toISOString() };
+    const result = await queueMarketingCampaign({ actor: context.userId, topic, subject, html,
+      text: textFromHtml(html.replaceAll('&#123;', '{').replaceAll('&#125;', '}')).replace(/\{\{(?=[\w]+\}\})/g, '｛｛'),
+      origin: newsletterOrigin(emailAppUrl('/')), scheduledAt: scheduled?.toISOString() ?? null, confirm: true,
     });
-    for (let index = 0; index < rows.length; index += 500) await adminDb('email_outbox', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(rows.slice(index, index + 500)) });
-    const campaignStatus = scheduled && scheduled.getTime() > Date.now() ? 'scheduled' : 'queued';
-    await adminDb(`email_campaigns?id=eq.${campaignId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: campaignStatus }) });
-    return Response.json({ campaignId, recipients: recipients.length }, { status: 201, headers: noStoreHeaders() });
+    return Response.json(result, { status: 201, headers: noStoreHeaders() });
   } catch (error) {
-    console.error('[admin-email-campaign]', error instanceof Error ? error.message : 'unknown');
-    if (campaignId) {
-      await adminDb(`email_campaigns?id=eq.${campaignId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'failed' }) }).catch(() => null);
-      await adminDb(`campaign_recipients?campaign_id=eq.${campaignId}&status=eq.queued`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'failed', error: 'CAMPAIGN_QUEUE_FAILED' }) }).catch(() => null);
-    }
-    return Response.json({ code: 'EMAIL_CAMPAIGN_CREATE_FAILED' }, { status: 503, headers: noStoreHeaders() });
+    const code = newsletterRpcUnavailable(error, ['newsletter_campaign'])
+      ? 'EMAIL_NEWSLETTER_MIGRATION_REQUIRED' : 'EMAIL_CAMPAIGN_CREATE_FAILED';
+    return Response.json({ code }, { status: 503, headers: noStoreHeaders() });
   }
 }

@@ -23,7 +23,9 @@ const messageSchema = z.object({
 }).superRefine((message, context) => {
   const maxLength = message.role === 'user' ? MAX_USER_MESSAGE_CHARS : MAX_OUTPUT_CHARS;
   if (message.content.length > maxLength) {
-    context.addIssue({ code: z.ZodIssueCode.too_big, maximum: maxLength, type: 'string', inclusive: true, message: `String must contain at most ${maxLength} character(s)`, path: ['content'] });
+    const issue = { code: z.ZodIssueCode.too_big, maximum: maxLength, type: 'string', origin: 'string',
+      inclusive: true, message: `String must contain at most ${maxLength} character(s)`, path: ['content'] } as const;
+    context.addIssue({ ...issue, path: [...issue.path] });
   }
 });
 
@@ -185,7 +187,7 @@ export async function POST(request: Request) {
   const parsed = chatRequestSchema.safeParse(parsedBody);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    const field = issue?.path.reduce((result, part) => typeof part === 'number' ? `${result}[${part}]` : `${result}${result ? '.' : ''}${String(part)}`, '') || 'request';
+    const field = issue?.path.reduce<string>((result, part) => typeof part === 'number' ? `${result}[${part}]` : `${result}${result ? '.' : ''}${String(part)}`, '') || 'request';
     const fieldValue = issue?.path.reduce<unknown>((value, part) => {
       if (typeof part === 'number' && Array.isArray(value)) return value[part];
       if (typeof part === 'string' && value && typeof value === 'object') return (value as Record<string, unknown>)[part];

@@ -34,6 +34,8 @@ const reviewPayment = require('../src/app/api/admin/payments/route.ts').POST;
 const adminAccess = require('../src/app/api/admin/access/route.ts').GET;
 const operationsOverview = require('../src/app/api/admin/operations/route.ts').GET;
 const operationsRecords = require('../src/app/api/admin/operations/records/route.ts').GET;
+const promotionRoutes = require('../src/app/api/admin/promotions/route.ts');
+const publishPlan = require('../src/app/api/admin/plans/route.ts').POST;
 const userId = '11111111-1111-4111-8111-111111111111';
 const jwt = (aal) => `header.${Buffer.from(JSON.stringify({ aal, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.signature`;
 
@@ -138,4 +140,69 @@ test('payment review endpoint rejects unauthenticated users and non-staff role c
   }));
   assert.equal(accessResponse.status, 200);
   assert.equal(userValidationCalls, 1, 'admin access must reuse the per-request session verification');
+});
+
+test('promotion and plan mutations preserve validation messages and omit internal database diagnostics', async (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalAdminEmail = process.env.AI_EARN_ADMIN_EMAIL;
+  process.env.AI_EARN_ADMIN_EMAIL = 'admin@example.test';
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalAdminEmail === undefined) delete process.env.AI_EARN_ADMIN_EMAIL;
+    else process.env.AI_EARN_ADMIN_EMAIL = originalAdminEmail;
+  });
+  const dbDiagnostic = 'duplicate key value violates unique constraint "fixture_internal_constraint"';
+  let rpcResult = { status: 409, body: { code: '23505', message: dbDiagnostic } };
+  globalThis.fetch = async (input) => {
+    const pathname = new URL(String(input)).pathname;
+    if (pathname === '/auth/v1/user') {
+      return Response.json({ id: userId, email: 'admin@example.test', email_confirmed_at: '2026-10-30T00:00:00Z' });
+    }
+    if (pathname === '/rest/v1/admin_staff_roles') return Response.json([{ role: 'super_admin' }]);
+    if (pathname === '/rest/v1/terms_acceptances') return Response.json([{ user_id: userId }]);
+    if (pathname === '/rest/v1/rpc/admin_user_is_restricted') return Response.json(false);
+    if (pathname === '/rest/v1/rpc/platform_wallet_is_treasury') return Response.json(false);
+    if (pathname === '/rest/v1/rpc/admin_upsert_subscription_promotion' ||
+        pathname === '/rest/v1/rpc/admin_delete_subscription_promotion' ||
+        pathname === '/rest/v1/rpc/admin_publish_membership_plan_version') {
+      return Response.json(rpcResult.body, { status: rpcResult.status });
+    }
+    throw new Error(`Unexpected fixture request: ${pathname}`);
+  };
+  const call = (method, payload) => promotionRoutes[method](new Request('http://localhost/api/admin/promotions', {
+    method, headers: { Authorization: `Bearer ${jwt('aal2')}` }, body: JSON.stringify(payload),
+  }));
+  const publish = () => publishPlan(new Request('http://localhost/api/admin/plans', {
+    method: 'POST', headers: { Authorization: `Bearer ${jwt('aal2')}` },
+    body: JSON.stringify({
+      planId: 'basic', reason: 'Fixture price change',
+      priceUsdc: 5, dailyChatLimit: 10, diamondsPerChat: 2, monthlyCap: 600,
+    }),
+  }));
+
+  for (const [method, payload, fallback] of [
+    ['POST', { name: 'Fixture' }, 'PROMOTION_SAVE_FAILED'],
+    ['PATCH', { id: userId, payload: { name: 'Fixture' } }, 'PROMOTION_SAVE_FAILED'],
+    ['DELETE', { id: userId }, 'PROMOTION_DELETE_FAILED'],
+  ]) {
+    const response = await call(method, payload);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { code: fallback });
+  }
+  const failedPlan = await publish();
+  assert.equal(failedPlan.status, 400);
+  assert.deepEqual(await failedPlan.json(), { code: 'PLAN_SETTINGS_SAVE_FAILED' });
+
+  rpcResult = { status: 400, body: { code: 'P0001', message: 'Select paid plans only' } };
+  assert.deepEqual(await (await call('POST', { name: 'Fixture' })).json(), { code: 'Select paid plans only' });
+  rpcResult = { status: 400, body: { code: 'P0001', message: 'Price publication cannot change reward settings' } };
+  assert.deepEqual(await (await publish()).json(), { code: 'Price publication cannot change reward settings' });
+  rpcResult = { status: 200, body: userId };
+  const created = await call('POST', { name: 'Fixture' });
+  assert.equal(created.status, 201);
+  assert.deepEqual(await created.json(), { id: userId });
+  rpcResult = { status: 200, body: 2 };
+  const published = await publish();
+  assert.equal(published.status, 200);
+  assert.deepEqual(await published.json(), { version: 2 });
 });

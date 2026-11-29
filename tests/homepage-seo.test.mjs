@@ -10,8 +10,10 @@ test('homepage is public server-rendered content with canonical and social metad
     read('../src/components/App.tsx'),
     read('../src/app/sitemap.ts'),
   ]);
-  assert.match(page, /const title = 'AI EARN \| AI Chat, Diamond Rewards & Solana Ecosystem'/);
-  assert.match(page, /const description = 'Chat with AI, collect diamonds for eligible conversations/);
+  assert.match(page, /const title = 'AI EARN – Chat with AI, Earn Rewards & Redeem USDC'/);
+  assert.match(page, /const description = 'Chat with AI and earn rewards with AI EARN\. Explore daily AI prompts, career tools, and digital rewards redeemable for USDC on Solana\.'/);
+  assert.match(page, /<h1>Chat with AI\. <span>Earn Rewards\.<\/span><\/h1>/);
+  assert.match(page, /Diamonds are the in-app reward unit/);
   assert.match(page, /export const metadata: Metadata/);
   assert.match(page, /alternates:\s*\{ canonical: siteUrl \}/);
   assert.match(page, /const siteUrl = 'https:\/\/aiearn\.chat\/'/);
@@ -31,11 +33,11 @@ test('homepage is public server-rendered content with canonical and social metad
   assert.match(page, /twitter:/);
   assert.match(page, /application\/ld\+json/);
   assert.match(page, /How AI EARN works|One conversation at a time/);
-  assert.match(page, /liquidity positions can lose value|positions can lose value/);
+  assert.match(page, /Liquidity positions are exposed to pool performance and can lose value/);
   assert.doesNotMatch(page, /href="\/treasury"|Public Treasury/);
   assert.match(await read('../src/app/treasury/page.tsx'), /notFound\(\)/);
   assert.doesNotMatch(sitemap, /\/treasury/);
-  assert.match(app, /\['\/', '\/roadmap', '\/treasury'\]\.includes\(pathname\) \? null/);
+  assert.match(app, /\['\/','\/roadmap','\/treasury'[^\]]*\]\.includes\(pathname\)[^\n]*\? <>\{children\}<\/>/);
   assert.match(app, /pathname === '\/dashboard' && <Dashboard/);
   assert.match(sitemap, /\{ url: siteUrl \}/);
 });

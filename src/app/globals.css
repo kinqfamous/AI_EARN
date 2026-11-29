@@ -450,3 +450,70 @@ html:has(.dark-mode),body:has(.dark-mode){background:#090909;color:#f4f4f4}
 .account-deletion-card .checkrow { margin: 14px 0; }
 .dark-mode .account-deletion-card > .section-title { color: #ff9c9c; }
 @media (max-width: 640px) { .account-deletion-card { padding: 16px; } }
+
+.referral-policy {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #dfc16a;
+  border-radius: 12px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.referral-policy svg { flex: none; margin-top: 1px; }
+.referral-policy p { margin: 2px 0 0; color: inherit; }
+.dark-mode .referral-policy { border-color: #756128; }
+
+.deposit-address-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+}
+.deposit-address-row input {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 11px 0 0 11px;
+  background: transparent;
+  color: inherit;
+  font: 700 14px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+  text-overflow: ellipsis;
+}
+.deposit-address-copy {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  border-radius: 0 11px 11px 0;
+  background: var(--surface-raised);
+  color: inherit;
+  cursor: pointer;
+}
+.deposit-address-copy:hover { background: var(--selected-bg); }
+.deposit-address-copy:disabled { cursor: default; }
+.deposit-address-row :focus-visible { outline: 2px solid var(--yellow); outline-offset: -2px; }
+.deposit-address-feedback:not(:empty) {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + 4px);
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font-size: 12px;
+  pointer-events: none;
+}

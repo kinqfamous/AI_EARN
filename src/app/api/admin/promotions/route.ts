@@ -2,18 +2,52 @@ import { adminDb, adminRpc, getManagementContext, isSuperAdmin, noStoreHeaders }
 
 export const dynamic = 'force-dynamic';
 
+const saveRejections = new Set([
+  'Super admin required',
+  'Invalid promotion',
+  'Select paid plans only',
+  'Fixed discount must be less than each plan price',
+  'Promotion conflicts with another scheduled or active offer for a selected plan',
+  'Promotion not found',
+]);
+const deleteRejections = new Set([
+  'Super admin required',
+  'Only unused draft promotions can be deleted',
+  'Promotion has redemptions and must be retained',
+]);
+
+function promotionFailure(error: unknown, rejections: ReadonlySet<string>, fallback: string) {
+  const code = error instanceof Error && rejections.has(error.message) ? error.message : fallback;
+  return Response.json({ code }, { status: 400, headers: noStoreHeaders() });
+}
+
 export async function GET(request: Request) {
   const context = await getManagementContext(request);
   if (!isSuperAdmin(context)) return Response.json({ code: 'SUPER_ADMIN_REQUIRED' }, { status: 403, headers: noStoreHeaders() });
+  const params = new URL(request.url).searchParams;
+  const page = params.get('page') ?? '0';
+  const query = (params.get('q') ?? '').trim();
+  const status = params.get('status');
+  const section = params.get('section');
+  if (!/^(0|[1-9]\d{0,3})$/.test(page) || Number(page) > 4000 || query.length > 120 ||
+      (status && !['draft','scheduled','active','paused','expired','cancelled'].includes(status)) ||
+      (section && !['redemptions','audit'].includes(section))) {
+    return Response.json({ code: 'INVALID_PROMOTION_PAGE' }, { status: 400, headers: noStoreHeaders() });
+  }
+  const offset = Number(page) * 25;
   try {
-    const [promotions, redemptions, audits, metrics] = await Promise.all([
-      adminDb<Array<Record<string, unknown>>>('subscription_promotions?select=*&order=created_at.desc'),
-      adminDb<Array<Record<string, unknown>>>('subscription_promotion_redemptions?select=*&order=redeemed_at.desc&limit=200'),
-      adminDb<Array<Record<string, unknown>>>('subscription_promotion_audit?select=*&order=created_at.desc&limit=200'),
-      adminRpc<Record<string, unknown>>('get_admin_subscription_promotion_metrics', { p_actor: context.userId }),
-    ]);
-    const plans = await adminDb<Array<Record<string, unknown>>>('subscription_promotion_plans?select=promotion_id,plan_id');
-    return Response.json({ promotions: promotions.map((p) => ({ ...p, planIds: plans.filter((x) => x.promotion_id === p.id).map((x) => x.plan_id) })), redemptions, audits, metrics }, { headers: noStoreHeaders() });
+    if (section) {
+      const path = section === 'redemptions'
+        ? 'subscription_promotion_redemptions?select=id,promotion_id,user_id,plan_id,redeemed_at,regular_price_usd_cents,discount_amount_usd_cents,final_price_usd_cents&order=redeemed_at.desc,id.desc'
+        : 'subscription_promotion_audit?select=id,action,actor_user_id,created_at&order=created_at.desc,id.desc';
+      const rows = await adminDb<Array<Record<string, unknown>>>(`${path}&limit=26&offset=${offset}`);
+      return Response.json({ rows: rows.slice(0, 25), hasMore: rows.length > 25 }, { headers: noStoreHeaders() });
+    }
+    const result = await adminRpc<Record<string, unknown>>('get_admin_subscription_promotion_page', {
+      p_actor: context.userId, p_offset: offset, p_query: query, p_status: status || null,
+      p_include_metrics: params.get('metrics') === '1',
+    });
+    return Response.json(result, { headers: noStoreHeaders() });
   } catch { return Response.json({ code: 'PROMOTIONS_UNAVAILABLE' }, { status: 503, headers: noStoreHeaders() }); }
 }
 
@@ -25,7 +59,7 @@ export async function POST(request: Request) {
   try {
     const id = await adminRpc<string>('admin_upsert_subscription_promotion', { p_actor: context.userId, p_payload: payload });
     return Response.json({ id }, { status: 201, headers: noStoreHeaders() });
-  } catch (error) { return Response.json({ code: error instanceof Error ? error.message : 'PROMOTION_SAVE_FAILED' }, { status: 400, headers: noStoreHeaders() }); }
+  } catch (error) { return promotionFailure(error, saveRejections, 'PROMOTION_SAVE_FAILED'); }
 }
 
 export async function PATCH(request: Request) {
@@ -36,7 +70,7 @@ export async function PATCH(request: Request) {
   try {
     const id = await adminRpc<string>('admin_upsert_subscription_promotion', { p_actor: context.userId, p_payload: body.payload, p_id: body.id });
     return Response.json({ id }, { headers: noStoreHeaders() });
-  } catch (error) { return Response.json({ code: error instanceof Error ? error.message : 'PROMOTION_SAVE_FAILED' }, { status: 400, headers: noStoreHeaders() }); }
+  } catch (error) { return promotionFailure(error, saveRejections, 'PROMOTION_SAVE_FAILED'); }
 }
 
 export async function DELETE(request: Request) {
@@ -47,5 +81,5 @@ export async function DELETE(request: Request) {
   try {
     await adminRpc<void>('admin_delete_subscription_promotion', { p_actor: context.userId, p_promotion_id: body.id });
     return Response.json({ deleted: true }, { headers: noStoreHeaders() });
-  } catch (error) { return Response.json({ code: error instanceof Error ? error.message : 'PROMOTION_DELETE_FAILED' }, { status: 400, headers: noStoreHeaders() }); }
+  } catch (error) { return promotionFailure(error, deleteRejections, 'PROMOTION_DELETE_FAILED'); }
 }

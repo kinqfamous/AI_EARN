@@ -1,0 +1,56 @@
+# AI EARN rewards-focused SEO update
+
+**29 November 2026 · Local implementation and validation · Awaiting release approval**
+
+## Existing SEO baseline
+
+The public-site audit captured a live apex homepage with server-rendered content, canonical and social metadata, Organization, WebSite, SoftwareApplication and FAQPage structured data. Roadmap, Careers and Prompt Library each had distinct metadata. The production sitemap and robots file responded with the correct domain, and canonical redirects were observed. That audit also found indexable copies on Netlify hostnames and production blog URLs taking the generic application shell. The local checkout already contained dedicated blog routes, a public-only sitemap manifest, RSS and articles with their own metadata. These are separate baselines. [Public-site SEO audit](aiearn-blog-seo-security-audit.md) · [Audit metadata capture](aiearn-blog-seo-evidence/production-metadata.jsonl)
+
+The repository review covered homepage copy and accessibility labels, root metadata, PWA manifest and social image, public and private routes, prompt and editorial metadata, structured data, sitemap, robots and deployment configuration. The homepage led with AI chat and Diamond rewards. The terms and privacy pages used Diamonds to describe actual account records and rules. Careers used Diamonds to explain applicable fees. Roadmap and reporting sections documented the unit and its supply. Those uses retain their factual wording. The retired Treasury route remains a 404. The homepage now points readers to the actual public roadmap and payout summary.
+
+## Before and after
+
+| Surface | Previous | Updated |
+|---|---|---|
+| Home title, Open Graph and X title | AI EARN \| AI Chat, Diamond Rewards & Solana Ecosystem | AI EARN – Chat with AI, Earn Rewards & Redeem USDC |
+| Home description, Open Graph and X description | Chat with AI, collect diamonds for eligible conversations, and explore games, community tasks, membership options, and Solana USDC redemption. | Chat with AI and earn rewards with AI EARN. Explore daily AI prompts, career tools, and digital rewards redeemable for USDC on Solana. |
+| Home H1 | Make curiosity count with AI. | Chat with AI. Earn Rewards. |
+| Shared fallback title | AI EARN — Chat, Earn & Redeem Rewards | AI EARN – AI-Powered Rewards Ecosystem |
+| Shared fallback description | Chat with AI, earn diamonds through eligible conversations, and redeem rewards in Solana USDC. | Explore AI chat, prompt suggestions and career tools. Eligible AI conversations can earn rewards, with USDC redemption on Solana subject to withdrawal requirements. |
+| Branded social image | Chat. Earn Diamonds. Redeem Rewards. | Chat with AI. Earn Rewards. The existing 1200 × 630 image URL, official logo and palette are retained. |
+| Roadmap title | AI EARN Roadmap \| Building the Diamond Ecosystem | AI EARN Roadmap \| Building an AI-Powered Rewards Ecosystem |
+| Roadmap description | Explore the AI EARN Phase 1 ecosystem roadmap, diamond utility, supply transparency, Buyback & Burn, future halving and planned ecosystem expansion. | Explore the AI EARN Phase 1 roadmap for Chat-to-Earn, Diamond utility and supply transparency, with planned reward features and future development. |
+| Careers title and description | AI EARN Careers – AI CV Builder & Personalized Job Finder. Discover local and international job opportunities matching your skills, qualifications and experience. Build professional CVs and manage your career with AI EARN. | Title retained. Explore AI-powered career tools for building a CV, finding local and remote jobs that fit your experience, and tracking applications privately. |
+| Blog listing | AI EARN Blog \| AI, Productivity, Careers & More. Read AI EARN guides, educational articles, and product updates on artificial intelligence, productivity, business, and careers. | Title retained. Description identifies practical AI guides, career and productivity articles, and rewards-ecosystem updates. The listing and category templates provide their own share metadata. |
+| Prompt Library | Prompt Library \| AI EARN. Discover useful AI prompts for business, learning, careers, and creativity. Explore fresh AI-generated suggestions every day. | Title retained. Explore daily AI prompt suggestions for business, learning, careers, and creativity in the AI EARN Prompt Library. Social tags match the actual page. |
+| Canonical and URLs | Apex canonicals and original routes, slugs and social image path. | Same canonical URLs, routes, slugs and image path. |
+
+The hero copy uses the requested message and clarifies that redemption applies to eligible, settled rewards when withdrawals are available. The overview identifies Chat-to-Earn as AI EARN’s first product. The FAQ defines **Diamonds as in-app reward units** and explains withdrawal eligibility, fees, minimums, limits, review and Solana finality. The Roadmap introduction distinguishes available features from planned work without replacing the published document. Career-tool wording tracks actual CV and application features. Membership, account, game and liquidity conditions retain their prior meaning. The active product copy uses the established AI chat, rewards, Diamonds, Solana and USDC terms. The standalone phrase “earn USDC with AI” was avoided because it could imply that a chat directly issues USDC.
+
+## Search signals, structured data and rollout risk
+
+- The homepage keeps all four existing Schema.org types and existing organization and website identifiers. The Organization description and SoftwareApplication copy explain the positioning. The application references the existing publisher ID. The FAQ JSON-LD is generated from the same six items shown to readers. Existing article and breadcrumb structured data, author-supplied article headlines, and article descriptions are preserved. Valid markup supports interpretation. Rich-result eligibility and AI citations depend on the platform. [Google FAQ guidance](https://developers.google.com/search/docs/appearance/structured-data/faqpage)
+- The sitemap generator and production robots directives retain their existing paths and rules. Search/filter pages, editorial previews, and direct access to private data retain their original controls. IndexNow key files and integration, crawler-specific settings, and any hosted Search Console or Bing verification settings were not edited. On canonical production routes the normal default remains indexable. Indexed public templates use the default eligibility so they do not emit an explicit index directive alongside the staging noindex header. Existing Blog and Prompt Library filter exclusions still emit noindex.
+- Middleware sets `X-Robots-Tag: noindex, nofollow` when the deployment context is a preview or branch, and for direct Netlify aliases even if runtime context says production. The build-context fallback preserves preview robots exclusion when runtime context is missing. This intentionally applies to the default Netlify alias as well as the testing hostname. Canonical apex requests keep their normal behavior. Existing private authentication and origin checks stay independent. Previously indexed or robots-blocked preview URLs can require owner action because crawlers must be able to read a noindex response. Hosted access protection is preferable for private staging. [Google noindex guidance](https://developers.google.com/search/docs/crawling-indexing/block-indexing)
+- Changing Home and Roadmap titles could reduce relevance for historical “Diamond Rewards” or “Diamond Ecosystem” queries, and search engines may rewrite titles while recrawling. Existing Diamond terminology remains in the visible reward explanation, fee wording, and roadmap supply context. After approval, compare Search Console and Bing query impressions and CTR for branded, Diamond and USDC terms, using the same pages, device and region. Social systems may reuse a cached image until they recrawl the unchanged URL.
+- A preview or alternate hostname that is legitimately used for public acquisition will be excluded by design. Verify HTTPS apex, staging and alias headers on the intended Netlify deploy before requesting indexing. The previous audit’s live blog issue and hosted deployment identity were not rechecked here. Monitor the actual site and CMS rollout separately. The published roadmap, policy copy, account screens, economic rules and all database migrations were outside this update.
+- Each edit can be reversed independently from the change set. Reversal uses only the files and hunks below, leaving pre-existing working-tree changes intact. No migration or redirect-map rollback is necessary. Before reversing staging protection, verify equivalent host-level access controls.
+
+## Modified files
+
+| Area | Files |
+|---|---|
+| Homepage layout and copy | `src/app/page.tsx`, `src/app/home.module.css`, `src/components/home/HomeTransparency.tsx` |
+| Shared branding and metadata | `src/app/layout.tsx`, `src/app/manifest.ts`, `src/app/opengraph-image.tsx`, `src/lib/branding/metadata-images.tsx` |
+| Public page metadata | `src/app/roadmap/page.tsx`, `src/app/careers/page.tsx`, `src/app/blog/page.tsx`, `src/app/blog/category/[slug]/page.tsx`, `src/app/blog/[slug]/page.tsx`, `src/components/blog/BlogPublic.tsx`, `src/lib/prompts/page.ts` |
+| Staging crawl controls | `src/middleware.ts`, `src/app/robots.ts` |
+| Regression checks | `tests/homepage-seo.test.mjs`, `tests/roadmap.test.mjs`, `tests/roadmap-middleware.test.mjs`, `tests/sitemap.test.mjs`, `tests/blog-http.test.mjs` |
+| Review record | `docs/audits/aiearn-rewards-seo-repositioning.md` |
+
+## Validation
+
+
+- **Build and code checks.** Production-mode Next.js build, `npm run typecheck`, `npm run lint` and `git diff --check` passed. The build used only loopback fixture settings. Ten source and behavior suites passed, covering homepage SEO, sitemap and preview robots, prompt and Roadmap public behavior, request origin, existing authentication and reward display.
+- **Rendered HTTP.** Synthetic production-mode Next.js verification covered the exact homepage title, description and H1, canonical, matching Open Graph and X titles, emitted homepage JSON-LD and the 1200 × 630 PNG. Roadmap, Careers, Prompt Library, Privacy and Terms returned 200 without a session, with distinct titles and correct apex canonicals. The fixture also checked sitemap, robots, unchanged blog article metadata/404s, and the raw Netlify testing Host response for the noindex header. Unit checks cover the canonical production hostname, default Netlify hostname, custom preview context and fallback build context.
+- **Browser.** Headless Chromium passed at 320 px in dark mode and 1320 px in light mode. The headline stayed within the viewport and had no horizontal overflow. Blog navigation, article detail, guest interaction, draft autosave and CSV export also passed with fixture data.
+- **Release gate.** Hosted headers, Google and Bing recrawl behavior, live rankings and social preview refresh remain unverified. The working tree was already carrying other release work, so review this change as its own file-level diff before release. No production deployment or configuration change was made.

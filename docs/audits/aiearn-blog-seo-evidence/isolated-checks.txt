@@ -1,0 +1,46 @@
+TAP version 13
+# Subtest: tests/blog-content.test.mjs
+ok 1 - tests/blog-content.test.mjs
+  ---
+  duration_ms: 3267.025065
+  type: 'test'
+  ...
+# Subtest: tests/blog-engagement-db.mjs
+ok 2 - tests/blog-engagement-db.mjs
+  ---
+  duration_ms: 2793.342856
+  type: 'test'
+  ...
+# Subtest: tests/blog-newsletter-db.mjs
+ok 3 - tests/blog-newsletter-db.mjs
+  ---
+  duration_ms: 2865.159404
+  type: 'test'
+  ...
+# Subtest: tests/email-worker-performance.test.mjs
+ok 4 - tests/email-worker-performance.test.mjs
+  ---
+  duration_ms: 9049.919364
+  type: 'test'
+  ...
+# Subtest: tests/marketing-subscription.test.mjs
+ok 5 - tests/marketing-subscription.test.mjs
+  ---
+  duration_ms: 108.413684
+  type: 'test'
+  ...
+# Subtest: tests/sitemap.test.mjs
+ok 6 - tests/sitemap.test.mjs
+  ---
+  duration_ms: 107.737212
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9068.212721

@@ -11,6 +11,7 @@ test('fraud API authorizes staff, records only monitoring actions and isolates m
   const actor = '11111111-1111-4111-8111-111111111111', user = '22222222-2222-4222-8222-222222222222';
   let context = null, unavailable = false, databaseCode;
   const calls = [];
+  let batchUsers = [], ruleResult;
   const auth = {
     getManagementContext: async () => context, noStoreHeaders: () => ({ 'Cache-Control': 'no-store' }),
     adminRpc: async (name, args) => {
@@ -18,7 +19,8 @@ test('fraud API authorizes staff, records only monitoring actions and isolates m
       assert.ok(['fraud_sample_activity','fraud_save_assessment','fraud_dashboard','fraud_compare_accounts','fraud_case_details','fraud_dashboard_page','fraud_shared_ip_page','fraud_independent_page','fraud_review_case','fraud_assign_case','fraud_account_batch'].includes(name), `Unauthorized RPC: ${name}`);
       if (unavailable) throw Object.assign(new Error('Private upstream diagnostic: fixture-secret'), { databaseCode, status: 403 });
       if (name === 'fraud_sample_activity') return { userId: user, sampledAt: new Date().toISOString(), truncated: true, events: [], accounts: [{ userId: user, createdAt: new Date().toISOString(), rewards: [], sharedWithdrawalIds: [], referralIds: [] }] };
-      if (name === 'fraud_account_batch') return [];
+      if (name === 'fraud_account_batch') return batchUsers;
+      if (name === 'fraud_save_assessment') return { rules: ruleResult };
       if (name === 'fraud_dashboard_page') return { mode: 'monitoring_only', cases: [], page: args.p_page, pageSize: 20, totalCases: 0, unreadAlerts: 0, openCases: 0, highRiskCases: 0 };
       return { mode: 'monitoring_only', cases: [], changed: true };
     },
@@ -65,8 +67,14 @@ test('fraud API authorizes staff, records only monitoring actions and isolates m
   assert.equal(calls.at(-1).args.p_account_page, 1);
   const batch = await route.POST(req({ action: 'scan_batch', after: null }));
   assert.equal(batch.status, 200);
-  assert.deepEqual(await batch.json(), { inspected: 0, lastUserId: null, done: true });
+  assert.deepEqual(await batch.json(), { inspected: 0, ruleMatches: 0, newRuleAlerts: 0, ruleErrors: 0, missingRuleCoverage: 0, lastUserId: null, done: true });
   assert.equal(calls.at(-1).name, 'fraud_account_batch');
+  batchUsers = [{ user_id: user }];
+  const oldCoverage = await route.POST(req({ action: 'scan_batch', after: null }));
+  assert.equal((await oldCoverage.json()).missingRuleCoverage, 1);
+  ruleResult = { evaluated: 6, matches: 2, alerts: 1, errors: ['55P03'] };
+  const withCoverage = await route.POST(req({ action: 'scan_batch', after: null }));
+  assert.deepEqual(await withCoverage.json(), { inspected: 1, ruleMatches: 2, newRuleAlerts: 1, ruleErrors: 1, missingRuleCoverage: 0, lastUserId: user, done: true });
   unavailable = true;
   const originalError = console.error, diagnostics = []; console.error = (...values) => diagnostics.push(values);
   try {

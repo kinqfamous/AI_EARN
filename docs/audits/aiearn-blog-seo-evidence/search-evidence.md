@@ -1,0 +1,14 @@
+# Search sample · 29 November 2026
+
+Method was individual web search for the 14 required queries, retaining up to nine returned headlines per query, plus supplementary grouped searches for context. Engine, locale and rank attribution are not available. Results are observations from the accessible corpus. The independent Google and Bing public SERP URLs could not be loaded by the search connector. No impression, position, link count or indexed status is inferred. Audit reporting uses Africa/Lagos. No results from consumer AI applications were obtained. [Individual query evidence](search-samples.json)
+
+| Set | Queries submitted verbatim | Observed across the combined set |
+|---|---|---|
+| Brand and variants | AI EARN · Aiearn · Aiearnchat · aiearn.chat | Apex, Careers, Terms, Roadmap and Prompt Library. Launch directory. Similar names in unrelated FAQ, project, crypto and gaming contexts. |
+| Brand + category | AI EARN rewards · AI EARN blog · AI chat rewards platform · Chat to earn AI | Apex, Terms, Roadmap; Chat for Profit, YapCash, TRACX, Reasonwork and others. No usable live blog result. |
+| Non-brand rewards | AI platforms that reward users · Earn rewards using artificial intelligence · AI chat with USDC rewards · AI productivity rewards platform | Individual run found apex for “AI chat with USDC rewards.” Other three rows showed adjacent intent including gigs, bounties, AI agents and content marketplaces. |
+| Library, Careers and off-site | AI prompt library · AI career assistant and CV generator · exact domain excluding its own site · exact AI EARN and Aiearnchat | General prompt catalogs, editorial AI guides and job seeker material. Apex, Legal and an AI EARN-branded Medium result appeared across combined set. Careers was observed in the branded group. |
+
+The individual result samples included official-domain pages on five of six branded queries and two of eight non-branded queries. The exact query “AI EARN blog” surfaced Roadmap. The AI chat rewards and AI chat with USDC rewards queries surfaced Home. “Aiearn” surfaced other entities without an official-domain result in the retained sample. Results are not engine-specific ranks.
+
+Verified accessible pages include [Home](https://aiearn.chat/), [Roadmap](https://aiearn.chat/roadmap), [Careers](https://aiearn.chat/careers), [Prompt Library](https://aiearn.chat/prompts), [Terms](https://aiearn.chat/terms-of-service) and [Privacy](https://aiearn.chat/privacy-policy). The [LaunchPad listing](https://launchpad.ng/launch/ai-earn) was accessible through the search tool. The [Medium result](https://medium.com/@aiearnchat/beyond-chat-to-earn-inside-the-growing-ai-earn-ecosystem-8e8f9e68d259) was discovered but the full page was inaccessible through that tool. These snapshots establish public discovery and crawl evidence within the sampled corpus. They do not establish Google or Bing index membership.

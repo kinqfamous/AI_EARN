@@ -18,7 +18,7 @@ export async function testConcurrentBrowsing(bin,prelude,migrations){
  try{
   await mkdir(socket);
   await pg('initdb',['-D',data,'--auth=trust','--no-locale']);
-  await pg('pg_ctl',['-D',data,'-l',join(root,'server.log'),'-o',`-k "${socket}" -c listen_addresses=`,'-w','start']);
+  await pg('pg_ctl',['-D',data,'-l',join(root,'server.log'),'-o',`-k "${socket}" -c listen_addresses= -c max_connections=130`,'-w','start']);
   started=true;
   await sql(prelude);
   for(const migration of migrations)await sql(migration);
@@ -109,8 +109,106 @@ export async function testConcurrentBrowsing(bin,prelude,migrations){
   assert.equal(await sql(`select count(*) from careers_private.financial_burns where reference=(select financial_reference from careers_private.operations where user_id='${releaseUser}' and id='${releaseId}')`),'0');
   assert.equal(JSON.parse(await sql('select public.careers_reconcile_expired(100)')).checked,0);
   console.log('PostgreSQL race passed: expired no-result operation released once, late finish could not burn or settle.');
+  if (process.env.CAREERS_PERF_COMPARE === '1') await compareAllocationLocks(pg, socket, sql, migrations.slice(-2));
+
  }finally{
   if(started)await pg('pg_ctl',['-D',data,'-m','fast','-w','stop']);
   await rm(root,{recursive:true,force:true});
  }
+}
+
+async function compareAllocationLocks(pg, socket, sql, [before, after]) {
+ const percentile=(values,fraction)=>values.toSorted((a,b)=>a-b)[Math.ceil(values.length*fraction)-1];
+ await sql(`
+   update careers_private.jobs set first_discovered_at=clock_timestamp();
+   create function public.fixture_allocate(p_user uuid) returns jsonb language plpgsql as $$
+   declare started timestamptz:=clock_timestamp(); result jsonb;
+   begin
+     result:=public.careers_available_jobs(p_user,false,true);
+     return jsonb_build_object('used',result->'used','jobs',result->'jobs',
+       'dbMs',extract(epoch from clock_timestamp()-started)*1000);
+   end $$;
+ `);
+ for(const [label,migration] of [['baseline',before],['candidate',after]]) {
+  const definition=migration.match(/create or replace function public\.careers_available_jobs[\s\S]+?end \$\$;/i);
+  assert.ok(definition,'the fixture loaded the actual allocation definition');
+  await sql(definition[0]);
+  for(const count of [1,10,25,50,100]) {
+   const durations=[];
+   let wallMs=0;
+   for(let trial=0;trial<2;trial++) {
+    const users=Array.from({length:count},(_,i)=>({id:randomUUID(),paid:i%2===1}));
+    await sql(`insert into auth.users values ${users.map(x=>`('${x.id}')`).join(',')};`);
+    const paid=users.filter(x=>x.paid);
+    if(paid.length) await sql(`insert into user_subscriptions
+      select u,'active',now()-interval '1 day',now()+interval '1 day',p
+      from unnest(array[${paid.map(x=>`'${x.id}'::uuid`).join(',')}]) u
+      cross join (values ('starter'),('basic')) tiers(p);`);
+    const began=performance.now();
+    const results=await Promise.all(users.map(async x=>JSON.parse(await sql(`select public.fixture_allocate('${x.id}');`))));
+    wallMs+=performance.now()-began;
+    for(const [i,x] of users.entries()) {
+     const result=results[i];
+     assert.equal(result.used,x.paid?10:2);
+     assert.equal(new Set(result.jobs.map(j=>j.fingerprint)).size,result.used);
+     durations.push(result.dbMs);
+    }
+   }
+   console.log(JSON.stringify({label,concurrency:count,samples:durations.length,
+     medianMs:percentile(durations,.5),p95Ms:percentile(durations,.95),allocationsPerSecond:durations.length/(wallMs/1000)}));
+  }
+  const user=randomUUID();
+  await sql(`insert into auth.users values('${user}');`);
+  const lockSql="select pg_advisory_xact_lock_shared(hashtextextended('careers:shared-jobs',0));";
+  const held=pg('psql',['-X','-qAt','-v','ON_ERROR_STOP=1','-h',socket,'-d','postgres','-c',
+    `begin; ${lockSql} select pg_sleep(1.5); commit;`]);
+  try {
+   let holding=false;
+   for(let i=0;i<60;i++) {
+    holding=(await sql("select exists(select 1 from pg_stat_activity where wait_event='PgSleep' and query like '%pg_sleep(1.5)%');"))==='t';
+    if(holding) break;
+    await new Promise(resolve=>setTimeout(resolve,20));
+   }
+   assert.ok(holding,'the competing reader entered its controlled hold');
+   const result=JSON.parse(await sql(`select public.fixture_allocate('${user}');`));
+   assert.equal(result.used,2);
+   console.log(JSON.stringify({label,controlledSharedHoldMs:1500,allocationDbMs:result.dbMs}));
+   if(label==='baseline') assert.ok(result.dbMs>750,'baseline waited for the other reader');
+   else assert.ok(result.dbMs<750,'candidate can allocate while an independent reader holds the shared lock');
+  } finally { await held; }
+ }
+ const freshUsers=[randomUUID(),randomUUID()];
+ await sql(`insert into auth.users values ${freshUsers.map(id=>`('${id}')`).join(',')};
+   insert into careers_private.jobs(fingerprint,job)
+     select lpad(i::text,64,'0'),jsonb_build_object('provider','himalayas','url','https://himalayas.app/jobs/'||i)
+       from generate_series(31,34) i;
+   insert into careers_private.available_inventory
+     select fingerprint,now()+interval '5 minutes' from careers_private.jobs where first_discovered_at is null;`);
+ const fresh=await Promise.all(freshUsers.map(async id=>JSON.parse(await sql(`select public.fixture_allocate('${id}');`))));
+ assert.ok(fresh.every(value=>value.used===2));
+ assert.equal(new Set(fresh.flatMap(value=>value.jobs.map(job=>job.fingerprint))).size,4,
+   'concurrent first discoveries re-rank and prioritize each still-unseen vacancy');
+ const browseUser=randomUUID();
+ await sql(`insert into auth.users values('${browseUser}');`);
+ const writer=pg('psql',['-X','-qAt','-v','ON_ERROR_STOP=1','-h',socket,'-d','postgres','-c',`
+   begin;
+   select pg_advisory_xact_lock(hashtextextended('careers:shared-jobs',0));
+   insert into careers_private.jobs(fingerprint,job)
+     values(lpad('35',64,'0'),'{"provider":"himalayas","url":"https://himalayas.app/jobs/35"}');
+   insert into careers_private.available_inventory values(lpad('35',64,'0'),now()+interval '5 minutes');
+   select pg_sleep(1.1); commit;`]);
+ try {
+  let holding=false;
+  for(let i=0;i<40;i++) {
+   holding=(await sql("select exists(select 1 from pg_stat_activity where wait_event='PgSleep' and query like '%pg_sleep(1.1)%');"))==='t';
+   if(holding) break;
+   await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  assert.ok(holding,'refresh holds the inventory writer lock');
+  const result=JSON.parse(await sql(`select public.fixture_allocate('${browseUser}');`));
+  assert.equal(result.used,2);
+  assert.ok(result.jobs.some(job=>job.fingerprint==='35'.padStart(64,'0')));
+ } finally { await writer; }
+ console.log('Native first-discovery races preserved global preference and refresh published atomically.');
+
 }

@@ -27,6 +27,8 @@ type Comparison = {
   networkMatches: Array<{ case_id: string; first_seen: string; second_seen: string; first_event: string; second_event: string }>;
 };
 type EngineHealth = { lastEvaluated: string | null; lastEvent: string | null; evaluatedEvents: number; findings: number; lastError: string | null; lastErrorCode: string | null; failures: number };
+type ScanProgress = { inspected: number; done: boolean; ruleMatches: number; newRuleAlerts: number; ruleErrors: number; missingRuleCoverage: number };
+const emptyScan = { inspected: 0, done: false, ruleMatches: 0, newRuleAlerts: 0, ruleErrors: 0, missingRuleCoverage: 0 };
 type Details = { case: CaseRow & { assessment: Assessment & { confidence?: string } }; sharedIp?: SharedIp; history: Array<{ id: number; action: string; note: string | null; actor_id: string | null; created_at: string }> };
 type Dashboard = { cases: CaseRow[]; unreadAlerts: number; openCases: number; highRiskCases: number; page: number; pageSize: number; totalCases: number;
   health?: Partial<Record<'shared_ip' | 'activity' | 'attempts', EngineHealth>>;
@@ -65,7 +67,8 @@ export function FraudMonitoringPanel({ primary }: { primary: boolean }) {
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(0);
   const [caseType, setCaseType] = useState('all');
-  const [scanProgress, setScanProgress] = useState<{ inspected: number; done: boolean } | null>(null);
+  const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
+  const [inspection, setInspection] = useState('');
   const reload = useCallback(async (targetPage = page) => { setDashboard(await api(`?page=${targetPage}&type=${caseType}`)); }, [caseType, page]);
   useEffect(() => { void reload(page).catch(e => setError(e instanceof Error ? e.message : 'Fraud monitoring is temporarily unavailable.')); }, [reload, page]);
   const run = async (work: () => Promise<void>) => {
@@ -74,14 +77,22 @@ export function FraudMonitoringPanel({ primary }: { primary: boolean }) {
     finally { setBusy(false); }
   };
   const scanAllAccounts = () => void run(async () => {
-    let cursor: string | null = null, inspected = 0, done = false;
-    setScanProgress({ inspected: 0, done: false });
-    while (!done) {
+    let cursor: string | null = null;
+    let progress = emptyScan;
+    setInspection('');
+    setScanProgress(progress);
+    while (!progress.done) {
       const batch = await api('', { action: 'scan_batch', after: cursor });
-      inspected += batch.inspected;
       cursor = batch.lastUserId;
-      done = batch.done;
-      setScanProgress({ inspected, done });
+      progress = {
+        inspected: progress.inspected + batch.inspected,
+        done: batch.done,
+        ruleMatches: progress.ruleMatches + (batch.ruleMatches ?? 0),
+        newRuleAlerts: progress.newRuleAlerts + (batch.newRuleAlerts ?? 0),
+        ruleErrors: progress.ruleErrors + (batch.ruleErrors ?? 0),
+        missingRuleCoverage: progress.missingRuleCoverage + (batch.missingRuleCoverage ?? batch.inspected),
+      };
+      setScanProgress(progress);
       await new Promise(resolve => setTimeout(resolve, 0));
     }
     setDetails(null);
@@ -93,7 +104,8 @@ export function FraudMonitoringPanel({ primary }: { primary: boolean }) {
     {dashboard && <p>{dashboard.unreadAlerts} unread alerts · {dashboard.openCases} open investigations · {dashboard.highRiskCases} high or critical investigations</p>}
     <button className="btn" disabled={busy} onClick={() => void run(reload)}>Refresh monitoring</button>
     {dashboard?.monitoring && <details>
-      <summary>Automatic monitoring health</summary>
+      <summary>Automatic monitoring health{!dashboard.monitoring.enabled ? ' · disabled'
+        : !dashboard.health?.activity?.lastEvaluated ? ' · no recent activity evaluations' : ''}</summary>
       <p>{dashboard.monitoring.enabled ? 'Automatic evaluation enabled' : 'Automatic evaluation disabled'} · {dashboard.monitoring.networkConfigured
         ? `Shared-IP window ${dashboard.monitoring.windowHours} hours` : 'Shared-IP collection needs configuration'}</p>
       <p className="help">Metrics cover the last 30 UTC days. Network evidence starts when collection is enabled. Account activity rules use a bounded 30-day sample of committed records.</p>
@@ -108,15 +120,26 @@ export function FraudMonitoringPanel({ primary }: { primary: boolean }) {
     </details>}
     {primary && <div><p className="help">Scan all registered accounts for committed activity and refresh their investigation records. The scan runs in resumable batches.</p>
       <button className="btn btn-primary" disabled={busy} onClick={scanAllAccounts}>Inspect all user activity</button>
-      {scanProgress && <p role="status">Inspected {scanProgress.inspected} accounts{scanProgress.done ? ' · scan complete' : ' · scanning…'}</p>}
+      {scanProgress && <p role="status">Inspected {scanProgress.inspected} accounts{scanProgress.done ? ' · scan complete' : busy ? ' · scanning…' : ' · scan stopped'}
+        {' · '}{scanProgress.ruleMatches} independent rule matches · {scanProgress.newRuleAlerts} new rule alerts
+        {scanProgress.ruleErrors > 0 && ` · ${scanProgress.ruleErrors} rule checks failed`}
+        {scanProgress.missingRuleCoverage > 0 && ` · Independent rules unavailable for ${scanProgress.missingRuleCoverage} accounts. Check the fraud monitoring migration.`}
+      </p>}
     </div>}
     {primary && <form onSubmit={e => { e.preventDefault(); void run(async () => {
-      await api('', { action: 'inspect', userId: userId.trim() }); setDetails(null);
+      setInspection('');
+      const { result } = await api('', { action: 'inspect', userId: userId.trim() });
+      const rules = result?.rules;
+      setInspection(rules
+        ? `Independent rules: ${rules.matches} matches, ${rules.alerts} new alerts${rules.errors.length ? `, ${rules.errors.length} checks failed` : ''}.`
+        : 'Independent rules were unavailable for this account. Check the fraud monitoring migration.');
+      setDetails(null);
     }); }}>
       <label className="field">Inspect one account UUID<input className="input" value={userId} onChange={e => setUserId(e.target.value)} required/></label>
       <p className="help">Inspects one account using a bounded 30-day activity sample.</p>
       <button className="btn" disabled={busy || !userId.trim()}>Inspect account</button>
     </form>}
+    {inspection && <p role="status">{inspection}</p>}
     {primary && <details>
       <summary>Compare two accounts</summary>
       <form onSubmit={e => { e.preventDefault(); void run(async () => {

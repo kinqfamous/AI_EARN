@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'AI EARN',
     short_name: 'AI EARN',
-    description: 'Chat with AI, earn diamonds through eligible conversations, and redeem rewards.',
+    description: 'Chat with AI and earn rewards through eligible conversations.',
     start_url: '/',
     display: 'standalone',
     background_color: '#ffffff',

@@ -1,0 +1,236 @@
+ M .env.example
+ M docs/careers-implementation.md
+ M docs/email-system.md
+ M netlify/functions/send-emails-scheduled.mjs
+ M package-lock.json
+ M package.json
+ M scripts/test-careers-db.mjs
+ M scripts/test-fraud-monitoring-db.mjs
+ M src/app/account-overview.css
+ M src/app/api/admin/careers/route.ts
+ M src/app/api/admin/email/route.ts
+ M src/app/api/admin/fraud/route.ts
+ M src/app/api/admin/operations/route.ts
+ M src/app/api/admin/plans/route.ts
+ M src/app/api/admin/promotions/route.ts
+ M src/app/api/careers/available/route.ts
+ M src/app/api/careers/route.ts
+ M src/app/api/chat/route.ts
+ M src/app/api/profile/email-preferences/route.ts
+ M src/app/globals.css
+ M src/app/home.module.css
+ M src/app/layout.tsx
+ M src/app/page.tsx
+ M src/app/robots.ts
+ M src/app/sitemap.ts
+ M src/components/App.tsx
+ M src/components/TurnstileWidget.tsx
+ M src/components/admin/EmailManagementPanel.tsx
+ M src/components/admin/FraudMonitoringPanel.tsx
+ M src/components/admin/ManagementPage.tsx
+ M src/components/admin/PromotionManagementPanel.tsx
+ M src/components/careers/AvailableJobs.tsx
+ M src/components/careers/CareersAdmin.tsx
+ M src/components/careers/CareersDashboard.tsx
+ M src/components/careers/ProfileForm.tsx
+ M src/components/careers/careers.css
+ M src/components/diamond-flip/DiamondFlipPage.tsx
+ M src/lib/campaigns/validation.ts
+ M src/lib/careers/ai.ts
+ M src/lib/careers/matching.ts
+ M src/lib/careers/pdf.ts
+ M src/lib/careers/provider-normalization.ts
+ M src/lib/careers/providers.ts
+ M src/lib/careers/schema.ts
+ M src/lib/fraud/server.ts
+ M src/middleware.ts
+ M supabase/functions/send-emails/index.ts
+ M tests/admin-endpoint-auth.test.mjs
+ M tests/admin-operations-contract.test.mjs
+ M tests/careers-providers-api.test.mjs
+ M tests/careers.browser.mjs
+ M tests/careers.test.mjs
+ M tests/database-rls-coverage.test.mjs
+ M tests/email-scheduling.test.mjs
+ M tests/email-worker-performance.test.mjs
+ M tests/fraud-api.test.mjs
+ M tests/fraud.browser.mjs
+ M tests/helpers/campaign-browser.mjs
+ M tests/helpers/careers-postgres.mjs
+ M tests/marketing-subscription.test.mjs
+ M tests/sitemap.test.mjs
+ M tests/sql/careers-available-jobs.sql
+?? docs/audits/account-ui-screenshots/README.md
+?? docs/audits/account-ui-screenshots/after/1440-dark-dashboard.jpg
+?? docs/audits/account-ui-screenshots/after/1440-dark-deposit-copied.jpg
+?? docs/audits/account-ui-screenshots/after/1440-dark-deposit.jpg
+?? docs/audits/account-ui-screenshots/after/1440-dark-referrals.jpg
+?? docs/audits/account-ui-screenshots/after/1440-light-dashboard.jpg
+?? docs/audits/account-ui-screenshots/after/1440-light-deposit.jpg
+?? docs/audits/account-ui-screenshots/after/1440-light-referrals.jpg
+?? docs/audits/account-ui-screenshots/after/320-dark-dashboard.jpg
+?? docs/audits/account-ui-screenshots/after/320-dark-deposit-copied.jpg
+?? docs/audits/account-ui-screenshots/after/320-dark-deposit.jpg
+?? docs/audits/account-ui-screenshots/after/320-dark-referrals.jpg
+?? docs/audits/account-ui-screenshots/after/320-light-dashboard.jpg
+?? docs/audits/account-ui-screenshots/after/320-light-deposit.jpg
+?? docs/audits/account-ui-screenshots/after/320-light-referrals.jpg
+?? docs/audits/account-ui-screenshots/before/1440-dark-dashboard.jpg
+?? docs/audits/account-ui-screenshots/before/1440-dark-deposit.jpg
+?? docs/audits/account-ui-screenshots/before/1440-dark-referrals.jpg
+?? docs/audits/account-ui-screenshots/before/1440-light-dashboard.jpg
+?? docs/audits/account-ui-screenshots/before/1440-light-deposit.jpg
+?? docs/audits/account-ui-screenshots/before/1440-light-referrals.jpg
+?? docs/audits/account-ui-screenshots/before/320-dark-dashboard.jpg
+?? docs/audits/account-ui-screenshots/before/320-dark-deposit.jpg
+?? docs/audits/account-ui-screenshots/before/320-dark-referrals.jpg
+?? docs/audits/account-ui-screenshots/before/320-light-dashboard.jpg
+?? docs/audits/account-ui-screenshots/before/320-light-deposit.jpg
+?? docs/audits/account-ui-screenshots/before/320-light-referrals.jpg
+?? docs/audits/aiearn-approved-performance-remediation.md
+?? docs/audits/aiearn-comprehensive-platform-audit.md
+?? docs/audits/aiearn-email-delivery-optimization.md
+?? docs/audits/aiearn-email-scheduler-investigation.md
+?? docs/audits/aiearn-feature-health-register.md
+?? docs/audits/aiearn-financial-integrity-audit.md
+?? docs/audits/aiearn-infrastructure-consumption-inventory.md
+?? docs/audits/aiearn-performance-optimization-register.md
+?? docs/audits/aiearn-security-remediation-report.md
+?? docs/audits/aiearn-supply-careers-dependency-remediation.md
+?? docs/audits/careers-remediation-screenshots/after/1440-dark-available-jobs.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-dark-cv-management.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-dark-dashboard.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-dark-job-details.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-dark-personalized-discovery.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-dark-profile-create.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-dark-profile-edit.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-dark-saved-applications.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-light-available-jobs.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-light-cv-management.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-light-dashboard.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-light-job-details.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-light-personalized-discovery.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-light-profile-create.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-light-profile-edit.jpg
+?? docs/audits/careers-remediation-screenshots/after/1440-light-saved-applications.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-dark-available-jobs.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-dark-cv-management.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-dark-dashboard.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-dark-job-details.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-dark-personalized-discovery.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-dark-profile-create.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-dark-profile-edit.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-dark-saved-applications.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-light-available-jobs.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-light-cv-management.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-light-dashboard.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-light-job-details.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-light-personalized-discovery.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-light-profile-create.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-light-profile-edit.jpg
+?? docs/audits/careers-remediation-screenshots/after/360-light-saved-applications.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-dark-available-jobs.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-dark-cv-management.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-dark-dashboard.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-dark-job-details.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-dark-personalized-discovery.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-dark-profile-create.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-dark-profile-edit.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-dark-saved-applications.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-light-available-jobs.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-light-cv-management.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-light-dashboard.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-light-job-details.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-light-personalized-discovery.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-light-profile-create.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-light-profile-edit.jpg
+?? docs/audits/careers-remediation-screenshots/before/1440-light-saved-applications.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-dark-available-jobs.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-dark-cv-management.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-dark-dashboard.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-dark-job-details.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-dark-personalized-discovery.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-dark-profile-create.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-dark-profile-edit.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-dark-saved-applications.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-light-available-jobs.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-light-cv-management.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-light-dashboard.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-light-job-details.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-light-personalized-discovery.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-light-profile-create.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-light-profile-edit.jpg
+?? docs/audits/careers-remediation-screenshots/before/360-light-saved-applications.jpg
+?? docs/blog.md
+?? netlify/functions/careers-inventory-daily.mjs
+?? src/app/admin/blog/page.tsx
+?? src/app/api/admin/blog-newsletter/announcement/route.ts
+?? src/app/api/admin/blog-newsletter/route.ts
+?? src/app/api/admin/blog/media/[id]/route.ts
+?? src/app/api/admin/blog/media/route.ts
+?? src/app/api/admin/blog/moderation/route.ts
+?? src/app/api/admin/blog/route.ts
+?? src/app/api/blog/engagement/route.ts
+?? src/app/api/internal/careers-inventory/route.ts
+?? src/app/api/newsletter/confirm/route.ts
+?? src/app/api/newsletter/preferences/route.ts
+?? src/app/api/newsletter/route.ts
+?? src/app/blog/[slug]/page.tsx
+?? src/app/blog/blog.css
+?? src/app/blog/category/[slug]/page.tsx
+?? src/app/blog/layout.tsx
+?? src/app/blog/listing-params.ts
+?? src/app/blog/media/[id]/route.ts
+?? src/app/blog/page.tsx
+?? src/app/blog/rss.xml/route.ts
+?? src/components/blog/ArticleBody.tsx
+?? src/components/blog/ArticleManagement.tsx
+?? src/components/blog/BlogAdmin.tsx
+?? src/components/blog/BlogEditor.tsx
+?? src/components/blog/BlogImage.tsx
+?? src/components/blog/BlogModeration.tsx
+?? src/components/blog/BlogPublic.tsx
+?? src/components/blog/Engagement.tsx
+?? src/components/blog/NewsletterForm.tsx
+?? src/components/blog/PrivateBlogImage.tsx
+?? src/components/blog/ShareArticle.tsx
+?? src/components/blog/blog-admin-client.ts
+?? src/components/blog/engagement.module.css
+?? src/components/blog/newsletter.module.css
+?? src/lib/blog/admin.ts
+?? src/lib/blog/engagement-api.ts
+?? src/lib/blog/engagement.ts
+?? src/lib/blog/media.ts
+?? src/lib/blog/schema.ts
+?? src/lib/blog/server.ts
+?? src/lib/client/referral-attribution.ts
+?? src/lib/email/newsletter-page.ts
+?? src/lib/email/newsletter-topics.ts
+?? src/lib/email/newsletter.ts
+?? supabase/migrations/202611270001_careers_empty_allocation_recovery.sql
+?? supabase/migrations/202611270002_admin_operations_audit_snapshot.sql
+?? supabase/migrations/202611270003_fraud_rule_inspection.sql
+?? supabase/migrations/202611270004_withdrawal_admin_rpc_grants.sql
+?? supabase/migrations/202611280001_careers_allocation_lock_scope.sql
+?? supabase/migrations/202611280002_admin_promotion_pages.sql
+?? supabase/migrations/202611280003_email_campaign_status_pass.sql
+?? supabase/migrations/202611280004_careers_daily_inventory.sql
+?? supabase/migrations/202611280005_diamond_supply_rollup.sql
+?? supabase/migrations/202611280006_email_dispatch.sql
+?? supabase/migrations/202611280007_careers_feed_source_diversity.sql
+?? supabase/migrations/202611290001_blog_content.sql
+?? supabase/migrations/202611290002_blog_newsletter.sql
+?? supabase/migrations/202611290003_blog_engagement.sql
+?? tests/account-ui.browser.mjs
+?? tests/approved-performance-db.mjs
+?? tests/blog-content.test.mjs
+?? tests/blog-engagement-db.mjs
+?? tests/blog-http.test.mjs
+?? tests/blog-newsletter-db.mjs
+?? tests/careers-remediation.browser.mjs
+?? tests/diamond-supply-rollup-db.mjs
+?? tests/email-dispatch-db.mjs
+?? tests/performance-optimization.test.mjs
+?? tests/performance-requests.browser.mjs
+?? tests/sql/careers-daily-inventory.sql
+?? tests/sql/careers-feed-source-diversity.sql

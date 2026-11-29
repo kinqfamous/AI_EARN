@@ -21,7 +21,7 @@ export function HomeTransparency({ stats, latestPayoutSignature }: { stats: Ecos
     <div className={styles.transparencyIntro}>
       <span className={styles.eyebrow}>PUBLIC PLATFORM DATA</span>
       <h2 id="transparency-title">AI EARN in Numbers</h2>
-      <p>AI EARN is an AI chat rewards platform where eligible conversations earn diamonds that can be redeemed for Solana USDC, subject to platform withdrawal requirements. Explore registered user statistics and verified on-chain payout activity.</p>
+      <p>See registered user statistics and verified on-chain payouts from AI EARN. Eligible, settled rewards called Diamonds can be redeemed for USDC on Solana, subject to withdrawal requirements.</p>
     </div>
     <dl className={styles.transparencyStats} aria-live="polite">
       <div><dt>Total Registered Users</dt><dd>{formatCount(stats.registeredUsers)}</dd></div>

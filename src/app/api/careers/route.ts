@@ -26,7 +26,7 @@ const actions=z.discriminatedUnion('action',[
 const errors:Record<string,number>={CAREERS_UNAVAILABLE:503,CAREERS_RESTRICTED:403,CAREERS_PROFILE_REQUIRED:409,CAREERS_INSUFFICIENT_DIAMONDS:409,
  CAREERS_FEE_CHANGED:409,CAREERS_BUSY:409,CAREERS_RATE_LIMIT:429,CAREERS_NOT_FOUND:404,CAREERS_OPERATION_CONFLICT:409,
  CAREERS_INVALID_UPLOAD:400,CAREERS_UPLOAD_EXPIRED:409,CAREERS_FEEDBACK_INELIGIBLE:403,CAREERS_UNSUPPORTED_COVERAGE:422,
- CAREERS_PROVIDERS_UNAVAILABLE:503,CAREERS_AI_UNAVAILABLE:503,CAREERS_INVALID_PAGE:400};
+ CAREERS_PROVIDERS_DISABLED:503,CAREERS_PROVIDER_KEY_MISSING:503,CAREERS_DEPLOYMENT_DISABLED:503,CAREERS_AI_UNAVAILABLE:503,CAREERS_INVALID_PAGE:400};
 const failure=(error:unknown)=>{
  const code=error instanceof Error?error.message:'';
  return Object.prototype.hasOwnProperty.call(errors,code)?response({code},errors[code]):response({code:'CAREERS_REQUEST_UNAVAILABLE'},503);
@@ -119,7 +119,7 @@ export async function POST(request:Request) {
    revalidateTag('careers-public');
    return response({ok:true});
   }
-  if(!testing&&!operationsEnabled())return response({code:'CAREERS_UNAVAILABLE'},503);
+  if(!testing&&!operationsEnabled())return response({code:body.action==='scan'?'CAREERS_DEPLOYMENT_DISABLED':'CAREERS_UNAVAILABLE'},503);
   if(body.action==='register')return response(await adminRpc('careers_save_profile',{
    p_user:user,p_id:body.id,p_profile:body.profile,p_fee:body.fee,p_testing:testing,
   }));
@@ -139,23 +139,36 @@ export async function POST(request:Request) {
   const profile=requireCareerProfile(data);
   const selected=body.action==='scan'?(body.preferences||profile.preferences):profile.preferences;
   const coverage=providerSelection(profile,selected);
-  const enabled=coverage.filter(provider=>providers[provider]&&providerConfigured(provider));
+  const active=coverage.filter(provider=>providers[provider]);
+  const enabled=active.filter(providerConfigured);
   if(body.action==='scan'&&!coverage.length)throw new Error('CAREERS_UNSUPPORTED_COVERAGE');
-  if(body.action==='scan'&&!enabled.length)throw new Error('CAREERS_PROVIDERS_UNAVAILABLE');
+  if(body.action==='scan'&&!active.length)throw new Error('CAREERS_PROVIDERS_DISABLED');
+  if(body.action==='scan'&&!enabled.length)throw new Error('CAREERS_PROVIDER_KEY_MISSING');
   const op=await adminRpc<{id:string;state:string;lease?:string}>('careers_begin',{
    p_user:user,p_id:body.id,p_kind:body.action==='scan'?'scan':'cv',p_fee:body.fee,p_testing:testing,
   });
   if(!op.lease)return response(op);
   let payload:unknown=null, partial=false, failed=false;
+  let scanError:string|undefined;
+  let liveInventory:Awaited<ReturnType<typeof scanProviders>>['liveInventory']=[];
   try{
    if(body.action==='generate')payload=await generateCV(profile,body.options);
    else{
     const result=await scanProviders(enabled,profile,selected,requestTimeout);
     payload=result.jobs;partial=result.partial||enabled.length!==coverage.length;failed=result.failed;
+    scanError=result.errors[0]?.code;
+    liveInventory=result.liveInventory;
    }
   }catch{failed=true;}
-  return response(await adminRpc('careers_finish',{
+  const result=await adminRpc<{state:string;count?:number}>('careers_finish',{
    p_user:user,p_id:op.id,p_lease:op.lease,p_payload:payload,p_partial:partial,p_failed:failed,
-  }));
+  });
+  if(liveInventory.length){
+   await adminRpc<number>('careers_stock_himalayas',{p_jobs:liveInventory})
+    .then(published=>console.info('[careers-scan-inventory]',{published}))
+    .catch(()=>console.error('[careers-scan-inventory]',{code:'CAREERS_INVENTORY_STORE_FAILED'}));
+  }
+  if(body.action==='scan')console.info('[careers-scan-settlement]',{state:result.state,delivered:result.count,partial,scanError});
+  return response(scanError?{...result,scanError}:result);
  }catch(error){return failure(error);}
 }

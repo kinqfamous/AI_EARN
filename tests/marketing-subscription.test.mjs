@@ -14,6 +14,7 @@ const subscribeRoute = await readFile(new URL('../src/app/api/email/subscribe/ro
 const unsubscribeRoute = await readFile(new URL('../src/app/api/email/unsubscribe/route.ts', import.meta.url), 'utf8');
 const sender = await readFile(new URL('../supabase/functions/send-emails/index.ts', import.meta.url), 'utf8');
 const auth = await readFile(new URL('../src/lib/admin/auth.ts', import.meta.url), 'utf8');
+const newsletter = await readFile(new URL('../src/lib/email/newsletter.ts', import.meta.url), 'utf8');
 
 test('Settings starts off, loads saved consent, and updates only after a successful server response', () => {
   assert.match(baseMigration, /marketing_opt_in boolean not null default false/);
@@ -21,7 +22,7 @@ test('Settings starts off, loads saved consent, and updates only after a success
   assert.match(settings, /disabled=\{!marketingPreferencesLoaded \|\| !marketingPreferencesAvailable/);
   assert.match(settings, /Receive AI EARN product announcements, promotions, community rewards, special offers, and other marketing updates by email\./);
   assert.match(settings, /setMarketingOptIn\(data\.marketingOptIn === true\)/);
-  assert.match(profileRoute, /adminRpc<.*>\('set_marketing_email_preference'/);
+  assert.match(profileRoute, /adminRpc<.*>\('newsletter_set_account'/);
 });
 
 test('only verified accounts can enable consent and consent transitions keep timestamps and audit history', () => {
@@ -159,4 +160,12 @@ test('transactional delivery remains separate from marketing consent checks', ()
   assert.match(baseMigration, /create trigger email_payment_event/);
   assert.match(baseMigration, /create trigger email_withdrawal_event/);
   assert.match(baseMigration, /create trigger email_subscription_event/);
+});
+
+test('a missing newsletter RPC is surfaced as a safe, actionable migration error', () => {
+  assert.match(newsletter, /newsletterRpcUnavailable/);
+  assert.match(newsletter, /PGRST202/);
+  assert.match(adminRoute, /EMAIL_NEWSLETTER_MIGRATION_REQUIRED/);
+  assert.match(adminPanel, /Marketing email database updates are not installed/);
+  assert.doesNotMatch(adminRoute, /databaseDetails|databaseHint|service_role|SUPABASE_SERVICE_ROLE_KEY/);
 });

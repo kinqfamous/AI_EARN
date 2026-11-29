@@ -68,9 +68,12 @@ export async function GET(request:Request){
  if(!isSuperAdmin(context))return send({code:'SUPER_ADMIN_REQUIRED',operation:'read',requestId},403,requestId);
  if(!context.aal2)return send({code:'MFA_REQUIRED',operation:'read',requestId},403,requestId);
  try{
-  const result=await adminRpc<Record<string,unknown>>('careers_admin',{p_actor:context.userId});
+  const [result,inventory]=await Promise.all([
+   adminRpc<Record<string,unknown>>('careers_admin',{p_actor:context.userId}),
+   adminRpc('careers_inventory_health',{p_actor:context.userId}).catch(()=>null),
+  ]);
   if(!result||typeof result!=='object'||!result.settings||!result.stats)throw new Error('CAREERS_ADMIN_INVALID_RESPONSE');
-  return send({...result,configuration:providers(),deployment:deployment(),requestId},200,requestId);
+  return send({...result,inventory,configuration:providers(),deployment:deployment(),requestId},200,requestId);
  }catch(error){return safeFailure(error,'read',requestId);}
 }
 export async function POST(request:Request){
@@ -93,25 +96,27 @@ export async function POST(request:Request){
    if(!providerConfigured(provider))return send({code:'CAREERS_PROVIDER_KEY_MISSING',requestId},409,requestId);
    const args={p_actor:context.userId,p_provider:provider,p_country:country,p_term:term,p_reason:update.reason};
    const lease=await adminRpc<{lease:string;timeout:number}>('careers_available_refresh',args);
-   let batch:{jobs:unknown[];rejected:number;rejectionReasons:Record<string,number>}|null=null;
+   let batch:Awaited<ReturnType<typeof refreshAvailableInventory>>|null=null;
    let providerError:string|null=null;
    try{batch=await refreshAvailableInventory(provider,country,term,lease.timeout);}
-   catch(error){providerError=error instanceof Error&&error.message==='CAREERS_PROVIDER_QUOTA'?'CAREERS_PROVIDER_QUOTA':providerFailureCode(error);}
+   catch(error){providerError=providerFailureCode(error);}
    const inventoryResult=await adminRpc<Record<string,unknown>>('careers_available_refresh',{
     ...args,p_lease:lease.lease,p_jobs:batch?.jobs??null,p_rejected:batch?.rejected??0,p_error:providerError,
    });
    if(providerError){
     const status=providerError==='CAREERS_PROVIDER_QUOTA'||providerError==='CAREERS_PROVIDER_RATE_LIMIT'?429:
-     providerError==='CAREERS_PROVIDER_AUTH'?502:providerError==='CAREERS_PROVIDER_TIMEOUT'?504:502;
+     providerError==='CAREERS_PROVIDER_TIMEOUT'?504:providerError==='CAREERS_PROVIDER_DATABASE'?503:502;
     return send({code:providerError,requestId},status,requestId);
    }
-   const newCount=Number(inventoryResult.new)||0,duplicates=Number(inventoryResult.duplicates)||0,
-    expired=Number(inventoryResult.expired)||0,rejected=Number(inventoryResult.rejected)||0;
-   const inventoryRefresh={...inventoryResult,retrieved:newCount+duplicates+expired+rejected,
-    stored:newCount+duplicates,rejectionReasons:{...(batch?.rejectionReasons||{}),...(rejected>(batch?.rejected||0)?{database_validation:rejected-(batch?.rejected||0)}:{})}};
-   const result=await adminRpc<Record<string,unknown>>('careers_admin',{p_actor:context.userId});
+   const rejected=Number(inventoryResult.rejected)||0;
+   const inventoryRefresh={...inventoryResult,retrieved:batch?.raw??0,normalized:batch?.jobs.length??0,
+    rejectionReasons:{...(batch?.rejectionReasons||{}),...(rejected>(batch?.rejected||0)?{database_validation:rejected-(batch?.rejected||0)}:{})}};
+   const [result,inventory]=await Promise.all([
+    adminRpc<Record<string,unknown>>('careers_admin',{p_actor:context.userId}),
+    adminRpc('careers_inventory_health',{p_actor:context.userId}).catch(()=>null),
+   ]);
    revalidateTag('careers-public');
-   return send({...result,inventoryRefresh,configuration:providers(),deployment:deployment(),requestId},200,requestId);
+   return send({...result,inventory,inventoryRefresh,configuration:providers(),deployment:deployment(),requestId},200,requestId);
   }
   const result=await adminRpc<Record<string,unknown>>('careers_admin',{p_actor:context.userId,p_reason:update.reason,
    ...('settings'in update?{p_config:update.settings}:{p_review:update.review,p_moderation:update.moderation})});

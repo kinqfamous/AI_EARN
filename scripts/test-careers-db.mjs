@@ -41,7 +41,8 @@ const prelude=`
 `;
 const migrations=['202611260001_careers_foundations','202611260002_careers_interfaces','202611260003_careers_storage','202611260004_careers_admin_settings_update_scope','202611260005_careers_available_jobs','202611260006_careers_daily_job_feed'];
 const migrationSql=await Promise.all([...migrations,'202611260007_careers_financial_reconciliation'].map(name=>readFile('supabase/migrations/'+name+'.sql','utf8')));
-const dailyFreshnessMigration=await readFile('supabase/migrations/202611260009_careers_inventory_daily_freshness.sql','utf8');
+const feedMigrations=await Promise.all(['202611260009_careers_inventory_daily_freshness','202611270001_careers_empty_allocation_recovery','202611280001_careers_allocation_lock_scope'].map(name=>readFile('supabase/migrations/'+name+'.sql','utf8')));
+const feedDiversity=await readFile('supabase/migrations/202611280007_careers_feed_source_diversity.sql','utf8');
 await db.exec(prelude);
 const accountDeletionMigration=await readFile('supabase/migrations/202611250003_account_deletion_burn.sql','utf8');
 const priorTotals=accountDeletionMigration.match(/create or replace function public\.get_public_diamond_totals\(\)[\s\S]*?\$\$;/i);
@@ -84,8 +85,8 @@ await db.exec(`
 `);
 try {await db.exec(migrationSql[migrationSql.length-1]);}
 catch(e){throw new Error('202611260007_careers_financial_reconciliation '+e.message+' '+e.code+' '+e.where);}
-try {await db.exec(dailyFreshnessMigration);}
-catch(e){throw new Error('202611260009_careers_inventory_daily_freshness '+e.message+' '+e.code+' '+e.where);}
+for (const migration of feedMigrations)await db.exec(migration);
+await db.exec(feedDiversity);
 const repaired=await db.query("select public.get_public_diamond_totals() as totals");
 if(repaired.rows[0].totals.totalDiamondsBurned!=='47'||repaired.rows[0].totals.accountDeletionDiamondsBurned!=='7'
   ||repaired.rows[0].totals.careersDiamondsBurned!=='13')
@@ -112,10 +113,35 @@ for(const fixture of ['careers.sql','careers-available-jobs.sql']){
 }
 try{await db.exec(await readFile('tests/sql/careers-financial-reconciliation.sql','utf8'));}
 catch(e){throw new Error('careers-financial-reconciliation.sql '+e.message+' '+e.code+' '+e.where+' '+e.detail);}
-console.log('Careers SQL assertions passed against isolated PostgreSQL (PGlite).');
+await db.exec(await readFile('supabase/migrations/202611280004_careers_daily_inventory.sql','utf8'));
+await db.exec(await readFile('tests/sql/careers-daily-inventory.sql','utf8'));
+await db.exec(await readFile('tests/sql/careers-feed-source-diversity.sql','utf8'));
+console.log('Careers SQL and daily inventory assertions passed against isolated PostgreSQL (PGlite).');
+await db.exec(await readFile('supabase/migrations/202611280005_diamond_supply_rollup.sql','utf8'));
+await db.exec(`
+do $$
+declare
+  account uuid:='00000000-0000-4000-8000-000000000089';
+  receipt uuid:='00000000-0000-4000-8000-000000000090';
+  price bigint;
+  before_burns numeric;
+begin
+  insert into auth.users values(account);
+  insert into public.diamond_wallets(user_id,available_diamonds) values(account,100);
+  select registration_fee into price from careers_private.settings where id;
+  before_burns:=(public.get_public_diamond_totals()->>'careersDiamondsBurned')::numeric;
+  perform public.careers_save_profile(account,receipt,'{"name":"Isolated fixture"}',price,false);
+  perform public.careers_save_profile(account,receipt,'{"name":"Isolated fixture"}',price,false);
+  perform public.careers_save_profile(account,gen_random_uuid(),'{"name":"Free edit"}',0,false);
+  assert (select available_diamonds=100-price from public.diamond_wallets where user_id=account);
+  perform public.careers_change(account,'delete_profile','{}',false);
+  assert (public.get_public_diamond_totals()->>'careersDiamondsBurned')::numeric=before_burns+price;
+  assert (public.reconcile_diamond_supply()->>'matches')::boolean;
+end $$;`);
+console.log('Careers registration, replay, free edit and deletion reconcile through the new rollup.');
 await db.close();
 
 if(process.env.CAREERS_POSTGRES_BIN){
  const {testConcurrentBrowsing}=await import('../tests/helpers/careers-postgres.mjs');
- await testConcurrentBrowsing(process.env.CAREERS_POSTGRES_BIN,prelude,migrationSql);
+ await testConcurrentBrowsing(process.env.CAREERS_POSTGRES_BIN,prelude,[...migrationSql,...feedMigrations]);
 }

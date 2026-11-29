@@ -51,7 +51,7 @@ test('approved article and timeline contain all sections without forbidden econo
 });
 test('public document bypasses account component before private hooks mount', () => {
   const app=read('../src/components/App.tsx');
-  assert.match(app,/return \['\/roadmap', '\/treasury'\]\.includes\(pathname\) \? null : <AccountApp\/>/);
+  assert.match(app,/\['\/','\/roadmap','\/treasury'[^\]]*\]\.includes\(pathname\)[^\n]*\? <>\{children\}<\/> : <AccountApp/);
   assert.match(app,/Referrals<\/Button><Button onClick=\{\(\) => goto\('\/roadmap'\)\}/);
   assert.match(app,/Roadmap<\/Button><a className="btn" href="https:\/\/x.com\/AiearnChat"/);
   const nav=app.slice(app.indexOf('function MobileNav'),app.indexOf('function MobileNav')+1800);
@@ -81,7 +81,7 @@ test('article precedes timeline, statistics and contacts; canonical is productio
   assert.ok(page.indexOf('<ol')<page.indexOf('<SupplyDashboard/>'));
   assert.ok(page.indexOf('<SupplyDashboard/>')<page.indexOf('id="contact-title"'));
   assert.match(page,/canonical: 'https:\/\/aiearn.chat\/roadmap'/);
-  assert.match(page,/process.env.CONTEXT !== 'production'/);
+  assert.match(read('../src/middleware.ts'),/context !== 'production'[\s\S]*?X-Robots-Tag', 'noindex, nofollow'/);
 });
 test('public total includes burned supply from the reconciled database snapshot', () => {
   const result = validateSupply(snapshot({ lifetimeMinted:'4167',totalSupply:'3196',circulatingSupply:'2908',totalBurned:'971',stakedLocked:'288' }));

@@ -6,11 +6,12 @@ import { googleAuthConfig, googleAuthConfigStatus } from '@/lib/supabase/google-
 import { App } from '@/components/App';
 import { THEME_STORAGE_KEY } from '@/lib/theme';
 import './globals.css';
+import './blog/blog.css';
 import './account-overview.css';
 import '@/components/careers/careers.css';
 
-const title = 'AI EARN — Chat, Earn & Redeem Rewards';
-const description = 'Chat with AI, earn diamonds through eligible conversations, and redeem rewards in Solana USDC.';
+const title = 'AI EARN – AI-Powered Rewards Ecosystem';
+const description = 'Explore AI chat, prompt suggestions and career tools. Eligible AI conversations can earn rewards, with USDC redemption on Solana subject to withdrawal requirements.';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://aiearn.chat'),
@@ -32,7 +33,7 @@ export const metadata: Metadata = {
       url: '/opengraph-image',
       width: 1200,
       height: 630,
-      alt: 'AI EARN — Chat. Earn Diamonds. Redeem Rewards.',
+      alt: 'AI EARN — Chat with AI. Earn Rewards.',
     }],
   },
   twitter: {

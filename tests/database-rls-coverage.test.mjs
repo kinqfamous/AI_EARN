@@ -12,3 +12,14 @@ test('every public table created by migrations has RLS enabled', async () => {
   const lock = await readFile(new URL('../supabase/migrations/202611010007_lock_membership_plan_writes.sql', import.meta.url), 'utf8');
   assert.match(lock, /revoke all on table public\.membership_plans from public, anon, authenticated/i);
 });
+
+test('withdrawal recovery wrappers revoke inherited client execution', async () => {
+  const sql = await readFile(new URL('../supabase/migrations/202611270004_withdrawal_admin_rpc_grants.sql', import.meta.url), 'utf8');
+  const revoke = sql.match(/revoke execute on function\s+([\s\S]+?)\s+from public, anon, authenticated;/i);
+  assert.ok(revoke, 'revoke execution from PUBLIC and both application client roles');
+  assert.deepEqual([...revoke[1].matchAll(/public\.\w+\([^)]*\)/g)].map(([signature]) => signature), [
+    'public.admin_retry_withdrawal_payout(uuid, uuid, text)',
+    'public.admin_refund_withdrawal(uuid, uuid, text)',
+    'public.admin_confirm_withdrawal_absent(uuid, uuid, text, text)',
+  ]);
+});

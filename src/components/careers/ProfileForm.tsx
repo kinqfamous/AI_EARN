@@ -1,9 +1,9 @@
 'use client';
-import {useState,type ReactNode} from 'react';
-import {careerLevels,qualifications,arrangements,employmentTypes,registeredProfile,type CareerProfile,type Preferences} from '@/lib/careers/schema';
+import {useId,useState,type FormEvent,type ReactNode} from 'react';
+import {careerLevels,qualifications,arrangements,employmentTypes,registeredProfile,requiresCareerCountry,type CareerProfile,type Preferences} from '@/lib/careers/schema';
 
 const split=(value:string)=>value.split(',').map(x=>x.trim()).filter(Boolean);
-const fields=['Personal information','Career background','Work experience','Education and qualifications','Skills and achievements','Employment preferences','Review and confirm'];
+const fields=['Professional information','Qualifications','Job preferences','Review and save'];
 type FieldProps={label:string;value:string;change:(value:string)=>void;type?:string;max?:number;multiline?:boolean;options?:readonly string[];required?:boolean;disabled?:boolean};
 export function Field({label,value,change,type='text',max=180,multiline=false,options,required,disabled}:FieldProps){
  return <label className="field">{label}{options?<select className="input" value={value} onChange={e=>change(e.target.value)} required={required} disabled={disabled}>
@@ -13,9 +13,16 @@ export function Field({label,value,change,type='text',max=180,multiline=false,op
 }
 function Tags({label,value,change,uppercase=false}:{label:string;value:string[];change:(value:string[])=>void;uppercase?:boolean}){
  const [draft,setDraft]=useState('');
- const add=()=>{change([...new Set([...value,...split(uppercase?draft.toUpperCase():draft)])].slice(0,30));setDraft('');};
- return <div><Field label={label} value={draft} change={setDraft} max={260}/>
-  <button type="button" className="btn" onClick={add} disabled={!draft.trim()}>Add</button>
+ const id=useId();
+ const add=()=>{
+  const entries=split(uppercase?draft.toUpperCase():draft).map(tag=>tag.slice(0,100));
+  change([...new Set([...value,...entries])].slice(0,30));
+  setDraft('');
+ };
+ return <div className="careers-tag-field"><label htmlFor={id}>{label}</label>
+  <div className="careers-actions"><input id={id} className="input" value={draft} onChange={event=>setDraft(event.target.value)} maxLength={260}
+   onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing){event.preventDefault();add();}}}/>
+   <button type="button" className="btn" onClick={add} disabled={!draft.trim()}>Add</button></div>
   <div className="careers-tags">{value.map(tag=><button key={tag} type="button" className="btn" aria-label={'Remove '+tag} onClick={()=>change(value.filter(x=>x!==tag))}>{tag} ×</button>)}</div>
  </div>;
 }
@@ -63,38 +70,108 @@ function Repeat({kind,records,change}:{kind:Records;records:Record<string,string
  </fieldset>)}
  <button type="button" className="btn" disabled={records.length>=limit} onClick={()=>change([...records,Object.fromEntries(entries.map(([key])=>[key,key==='current'?false:'']))])}>Add {label.toLowerCase()}</button></div>;
 }
-function values(value:unknown):ReactNode{
- if(Array.isArray(value))return value.length?<ul>{value.map((v,i)=><li key={i}>{values(v)}</li>)}</ul>:null;
- if(value&&typeof value==='object')return <dl>{Object.entries(value).filter(([,v])=>v!==''&&!(Array.isArray(v)&&!v.length)).map(([k,v])=><div key={k}><dt>{k.replace(/[A-Z]/g,m=>' '+m.toLowerCase())}</dt><dd>{values(v)}</dd></div>)}</dl>;
- return typeof value==='boolean'?(value?'Yes':'No'):String(value??'');
-}
-export function ProfileForm({profile,step,setStep,change,saveDraft,finish,fee,balance,busy,importControls}:{profile:CareerProfile;step:number;setStep:(step:number)=>void;change:(value:CareerProfile)=>void;saveDraft:(step:number)=>void;finish:()=>void;fee:number;balance:string;busy:boolean;importControls:ReactNode}){
- const [confirmed,setConfirmed]=useState(false);
- const set=<K extends keyof CareerProfile>(key:K,value:CareerProfile[K])=>change({...profile,[key]:value});
- const field=(key:keyof CareerProfile,label:string,max=180,multiline=false,options?:readonly string[])=><Field key={key} label={label} value={String(profile[key])} change={v=>change({...profile,[key]:key==='country'?v.toUpperCase():v})} max={max} multiline={multiline} options={options}/>;
- const repeat=(kind:Records)=><Repeat kind={kind} records={profile[kind]} change={v=>change({...profile,[kind]:v})}/>;
- const tags=(key:'skills'|'professionalSkills'|'softSkills'|'tools'|'awards'|'accomplishments',label:string)=><Tags label={label} value={profile[key]} change={v=>set(key,v)}/>;
- const check=registeredProfile.safeParse(profile);
- return <section className="card careers-panel">
-  <div className="careers-heading"><h2>{fields[step]}</h2><span>Step {step+1} of {fields.length}</span></div>
-  <progress max={fields.length} value={step+1} aria-label="Profile progress"/>
-  {step===0&&<>{importControls}<div className="careers-grid">{field('name','Full name')}{field('title','Professional title')}{field('email','Professional email',254)}{field('phone','Phone with country code (optional)',30)}{field('country','Country code (e.g. NG)',2)}{field('region','State or region')}{field('city','City')}{field('linkedin','LinkedIn URL (optional)',500)}{field('portfolio','Portfolio URL (optional)',500)}</div></>}
-  {step===1&&<div className="careers-grid">{field('level','Career level',180,false,careerLevels)}{field('industry','Industry')}<Field type="number" label="Years of relevant experience" value={String(profile.years)} change={v=>set('years',Number(v))}/>{field('background','Professional background',1600,true)}{field('objectives','Career objectives',1600,true)}</div>}
-  {step===2&&<><p>No formal work experience? Add internships, freelance work, volunteering, apprenticeships or projects, or continue with this step empty.</p>{repeat('experience')}</>}
-  {step===3&&<div className="careers-stack">{repeat('education')}{repeat('certifications')}</div>}
-  {step===4&&<div className="careers-stack"><div className="careers-grid">{tags('skills','Technical skills')}{tags('professionalSkills','Professional skills')}{tags('softSkills','Soft skills')}{tags('tools','Software and tools')}{tags('awards','Awards')}{tags('accomplishments','Accomplishments')}</div>{repeat('languages')}{repeat('projects')}</div>}
-  {step===5&&<PreferenceFields data={profile.preferences} change={v=>set('preferences',v)}/>}
-  {step===6&&<><div className="careers-actions">{fields.slice(0,-1).map((label,i)=><button key={label} type="button" className="btn" onClick={()=>{setConfirmed(false);setStep(i);}}>{label}</button>)}</div>
-   <div className="careers-review">{values(profile)}</div>
-   <p>{fee?fee+' Diamonds to register':'Free to save'} · {balance} Diamonds available</p>
-   {!check.success&&<p className="help">{check.error.issues[0]?.message}</p>}
-   <label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I reviewed my information and confirm {fee?'the registration charge':'these changes'}.</label>
-  </>}
-  <div className="careers-actions">
-   {step>0&&<button className="btn" type="button" disabled={busy} onClick={()=>{setConfirmed(false);setStep(step-1);}}>Back</button>}
-   <button className="btn" type="button" disabled={busy} onClick={()=>saveDraft(step)}>Save draft</button>
-   {step<6?<button className="btn btn-primary" type="button" disabled={busy} onClick={()=>saveDraft(step+1)}>Continue</button>:
-    <button className="btn btn-primary" type="button" disabled={busy||!confirmed||!check.success||Number(balance)<fee} onClick={finish}>{fee?'Register profile':'Save profile'}</button>}
+function ProfileDetails({profile,change,detailsOpen}:{profile:CareerProfile;change:(value:CareerProfile)=>void;detailsOpen:boolean}){
+ const field=(key:'email'|'phone'|'region'|'city'|'linkedin'|'portfolio'|'background'|'objectives'|'industry',label:string,max=180,multiline=false)=>
+  <Field key={key} label={label} value={profile[key]} change={value=>change({...profile,[key]:value})} max={max} multiline={multiline}/>;
+ return <details className="careers-disclosure" open={detailsOpen||undefined}>
+  <summary>Additional CV and matching information</summary>
+  <div className="careers-stack">
+   <div className="careers-grid">
+    {field('email','Professional email (optional)',254)}{field('phone','Phone with country code (optional)',30)}
+    {field('region','State or region')}{field('city','City')}{field('linkedin','LinkedIn URL',500)}
+    {field('portfolio','Portfolio URL',500)}{field('industry','Industry')}
+    <Field label="Years of relevant experience" type="number" value={String(profile.years)} change={value=>change({...profile,years:Number(value)})}/>
+    {field('background','Professional summary',1600,true)}{field('objectives','Career objectives',1600,true)}
+   </div>
+   {(Object.keys(schemas) as Records[]).map(kind=><Repeat key={kind} kind={kind} records={profile[kind]} change={values=>change({...profile,[kind]:values})}/>)}
+   <div className="careers-grid">
+    {(['professionalSkills','softSkills','tools','awards','accomplishments'] as const).map(key=><Tags key={key}
+     label={{professionalSkills:'Professional skills',softSkills:'Soft skills',tools:'Tools',awards:'Awards',accomplishments:'Accomplishments'}[key]}
+     value={profile[key]} change={values=>change({...profile,[key]:values})}/>)}
+   </div>
+   <PreferenceFields data={profile.preferences} change={preferences=>change({...profile,preferences})}/>
   </div>
+ </details>;
+}
+
+export function ProfileForm({profile,step,setStep,change,saveDraft,finish,fee,balance,busy,importControls,editing,detailsOpen}:{profile:CareerProfile;step:number;setStep:(step:number)=>void;change:(value:CareerProfile)=>void;saveDraft:()=>void;finish:()=>void;fee:number;balance:string;busy:boolean;importControls:ReactNode;editing:boolean;detailsOpen:boolean}){
+ const [validation,setValidation]=useState('');
+ const set=<K extends keyof CareerProfile>(key:K,value:CareerProfile[K])=>change({...profile,[key]:value});
+ const pref=<K extends keyof Preferences>(key:K,value:Preferences[K])=>set('preferences',{...profile.preferences,[key]:value});
+ const education=profile.education[0];
+ const educationField=(key:'qualification'|'field',value:string)=>set('education',[
+  {...(education??{qualification:'',institution:'',field:'',start:'',end:'',graduationYear:'',current:false,achievements:''}),[key]:value},
+  ...profile.education.slice(1),
+ ]);
+ const selectedArrangement=profile.preferences.arrangements.length===1?profile.preferences.arrangements[0]:'any';
+ const selectedType=profile.preferences.types.length===1?profile.preferences.types[0]:'any';
+ const countryNeeded=requiresCareerCountry(profile);
+ const valid=registeredProfile.safeParse(profile);
+ const heading=useId();
+ const go=(next:number)=>{
+  setValidation('');
+  setStep(next);
+  requestAnimationFrame(()=>document.getElementById(heading)?.focus());
+ };
+ const submit=(event:FormEvent)=>{
+  event.preventDefault();
+  if(step===0&&!(profile.name.trim()&&profile.title.trim()&&profile.level)){setValidation('Enter your name, professional title and experience level.');return;}
+  if(step===2&&countryNeeded&&!/^[A-Z]{2}$/.test(profile.country)){setValidation('Enter a two-letter country code for local or hybrid work.');return;}
+  if(step<3){go(step+1);return;}
+  if(!valid.success){setValidation(valid.error.issues[0]?.message||'Review the profile fields.');return;}
+  finish();
+ };
+ return <section className="card careers-panel careers-form">
+  <div className="careers-heading"><h2 id={heading} tabIndex={-1}>{editing?'Edit Career Profile':'Create your Career Profile'}</h2><span>Step {step+1} of {fields.length}</span></div>
+  <progress max={fields.length} value={step+1} aria-label="Profile progress"/>
+  <h3>{fields[step]}</h3>
+  {step===0&&importControls}
+  <form className="careers-stack" onSubmit={submit}>
+   {step===0&&<div className="careers-grid">
+    <Field label="Full name" value={profile.name} change={value=>set('name',value)} required/>
+    <Field label="Profession or desired job title" value={profile.title} change={value=>set('title',value)} required/>
+    <Field label="Experience level" value={profile.level} change={value=>set('level',value as CareerProfile['level'])} options={careerLevels} required/>
+    <Tags label="Skills (optional, comma separated)" value={profile.skills} change={value=>set('skills',value)}/>
+   </div>}
+   {step===1&&<div className="careers-stack">
+    <div className="careers-grid">
+     <Field label="Highest qualification (optional)" value={education?.qualification||''} options={qualifications} change={value=>educationField('qualification',value)}/>
+     <Field label="Field of study (optional)" value={education?.field||''} change={value=>educationField('field',value)}/>
+    </div>
+    <details className="careers-disclosure"><summary>Certifications and previous work (optional)</summary>
+     <Repeat kind="certifications" records={profile.certifications} change={value=>set('certifications',value as CareerProfile['certifications'])}/>
+     <Repeat kind="experience" records={profile.experience} change={value=>set('experience',value as CareerProfile['experience'])}/>
+    </details>
+   </div>}
+   {step===2&&<div className="careers-grid">
+    <label className="field">Work arrangement<select className="input" value={selectedArrangement} onChange={event=>{
+     const value=event.target.value;
+     pref('arrangements',value==='any'?[...arrangements]:[value as Preferences['arrangements'][number]]);
+    }}><option value="any">Any</option><option value="on-site">Local</option><option value="remote">Remote</option><option value="hybrid">Hybrid</option></select></label>
+    <Field label="Employment type" value={selectedType} options={['any',...employmentTypes]} change={value=>pref('types',!value||value==='any'?[]:[value as Preferences['types'][number]])}/>
+    <Field label={countryNeeded?'Country code (e.g. NG)':'Country code (optional, e.g. NG)'} value={profile.country} change={value=>set('country',value.toUpperCase())} max={2} required={countryNeeded}/>
+    <Tags label="Preferred job locations (optional)" value={profile.preferences.cities} change={value=>pref('cities',value)}/>
+   </div>}
+   {step===3&&<>
+    <dl className="careers-review-summary">
+     <div><dt>Name</dt><dd>{profile.name}</dd></div><div><dt>Profession</dt><dd>{profile.title}</dd></div>
+     <div><dt>Experience</dt><dd>{profile.level}</dd></div>
+     {profile.skills.length>0&&<div><dt>Skills</dt><dd>{profile.skills.join(', ')}</dd></div>}
+     {education?.qualification&&<div><dt>Qualification</dt><dd>{education.qualification}</dd></div>}
+     {profile.country&&<div><dt>Country</dt><dd>{profile.country}</dd></div>}
+     <div><dt>Work arrangement</dt><dd>{selectedArrangement==='on-site'?'Local':selectedArrangement}</dd></div>
+     <div><dt>Employment type</dt><dd>{selectedType}</dd></div>
+    </dl>
+    {editing&&<ProfileDetails profile={profile} change={change} detailsOpen={detailsOpen}/>}
+    <p role="status">{fee?`${fee} Diamonds on successful registration`:'Free to save'} · {balance} Diamonds available</p>
+    {Number(balance)<fee&&<p role="alert">You do not have enough available Diamonds to register.</p>}
+   </>}
+   {validation&&<p className="error" role="alert">{validation}</p>}
+   <div className="careers-actions careers-form-actions">
+    {step>0&&<button className="btn" type="button" disabled={busy} onClick={()=>go(step-1)}>Back</button>}
+    <button className="btn" type="button" disabled={busy} onClick={saveDraft}>Save draft</button>
+    <button className="btn btn-primary" type="submit" disabled={busy||step===3&&Number(balance)<fee}>{busy?'Saving…':step<3?'Continue':editing?'Save profile':'Register profile'}</button>
+   </div>
+  </form>
  </section>;
 }

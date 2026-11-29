@@ -1,4 +1,4 @@
-export const config = { schedule: '* * * * *' };
+export const config = { schedule: '*/5 * * * *' };
 
 export default async function sendEmailsScheduled() {
   const startedAt = Date.now();

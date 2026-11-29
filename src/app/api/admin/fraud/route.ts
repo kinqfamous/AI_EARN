@@ -69,13 +69,18 @@ export async function POST(request: Request) {
       const users = await adminRpc<Array<{ user_id: string }>>('fraud_account_batch', {
         p_actor_id: context.userId, p_after: body.after || null, p_limit: 25,
       });
-      let inspected = 0;
+      let inspected = 0, ruleMatches = 0, newRuleAlerts = 0, ruleErrors = 0, missingRuleCoverage = 0;
       for (const row of users) {
         if (!fraudUserId.test(row.user_id)) throw new Error('Invalid account batch result');
-        await inspectFraud(row.user_id, context.userId);
+        const { result } = await inspectFraud(row.user_id, context.userId);
+        if (result.rules) {
+          ruleMatches += result.rules.matches;
+          newRuleAlerts += result.rules.alerts;
+          ruleErrors += result.rules.errors.length;
+        } else missingRuleCoverage++;
         inspected++;
       }
-      return Response.json({ inspected, lastUserId: users.at(-1)?.user_id ?? body.after ?? null, done: users.length < 25 }, { headers });
+      return Response.json({ inspected, ruleMatches, newRuleAlerts, ruleErrors, missingRuleCoverage, lastUserId: users.at(-1)?.user_id ?? body.after ?? null, done: users.length < 25 }, { headers });
     }
     if (body.action === 'review' && typeof body.caseId === 'string' && fraudUserId.test(body.caseId)
       && typeof body.status === 'string' && ['under_review', 'dismissed', 'escalated', 'resolved'].includes(body.status)

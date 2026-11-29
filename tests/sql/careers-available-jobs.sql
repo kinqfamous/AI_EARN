@@ -28,7 +28,7 @@ begin
   assert public.careers_available_jobs(empty_user,true,true)->>'allowance'='2';
   perform public.careers_admin(admin_user,cfg||'{"state":"live","jooble_enabled":true,"himalayas_enabled":true}', 'Enable fixture Careers');
 
-  -- An empty feed is snapshotted for the UTC day and never filled by a later refresh.
+  -- An empty feed snapshots the allowance but leaves every slot unused.
   result:=public.careers_available_jobs(empty_user,false,true);
   assert jsonb_array_length(result->'jobs')=0;
   assert public.careers_available_jobs(empty_user,false,true)->'jobs'='[]'::jsonb;
@@ -48,6 +48,15 @@ begin
   assert result @> '{"new":18,"duplicates":1,"expired":1,"rejected":1}';
   assert (select count(*) from public.admin_audit_logs where action_type like 'careers_inventory_refresh_%')=2;
   assert public.careers_public()->>'availableInventory'='18';
+  assert public.careers_public()->>'scans'='0';
+  result:=public.careers_available_jobs(empty_user,false,true);
+  assert result @> '{"used":2,"allowance":2,"remaining":0}';
+  assert jsonb_array_length(result->'jobs')=2;
+  assert result=public.careers_available_jobs(empty_user,false,true);
+  assert not has_function_privilege('authenticated','public.careers_stock_himalayas(jsonb)','execute');
+  assert public.careers_stock_himalayas(jsonb_build_array(jsonb_build_object('fingerprint',repeat('e',64),'job',
+    '{"provider":"himalayas","id":"unmatched","title":"Nurse","company":"Fixture hospital","url":"https://himalayas.app/fixture/unmatched","expiresAt":"2099-01-01T00:00:00Z"}'::jsonb)))=1;
+  assert public.careers_public()->>'availableInventory'='19';
   assert public.careers_public()->>'scans'='0';
   execute 'update careers_private.available_refresh set until_at=now()-interval ''1 second'' where id=true';
   result:=public.careers_available_refresh(admin_user,'jooble','NG','Developer','Fixture local refresh');

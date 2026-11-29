@@ -11,6 +11,7 @@ export type AvailableJob={fingerprint:string;job:Job;status:'discovered'|'saved'
 type BrowseResult={enabled:false}|{enabled:true;tier:string;allowance:number;paidAllowance:number;used:number;remaining:number;jobs:AvailableJob[]};
 const dailyResults=new Map<string,{result:BrowseResult;expiresAt:number}>();
 const utcDay=()=>new Date().toISOString().slice(0,10);
+const isCurrent=(item:AvailableJob)=>!item.job.unavailable&&[item.job.availableUntil,item.job.expiresAt].every(expiry=>!expiry||Date.parse(expiry)>Date.now());
 const utcDayEnd=()=>{const next=new Date();next.setUTCHours(24,0,0,0);return next.getTime();};
 
 export function updateAvailableJobCache(fingerprint:string,status:AvailableJob['status'],notes:string){
@@ -28,11 +29,11 @@ export function AvailableJobs({renderJob,active=true}:{renderJob:(item:Available
  const pending=useRef(false);
  const [loadedDay,setLoadedDay]=useState('');
  const userId=getAuthSession()?.user?.id||'';
- const load=useCallback(async()=>{
+ const load=useCallback(async(force=false)=>{
   if(pending.current)return;
   const today=utcDay(),key=userId+':'+today,cached=dailyResults.get(key);
-  if(cached&&cached.expiresAt>Date.now()){
-   setResult(cached.result);setLoadedDay(today);setError('');setBusy(false);return;
+  if(!force&&cached&&cached.expiresAt>Date.now()&&cached.result.enabled){
+   setResult({...cached.result,jobs:cached.result.jobs.filter(isCurrent)});setLoadedDay(today);setError('');setBusy(false);return;
   }
   pending.current=true;
   setBusy(true);
@@ -44,17 +45,23 @@ export function AvailableJobs({renderJob,active=true}:{renderJob:(item:Available
     body:'{}',signal:deadlineSignal(REQUEST_DEADLINES.browserMutation),
    });
    if(response.status===401)throw new Error('Sign in again to browse jobs.');
-   if(!response.ok)throw new Error('Available Jobs could not be loaded. Please retry.');
+   if(!response.ok){
+    const failure=await response.json().catch(()=>null);
+    if(failure?.code==='CAREERS_DEPLOYMENT_DISABLED')throw new Error('Available Jobs is disabled in this deployment.');
+    throw new Error('Available Jobs could not be loaded. Please retry.');
+   }
    const next=await response.json() as BrowseResult;
    if(typeof next.enabled!=='boolean'||(next.enabled&&!Array.isArray(next.jobs)))throw new Error('Available Jobs could not be loaded. Please retry.');
    setResult(next);
-   if(next.enabled)dailyResults.set(key,{result:next,expiresAt:utcDayEnd()});
+   if(next.enabled&&next.jobs.length)dailyResults.set(key,{result:next,expiresAt:utcDayEnd()});
+   else dailyResults.delete(key);
    setLoadedDay(today);
   }catch(cause){setError(cause instanceof Error&&cause.name==='Error'?cause.message:'Available Jobs could not be loaded. Please retry.');}
   finally{pending.current=false;setBusy(false);}
  },[userId]);
  const today=utcDay();
- useEffect(()=>{if(active&&loadedDay!==today)void load();},[active,loadedDay,load,today]);
+ useEffect(()=>{if(active)void load();},[active,load,today]);
+ const visibleJobs=loadedDay===today&&result?.enabled?result.jobs.filter(isCurrent):[];
 
  if(result?.enabled===false)return null;
  return <section className="card careers-panel" aria-labelledby="available-jobs-heading">
@@ -63,13 +70,13 @@ export function AvailableJobs({renderJob,active=true}:{renderJob:(item:Available
   {!result&&busy&&<DiamondLoader mode="content" size="medium" message="Loading Available Jobs" accessibleLabel="Loading Available Jobs"/>}
   {error&&<div role="alert" className="error">{error} <button type="button" className="btn" disabled={busy} onClick={()=>void load()}>Retry</button></div>}
   {result?.enabled&&<>
-   <p>{result.tier} membership · {result.jobs.length} of up to {result.allowance} daily vacancies</p>
-   {!busy&&!error&&!result.jobs.length&&<p>No available jobs at the moment. Check back later for new opportunities.</p>}
-   {result.jobs.map(renderJob)}
+   <p>{result.tier} membership · {visibleJobs.length} of {result.allowance} daily vacancies · {result.remaining} remaining</p>
+   {!busy&&!error&&!visibleJobs.length&&<p>No new vacancies are available right now. Please check back later. <button type="button" className="btn" onClick={()=>void load(true)}>Check again</button></p>}
+   {visibleJobs.length>0&&<div className="careers-job-list">{visibleJobs.map(renderJob)}</div>}
    {result.remaining===0&&result.tier==='Free'&&result.paidAllowance>result.allowance&&<aside className="careers-coverage-message"><h3>Unlock More Job Opportunities</h3>
     <p>An active paid membership includes up to {result.paidAllowance} available jobs each day, free to browse.</p>
     <Link href="/premium" className="btn">Explore Membership</Link></aside>}
-   {result.jobs.length>0&&result.jobs.length<result.allowance&&!busy&&<p className="help">Showing all currently available vacancies within today’s selection. Check back later for new opportunities.</p>}
+   {visibleJobs.length>0&&visibleJobs.length<result.allowance&&!busy&&<p className="help">Showing all currently available vacancies within today’s selection. Check back later for new opportunities.</p>}
   </>}
  </section>;
 }

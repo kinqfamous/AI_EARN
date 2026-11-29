@@ -29,7 +29,7 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
     Module._resolveFilename = resolve;
     if (loader) require.extensions['.ts'] = loader;
     else delete require.extensions['.ts'];
-    for (const key of ['JOOBLE_NG_API_KEY', 'HIMALAYAS_API_KEY']) {
+    for (const key of ['JOOBLE_NG_API_KEY', 'HIMALAYAS_API_KEY', 'CAREERS_INVENTORY_DAILY_ENABLED', 'CAREERS_INVENTORY_SCHEDULER_SECRET']) {
       if (env[key] === undefined) delete process.env[key];
       else process.env[key] = env[key];
     }
@@ -47,6 +47,7 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
   let signedIn = true;
   let quotaAllowed = true;
   let adminError = null;
+  let claimed = false;
   let persistedSettings = { ...config };
   const stubs = {
     'server-only': {},
@@ -67,11 +68,20 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
           return { settings: persistedSettings, stats: { state: persistedSettings.state, registrations: 0 }, operations: [], providers: [], reviews: [] };
         }
         if (name === 'careers_available_jobs') return { enabled: true, jobs: [], remaining: 2 };
+        if (name === 'careers_daily_inventory_claim') {
+          if (claimed) return { skipped:'already_attempted' };
+          claimed=true;
+          return { lease, timeout:4500, day:'2026-11-28', providers:['jooble','himalayas'] };
+        }
+        if (name === 'careers_daily_inventory_result') return null;
         if (name === 'careers_available_refresh') {
+          if(args.p_actor===null)return { published:args.p_error?0:args.p_jobs.length };
+
           return args.p_lease ? { new: args.p_jobs?.length ?? 0 } : { lease, timeout: 4500 };
         }
         if (name === 'careers_begin') return { id: operation, state: 'reserved', lease };
         if (name === 'careers_provider_request') return { allowed: quotaAllowed };
+        if (name === 'careers_stock_himalayas') return args.p_jobs.length;
         if (name === 'careers_finish') return { id: operation, state: args.p_failed ? 'failed' : 'completed' };
         throw new Error('Unexpected RPC');
       },
@@ -101,21 +111,45 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
   const admin = require('../src/app/api/admin/careers/route.ts');
   const careers = require('../src/app/api/careers/route.ts');
   const browsing = require('../src/app/api/careers/available/route.ts');
+  const daily = require('../src/app/api/internal/careers-inventory/route.ts');
 
   const fetches = [];
+  let himalayasFailure;
+  let dailyMode = false;
+  const dailyTerms = [];
+  const dailyRemoteTerms = [];
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     const url = new URL(input);
     fetches.push(url.hostname);
     if (url.hostname === 'ng.jooble.org') {
       assert.equal(url.pathname, '/api/jooble-fixture-key');
       assert.equal(init.method, 'POST');
+      if(dailyMode){
+        const body=JSON.parse(init.body);
+        assert.equal(body.location,'Nigeria');
+        assert.equal(body.ResultOnPage,20);
+        dailyTerms.push(body.keywords);
+        return new Response(`{"jobs":[
+          {"id":6396957922987319850,"title":"Sales Representative","location":"Lagos","link":"https://ng.jooble.org/jdp/6396957922987319850"},
+          {"id":6396957922987319851,"title":"Logistics Coordinator","location":"Lagos","link":"https://ng.jooble.org/jdp/6396957922987319851"}
+        ]}`);
+      }
       return Response.json({ jobs: [{
         id: 5, title: 'Software developer', company: 'Example', location: 'Lagos',
         snippet: 'On-site role', link: 'https://ng.jooble.org/jdp/5', type: 'Full-time',
       }] });
     }
-    assert.equal(url.href, 'https://himalayas.app/jobs/api/search?q=software+developer&country=NG');
     assert.equal(new Headers(init.headers).get('Authorization'), process.env.HIMALAYAS_API_KEY ? 'Bearer himalayas-fixture-key' : null);
+    if(dailyMode){
+      if(url.pathname==='/jobs/api')return new Response(null,{status:401});
+      assert.equal(url.pathname,'/jobs/api/search');
+      const term=url.searchParams.get('q');
+      dailyRemoteTerms.push(term);
+      return Response.json({jobs:[{guid:term,title:term,companyName:'Remote Co',locationRestrictions:[],
+        applicationLink:`https://himalayas.app/companies/remote/jobs/${term.replaceAll(' ','-')}`}]});
+    }
+    assert.equal(url.href,'https://himalayas.app/jobs/api/search?q=software+developer&country=NG');
+    if (himalayasFailure) return new Response(null, { status: himalayasFailure });
     return Response.json({ jobs: [{
       guid: 'fixture', title: 'Software Developer', companyName: 'Remote Co', locationRestrictions: ['Nigeria'],
       applicationLink: 'https://himalayas.app/companies/remote/jobs/developer',
@@ -237,7 +271,9 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
   const before = calls.length;
   const unavailable = await scan();
   assert.equal(unavailable.status, 503);
-  assert.equal((await unavailable.json()).code, 'CAREERS_PROVIDERS_UNAVAILABLE');
+  assert.equal((await unavailable.json()).code, 'CAREERS_PROVIDER_KEY_MISSING');
+  providers.jooble = false;
+  assert.equal((await (await scan()).json()).code, 'CAREERS_PROVIDERS_DISABLED');
   assert.equal(calls.length, before);
   isTrustedOrigin = false;
   assert.equal((await scan()).status, 403);
@@ -251,6 +287,42 @@ test('Careers enables and runs both keyed providers through the paid scan lifecy
   }
   state = 'live';
   deploymentEnabled = false;
-  assert.equal((await (await scan()).json()).code, 'CAREERS_UNAVAILABLE');
+  assert.equal((await (await scan()).json()).code, 'CAREERS_DEPLOYMENT_DISABLED');
+  assert.equal((await (await browse()).json()).code, 'CAREERS_DEPLOYMENT_DISABLED');
   assert.equal(calls.length, before);
+
+  deploymentEnabled = true;
+  quotaAllowed = true;
+  providers.himalayas = true;
+  himalayasFailure = 401;
+  const rejected = await refresh();
+  assert.equal(rejected.status, 502);
+  assert.equal((await rejected.json()).code, 'CAREERS_PROVIDER_AUTH');
+  const failedScan = await scan();
+  assert.deepEqual(await failedScan.json(), { id: operation, state: 'failed', scanError: 'CAREERS_PROVIDER_AUTH' });
+  assert.equal(calls.at(-1).args.p_failed, true);
+
+  process.env.CAREERS_INVENTORY_DAILY_ENABLED='true';
+  process.env.JOOBLE_NG_API_KEY = 'jooble-fixture-key';
+  process.env.CAREERS_INVENTORY_SCHEDULER_SECRET='synthetic-careers-scheduler-secret';
+  const dailyRequest=secret=>new Request('https://aiearn.chat/api/internal/careers-inventory',{
+    method:'POST',headers:{'X-Careers-Scheduler-Secret':secret},
+  });
+  const beforeDaily=calls.length;
+  const beforeFetches=fetches.length;
+  assert.equal((await daily.POST(dailyRequest('invalid'))).status,401);
+  assert.equal(calls.length,beforeDaily);
+  dailyMode=true;
+  const run=await daily.POST(dailyRequest(process.env.CAREERS_INVENTORY_SCHEDULER_SECRET));
+  assert.deepEqual(await run.json(),{day:'2026-11-28',providers:2,published:4,publicationFailures:0});
+  assert.equal(fetches.length-beforeFetches,6);
+  assert.deepEqual(dailyTerms.sort(),['entry level','logistics','sales representative']);
+  assert.deepEqual(dailyRemoteTerms.sort(),['administrative assistant','sales']);
+  const joobleBatch=calls.find(({name,args})=>name==='careers_available_refresh'&&args.p_actor===null&&args.p_provider==='jooble');
+  assert.deepEqual(joobleBatch.args.p_jobs.map(({job})=>job.id),['6396957922987319850','6396957922987319851']);
+  assert.ok(calls.some(({name,args})=>name==='careers_daily_inventory_result'&&
+    args.p_provider==='himalayas'&&args.p_error==='CAREERS_PROVIDER_AUTH'));
+  const repeat=await daily.POST(dailyRequest(process.env.CAREERS_INVENTORY_SCHEDULER_SECRET));
+  assert.deepEqual(await repeat.json(),{skipped:'already_attempted'});
+  assert.equal(fetches.length-beforeFetches,6);
 });

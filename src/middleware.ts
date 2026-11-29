@@ -4,7 +4,7 @@ import { checkMutationOrigin } from '@/lib/security/request-origin';
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const scannerPaths = new Set(['/wp-admin/install.php', '/wp-login.php', '/xmlrpc.php']);
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   // Defense in depth for direct Next.js hosts or a missing static redirect.
   if (scannerPaths.has(request.nextUrl.pathname)) return new NextResponse('Not found.', {
     status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=300' },
@@ -47,15 +47,22 @@ export function middleware(request: NextRequest) {
     return NextResponse.json({ code: 'CROSS_ORIGIN_REQUEST_REJECTED' }, { status: 403, headers: { 'Cache-Control': 'no-store', ...correlationHeaders } });
   }
 
-  const response = isApiRequest
+  const blogRedirect = ['GET','HEAD'].includes(request.method) ? await resolveBlogRedirect(request.nextUrl.pathname) : null;
+  const response = blogRedirect
+    ? NextResponse.redirect(new URL('/blog/' + blogRedirect, request.url), 301)
+    : isApiRequest
     ? NextResponse.next({ request: { headers: forwardedHeaders } })
     : NextResponse.next();
   if (isApiRequest) response.headers.set('X-Correlation-ID', correlationId);
-  if (process.env.CONTEXT && process.env.CONTEXT !== 'production' && (request.nextUrl.pathname === '/roadmap' || request.nextUrl.pathname === '/careers' || request.nextUrl.pathname === '/prompts' || request.nextUrl.pathname.startsWith('/prompts/'))) {
+  const context = process.env.CONTEXT?.trim() || process.env.AI_EARN_OPERATIONS_BUILD_CONTEXT?.trim();
+  const host = request.headers.get('host')?.split(':',1)[0].toLowerCase().replace(/\.$/,'');
+  const isNetlifyAlias = host?.endsWith('.netlify.app') || request.nextUrl.hostname.endsWith('.netlify.app');
+  if ((context && context !== 'production') || isNetlifyAlias) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   }
   const googleAuthPage = request.nextUrl.pathname === '/auth/callback/google' || request.nextUrl.pathname === '/auth/onboarding';
-  if (googleAuthPage) {
+  const emailAction = ['/api/newsletter/confirm','/api/newsletter/preferences'].includes(request.nextUrl.pathname);
+  if (googleAuthPage || emailAction) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
     response.headers.set('Cache-Control', 'no-store');
   }
@@ -63,10 +70,26 @@ export function middleware(request: NextRequest) {
   const adminOperationsFrame = request.nextUrl.pathname === '/admin-operations-center/index.html';
   if (adminOperationsFrame) response.headers.set('Content-Security-Policy', "frame-ancestors 'self'");
   else response.headers.set('X-Frame-Options', 'DENY');
-  response.headers.set('Referrer-Policy', googleAuthPage ? 'no-referrer' : 'strict-origin-when-cross-origin');
+  response.headers.set('Referrer-Policy', googleAuthPage || emailAction ? 'no-referrer' : 'strict-origin-when-cross-origin');
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   if (request.nextUrl.protocol === 'https:') response.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   return response;
+}
+
+async function resolveBlogRedirect(path: string): Promise<string|null> {
+  const slug = /^\/blog\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(path)?.[1];
+  if (!slug || slug.length > 100) return null;
+  const base = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL)?.trim();
+  const key = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)?.trim();
+  if (!base || !key) return null;
+  try {
+    const response = await fetch(new URL('/rest/v1/rpc/blog_slug_redirect', base), {
+      method:'POST', headers:{apikey:key,'Content-Type':'application/json', ...(key.startsWith('sb_publishable_') ? {} : {Authorization:'Bearer '+key})},
+      body:JSON.stringify({p_slug:slug}), signal:AbortSignal.timeout(1600), cache:'no-store',
+    });
+    const target:unknown = response.ok ? await response.json() : null;
+    return typeof target === 'string' && target !== slug && target.length <= 100 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(target) ? target : null;
+  } catch { return null; }
 }
 
 export const config = {

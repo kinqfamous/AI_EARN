@@ -6,7 +6,7 @@ export async function extractPDF(file:File,maxBytes:number,maxPages:number) {
  if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw new Error('The selected file is not a valid PDF.');
  const {getDocument,GlobalWorkerOptions}=await import('pdfjs-dist');
  GlobalWorkerOptions.workerSrc='/careers-assets/pdfjs/pdf.worker.min.mjs';
- const task=getDocument({data:bytes,useSystemFonts:false,enableXfa:false,useWasm:false,cMapUrl:'/careers-assets/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/careers-assets/pdfjs/standard_fonts/'});
+ const task=getDocument({data:bytes,useSystemFonts:false,enableXfa:false,useWasm:false,stopAtErrors:true,cMapUrl:'/careers-assets/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/careers-assets/pdfjs/standard_fonts/'});
  try{
   const pdf=await task.promise;
   if(pdf.numPages>maxPages)throw new Error('This PDF exceeds the page limit.');

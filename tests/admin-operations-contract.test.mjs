@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const migration = readFileSync(new URL('../supabase/migrations/202611240001_admin_operations_center.sql', import.meta.url), 'utf8');
+const auditFix = readFileSync(new URL('../supabase/migrations/202611270002_admin_operations_audit_snapshot.sql', import.meta.url), 'utf8');
 const summaryRoute = readFileSync(new URL('../src/app/api/admin/operations/route.ts', import.meta.url), 'utf8');
 const recordsRoute = readFileSync(new URL('../src/app/api/admin/operations/records/route.ts', import.meta.url), 'utf8');
 const client = readFileSync(new URL('../public/admin-operations-center/live.js', import.meta.url), 'utf8');
@@ -38,7 +39,7 @@ test('policy drafts and scenarios remain browser-local with no live write client
 });
 
 test('financial reports preserve authoritative supply, reservation, payout, and referral rules', () => {
-  const snapshot = migration.match(/create or replace function public\.admin_operations_snapshot[\s\S]*?\$\$;/)?.[0] ?? '';
+  const snapshot = auditFix.match(/create or replace function public\.admin_operations_snapshot[\s\S]*?\$\$;/)?.[0] ?? '';
   assert.ok(snapshot, 'snapshot function should exist');
   assert.match(snapshot, /public\.get_public_diamond_totals\(\)/);
   assert.match(snapshot, /sum\(available_diamonds\)/);
@@ -53,4 +54,11 @@ test('financial reports preserve authoritative supply, reservation, payout, and 
   const users = migration.match(/create or replace function public\.admin_operations_users[\s\S]*?\$\$;/)?.[0] ?? '';
   assert.ok(users, 'user reporting function should exist');
   assert.doesNotMatch(users, /\binsert\s+into\b|\bupdate\s+[a-z_]+\s+set\b|\bdelete\s+from\b/i);
+});
+
+test('snapshot limits the combined audit events before aggregating', () => {
+  const audit = auditFix.match(/select coalesce\(jsonb_agg\(to_jsonb\(a\)[\s\S]*?into v_audit[\s\S]*?;/)?.[0];
+  assert.ok(audit);
+  assert.match(audit, /jsonb_agg\(to_jsonb\(a\) order by a\.created_at desc\)/);
+  assert.match(audit, /payment_review_audit where created_at>=v_since\s+order by created_at desc\s+limit 20\s+\) a;$/);
 });

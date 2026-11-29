@@ -1,0 +1,27 @@
+User-Agent: *
+Allow: /
+Allow: /roadmap
+Allow: /careers
+Allow: /branding/
+Disallow: /api/
+Disallow: /careers/workspace
+Disallow: /register
+Disallow: /login
+Disallow: /forgot-password
+Disallow: /verify-email
+Disallow: /auth/
+Disallow: /reset-password
+Disallow: /dashboard
+Disallow: /chat
+Disallow: /deposit
+Disallow: /withdraw
+Disallow: /rewards
+Disallow: /referrals
+Disallow: /leaderboard
+Disallow: /premium
+Disallow: /settings
+Disallow: /admin
+Disallow: /moderator
+
+Host: https://aiearn.chat
+Sitemap: https://aiearn.chat/sitemap.xml

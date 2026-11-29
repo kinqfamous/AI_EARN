@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { emptyCatalog, libraryEnabled, promptMaxOffset, promptPageSize, promptSlug, readCatalog } from './server';
 
-export const libraryDescription='Discover useful AI prompts for business, learning, careers, and creativity. Explore fresh AI-generated suggestions every day.';
+export const libraryDescription='Explore daily AI prompt suggestions for business, learning, careers, and creativity in the AI EARN Prompt Library.';
 export type PromptSearch = { q?: string | string[]; offset?: string | string[] };
 export function options(search:PromptSearch) {
   const query=typeof search.q==='string'?search.q.trim().slice(0,120):'';
@@ -12,8 +12,11 @@ export function options(search:PromptSearch) {
   return {query,offset};
 }
 export function promptMetadata(path:string,title:string,description:string,index:boolean):Metadata {
-  return {title:`${title} | AI EARN`,description,alternates:{canonical:path},
-    openGraph:{title,description,url:path,type:'website'},robots:{index,follow:true}};
+  const pageTitle=`${title} | AI EARN`;
+  return {title:pageTitle,description,alternates:{canonical:path},
+    openGraph:{title:pageTitle,description,url:path,type:'website',images:['/opengraph-image']},
+    twitter:{card:'summary_large_image',title:pageTitle,description,images:['/opengraph-image']},
+    robots:index?undefined:{index:false,follow:true}};
 }
 export async function catalogForPage({slug,query,offset}:{slug?:string;query:string;offset:number}) {
   if (!libraryEnabled() || (slug && !promptSlug.test(slug))) notFound();

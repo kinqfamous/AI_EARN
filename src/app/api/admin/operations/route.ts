@@ -1,5 +1,6 @@
 import { adminRpc, getManagementContext, isSuperAdmin, noStoreHeaders } from '@/lib/admin/auth';
 import { isOperationsReportingEnabled } from '@/lib/admin/operations-reporting';
+import { requestCorrelationId } from '@/lib/supabase/server-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,15 @@ export async function GET(request: Request) {
     return Response.json({ ...snapshot, role: context.role, days,
       subscriptionRevenue: revenue ?? { available: false, reason: 'Subscription revenue is available to super admins only.' } },
       { headers: noStoreHeaders() });
-  } catch {
-    return Response.json({ code: 'OPERATIONS_DATA_UNAVAILABLE' }, { status: 503, headers: noStoreHeaders() });
+  } catch (error) {
+    const requestId = requestCorrelationId(request);
+    const cause = error as { databaseCode?: unknown; status?: unknown } | null;
+    const databaseCode = typeof cause?.databaseCode === 'string' && /^[A-Z0-9]{5,8}$/.test(cause.databaseCode)
+      ? cause.databaseCode : undefined;
+    const databaseStatus = typeof cause?.status === 'number' ? cause.status : undefined;
+    console.error('[admin-operations-snapshot]', { requestId, databaseCode, databaseStatus });
+    return Response.json({ code: 'OPERATIONS_DATA_UNAVAILABLE', requestId }, {
+      status: 503, headers: { ...noStoreHeaders(), 'X-Correlation-ID': requestId },
+    });
   }
 }

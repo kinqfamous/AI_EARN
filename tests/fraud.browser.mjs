@@ -11,7 +11,7 @@ const ruleCaseId='88888888-8888-4888-8888-888888888888';
 records[21]={...records[21],id:ruleCaseId,user_id:null,kind:'rule',rule:'chat_reward_replay_v1',title:'Conflicting rewarded chat replay',severity:'high',score:75};
 const sharedCaseId='99999999-9999-4999-8999-999999999999';
 records[22]={...records[22],id:sharedCaseId,user_id:null,score:0,severity:'low'};
-const user={id:userId,email:'admin@example.invalid',email_confirmed_at:now,created_at:now,role:'authenticated',aud:'authenticated',user_metadata:{username:'fraud_reviewer'}};
+const user={id:userId,email:'admin@example.invalid',email_confirmed_at:now,created_at:now,role:'authenticated',aud:'authenticated',app_metadata:{provider:'email',providers:['email']},user_metadata:{username:'fraud_reviewer'}};
 const session={access_token:`${encode({alg:'HS256'})}.${encode({sub:userId,role:'authenticated',aal:'aal2',exp:Math.floor(Date.now()/1000)+3600})}.fixture`,refresh_token:'local-only',expires_at:Math.floor(Date.now()/1000)+3600,user};
 try {
   for (const width of [390,1280]) for (const role of ['super_admin','moderator']) {
@@ -22,7 +22,10 @@ try {
     const record=()=>({...records[0],status,version,assigned_to:assignedTo,updated_at:now});
     await context.route('**/*',route=>{
       const request=route.request(),url=new URL(request.url());
-      if(url.origin!==origin)return route.fulfill({json:url.pathname.endsWith('/user')?user:[],headers:{'access-control-allow-origin':'*'}});
+      if(url.pathname.startsWith('/auth/v1/')){
+        return route.fulfill({json:url.pathname.endsWith('/user')?user:session,headers:{'access-control-allow-origin':'*'}});
+      }
+      if(url.origin!==origin)return route.abort();
       if(!url.pathname.startsWith('/api/'))return route.continue();
       if(url.pathname==='/api/admin/access')return route.fulfill({json:{role,bootstrapAvailable:false,aal2:true}});
       if(url.pathname==='/api/admin/fraud'){
@@ -32,7 +35,7 @@ try {
           assert.ok(['inspect','review','assign','scan_batch'].includes(body.action));
           if(body.action==='review'){status=body.status;version++;}
           if(body.action==='assign'){assignedTo=body.reviewerId;version++;}
-          if(body.action==='scan_batch')return route.fulfill({json:{inspected:2,lastUserId:userId,done:true}});
+          if(body.action==='scan_batch')return route.fulfill({json:{inspected:2,ruleMatches:2,newRuleAlerts:1,ruleErrors:0,missingRuleCoverage:0,lastUserId:userId,done:true}});
           return route.fulfill({json:{mode:'monitoring_only'}});
         }
         if(url.searchParams.get('caseId')===sharedCaseId) return route.fulfill({json:{
@@ -85,7 +88,7 @@ try {
     assert.equal(await page.getByRole('button',{name:'Inspect account',exact:true}).count(),role==='super_admin'?1:0);
     if(role==='super_admin') {
       await page.getByRole('button',{name:'Inspect all user activity'}).click();
-      await page.getByRole('status').filter({hasText:'Inspected 2 accounts · scan complete'}).waitFor();
+      await page.getByRole('status').filter({hasText:'Inspected 2 accounts · scan complete · 2 independent rule matches · 1 new rule alerts'}).waitFor();
     }
     await page.getByRole('row').filter({has:page.getByRole('cell',{name:userId,exact:true})}).getByRole('button',{name:'Review evidence'}).click();
     await page.getByRole('heading',{name:`Investigation ${caseId}`,exact:true}).waitFor();

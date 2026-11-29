@@ -21,6 +21,10 @@ test('registration accepts a career without formal work and rejects private extr
  assert.equal(registeredProfile.safeParse({...profile,years:-1}).success,false);
  assert.equal(registeredProfile.safeParse({...profile,governmentId:'not collected'}).success,false);
  assert.equal(registeredProfile.safeParse({...profile,email:'broken'}).success,false);
+ assert.ok(registeredProfile.safeParse({...profile,email:'',country:''}).success);
+ assert.ok(registeredProfile.safeParse({...profile,education:[{...profile.education[0],
+  qualification:'Diploma',institution:'',field:'',start:'',end:'',graduationYear:'',current:false,achievements:''}]}).success);
+ assert.equal(registeredProfile.safeParse({...profile,country:'',preferences:{...profile.preferences,arrangements:['on-site']}}).success,false);
 });
 
 test('country and arrangement select only relevant providers',()=>{
@@ -35,6 +39,10 @@ test('normalizes official provider response shapes and rejects unsafe URLs',()=>
  const a=normalizeProviderJob('himalayas',himalayas), b=normalizeProviderJob('jooble',jooble);
  assert.deepEqual(a.countries,['NG']);assert.equal(a.arrangement,'remote');assert.equal(a.description,'Work with Python');
  assert.equal(b.arrangement,'on-site');assert.equal(b.publishedAt,null);
+ assert.equal(normalizeProviderJob('jooble',{...jooble,company:''}).company,'Company not listed');
+ const longList=normalizeProviderJob('himalayas',{...himalayas,locationRestrictions:[...Array(80).fill('Canada'),'Nigeria']});
+ assert.deepEqual(longList.countries,['CA','NG']);
+ assert.equal(normalizeProviderJob('himalayas',{...himalayas,locationRestrictions:[''] }),null);
  assert.equal(normalizeProviderJob('himalayas',{...himalayas,applicationLink:'https://example.com/job'}),null);
  assert.equal(normalizeProviderJob('jooble',{...jooble,link:'javascript:alert(1)'}),null);
  assert.equal(normalizeProviderJob('jooble',{...jooble,snippet:'Role information unknown'}).arrangement,null);
@@ -100,7 +108,7 @@ test('Careers workspace is isolated from dashboard fallback and availability scr
  assert.match(dashboard,/role="alert">\{error\}/);
  assert.match(dashboard,/disabled=\{busy\} onClick=\{\(\)=>void run\(\(\)=>refresh\(true\)\.then\(\(\)=>\{\}\)\)\}>Retry/);
  const unavailable=dashboard.indexOf('if(!data.available)');
- const tabs=dashboard.lastIndexOf('aria-label="Careers sections"');
+ const tabs=dashboard.lastIndexOf('{sectionNav}');
  assert.ok(unavailable>=0&&tabs>unavailable,'the workspace navigation must render only after availability is confirmed');
  assert.match(dashboard,/AI EARN Careers is coming soon/);
  assert.match(dashboard,/Careers is under maintenance/);
@@ -113,7 +121,7 @@ test('Careers workspace is isolated from dashboard fallback and availability scr
  assert.match(dashboard,/setCVDrafts\(current=>\(\{\.\.\.current,\[item\.id\]:cv\}\)\)/,'unsaved CV edits must survive section navigation');
  assert.match(dashboard,/careers-inline-loading/,'section changes must use a localized loading state after initial load');
  assert.match(dashboard,/AI EARN intelligently refines your professional information to create a tailored CV\. Review and personalize your CV before downloading\. Each successful generation costs \{data\.fees\.cv\} Diamonds\./);
- assert.match(dashboard,/Discover local and international remote job opportunities matching your qualifications, location and career preferences\./);
+ assert.match(dashboard,/Find jobs for \{discovered\.title\}/);
  assert.match(dashboard,/<strong>Local Jobs<\/strong>/);
  assert.match(dashboard,/<strong>International Remote Jobs<\/strong>/);
  assert.match(dashboard,/selectedProviders\.some\(provider=>Boolean\(data\?\.providers\[provider\]\)\)/,'scan availability follows the configured backend provider flags');
@@ -135,12 +143,12 @@ test('Available Jobs is an automatic profile-independent daily feed',()=>{
  const component=localFile('../src/components/careers/AvailableJobs.tsx');
  const route=localFile('../src/app/api/careers/available/route.ts');
  const migration=localFile('../supabase/migrations/202611260006_careers_daily_job_feed.sql');
- assert.match(component,/useEffect\(\(\)=>\{if\(active&&loadedDay!==today\)void load\(\);\}/);
+ assert.match(component,/useEffect\(\(\)=>\{if\(active\)void load\(\);\}/);
  assert.match(component,/dailyResults\.set\(key/);
  assert.match(component,/method:'POST'/);
  assert.doesNotMatch(component,/CareerProfile|profile\?|country|arrangement|employment type|Browse free jobs|categories/);
- assert.match(component,/No available jobs at the moment\. Check back later for new opportunities\./);
- assert.match(component,/result\.jobs\.map\(renderJob\)/);
+ assert.match(component,/No new vacancies are available right now\./);
+ assert.match(component,/visibleJobs\.map\(renderJob\)/);
  assert.match(route,/p_user:user,p_testing:testing,p_allocate:true/);
  assert.doesNotMatch(route,/p_country|p_category|p_term|p_arrangement|p_type|careerProfile|careers_read/);
  assert.match(migration,/available_selections/);

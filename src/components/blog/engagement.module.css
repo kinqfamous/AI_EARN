@@ -1,0 +1,24 @@
+.engagement{border-top:1px solid var(--line,#dedbd1);margin:2rem 0 1rem;padding:1.6rem 0;scroll-margin-top:5rem}
+.engagement h2{display:flex;align-items:center;gap:.6rem;margin:0 0 1rem}
+.engagement h3{font-size:1rem;margin:1.25rem 0 .6rem}
+.engagement p{margin:.85rem 0;line-height:1.6}
+.engagement a{color:inherit;font-weight:650;text-decoration:underline;text-underline-offset:.15em}
+.counter,.badge{border-radius:999px;font-size:.8rem;font-weight:650;line-height:1.2;background:#f6cf47;color:#27200d;padding:.25rem .55rem}
+.button,.primary{align-items:center;background:transparent;border:1px solid var(--line,#aaa);border-radius:.55rem;color:inherit;cursor:pointer;display:inline-flex;font:inherit;font-size:.875rem;font-weight:650;gap:.4rem;min-height:2.5rem;padding:.35rem .75rem}
+.primary{background:#f6cf47;color:#211c0b;border-color:#f6cf47}
+.button:disabled,.primary:disabled{cursor:progress;opacity:.6}
+.button[aria-pressed=true]{background:#f6cf47;color:#211c0b;border-color:#f6cf47}
+.actions{align-items:center;display:flex;flex-wrap:wrap;gap:.5rem 1rem}
+.actions button:not([class]){border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:.875rem;font-weight:600;padding:.4rem 0;text-decoration:underline;text-underline-offset:.15em}
+.form{border:1px solid var(--line,#aaa);border-radius:.65rem;padding:1rem;margin:1rem 0}
+.form label{display:grid;font-weight:650;gap:.5rem}
+.form textarea{background:transparent;border:1px solid var(--line,#aaa);border-radius:.45rem;color:inherit;font:inherit;font-weight:400;min-width:0;padding:.65rem;resize:vertical;width:100%}
+.form .actions{margin-top:.75rem}
+.commentList,.replies{list-style:none;margin:0;padding:0}
+.comment{border-top:1px solid var(--line,#dedbd1);min-width:0;padding:1rem 0}
+.commentMeta{align-items:center;display:flex;flex-wrap:wrap;font-size:.85rem;gap:.35rem .75rem;line-height:1.5}
+.commentText{overflow-wrap:anywhere;white-space:pre-wrap}
+.replies{border-inline-start:2px solid var(--line,#dedbd1);margin:.8rem 0 0 .3rem;padding-inline-start:1rem}
+.replies .comment:last-child{padding-bottom:.25rem}
+.engagement [role=alert]{font-weight:650}
+@media(max-width:520px){.replies{margin-inline-start:0;padding-inline-start:.75rem}.commentMeta{gap:.25rem .5rem}}

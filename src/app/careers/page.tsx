@@ -7,7 +7,7 @@ import styles from './public.module.css';
 
 const url='https://aiearn.chat/careers';
 const title='AI EARN Careers – AI CV Builder & Personalized Job Finder';
-const description='Discover local and international job opportunities matching your skills, qualifications and experience. Build professional CVs and manage your career with AI EARN.';
+const description='Explore AI-powered career tools for building a CV, finding local and remote jobs that fit your experience, and tracking applications privately.';
 export const metadata:Metadata={title,description,alternates:{canonical:url},
  openGraph:{title,description,url,type:'website',images:[{url:'/opengraph-image',alt:'AI EARN'}]},
  twitter:{card:'summary_large_image',title,description,images:['/opengraph-image']}};
@@ -32,7 +32,7 @@ export default async function CareersLanding(){
   <header className={styles.header}><Link href="/" className={styles.brand}>AI EARN</Link><nav aria-label="Careers"><a href="#how">How it works</a><a href="#pricing">Pricing</a><Link href={'/login?next='+destination}>Sign in</Link></nav></header>
   <section className={styles.hero}>
    <div><span>AI EARN CAREERS</span><h1>Your skills. Your future. Your opportunity.</h1>
-    <p>Build a professional CV, find opportunities that fit your experience, and track the applications you decide to make.</p>
+    <p>Use AI-powered career tools to build a CV, discover local and remote opportunities that fit your experience, and track your applications privately.</p>
     <div className={styles.actions}><Link href="/careers/workspace" className={styles.primary}>Open Careers <ArrowRight size={18}/></Link>
      <Link href={'/register?next='+destination} className={styles.secondary}>Create an account</Link></div>
     {!live&&<p className={styles.availability}>{stats?.state==='maintenance'?'Careers is under maintenance.':'Career registration and discovery are coming soon.'}</p>}

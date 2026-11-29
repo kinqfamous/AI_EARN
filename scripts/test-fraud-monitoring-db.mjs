@@ -485,6 +485,85 @@ try {
   pass('all activity and wallet outcomes match during monitoring schema outage');
   await db.exec('reset role');
   await db.exec('alter schema fraud_monitoring_outage rename to fraud_private');
+  const inspectQuietAccount = async (patched) => {
+    await db.exec('begin; reset role;');
+    try {
+      await sql(`insert into eligible_chat_earning_events(user_id,chat_request_id,eligible_diamonds,reward_reference,earned_at)
+        select ${q(user)},gen_random_uuid(),1,'manual cadence fixture',date_trunc('day',now())-d*interval '1 day'+interval '10 hours'+s*interval '2 seconds'
+        from generate_series(1,3) d cross join generate_series(0,6) s`);
+      await db.exec(`set local role service_role; ${service};`);
+      const before = await scalar(`select fraud_dashboard_page(${q(actor)},0)`);
+      const sample = await scalar(`select fraud_sample_activity(${q(user)},${q(actor)})`);
+      assert.equal(sample.accounts.length,1,'the account has no shared withdrawal destination');
+      const assessment = { mode:'monitoring_only', score:0, severity:'low', findings:[], accountIds:[user], sampledAt:sample.sampledAt };
+      const inspect = () => scalar(`select fraud_save_assessment(${q(actor)},${q(user)},${q(JSON.stringify(assessment))}::jsonb,
+        ${q(JSON.stringify(sample.events))}::jsonb,repeat('b',64))`);
+      const saved = await inspect();
+      const findings = await scalar(`select fraud_independent_page(${q(actor)},0)`);
+      if (!patched) {
+        assert.equal(saved.rules,undefined);
+        assert.equal(findings.totalCases,0,'old explicit inspection skipped independent committed rules');
+        return;
+      }
+      assert.deepEqual({ ...saved.rules, latestEvent: undefined }, { evaluated:6, matches:1, alerts:1, errors:[], latestEvent:undefined });
+      assert.deepEqual(findings.cases.map(row=>row.rule),['rewarded_conversation_cadence_v1']);
+      assert.equal(findings.unreadAlerts,before.unreadAlerts+1);
+      assert.deepEqual(findings.health,before.health,'manual inspection must not count as automatic monitoring');
+      const repeated = await inspect();
+      assert.equal(repeated.rules.matches,1);
+      assert.equal(repeated.rules.alerts,0);
+      await processSubject();
+      const automatic = await scalar(`select fraud_independent_page(${q(actor)},0)`);
+      assert.equal(automatic.totalCases,1);
+      assert.equal(automatic.unreadAlerts,findings.unreadAlerts);
+      assert.ok(automatic.health.activity.evaluatedEvents > (before.health.activity?.evaluatedEvents ?? 0));
+    } finally { await db.exec('rollback'); }
+  };
+  await inspectQuietAccount(false);
+  await db.exec('set role fraud_migration_runner');
+  await db.exec(readFileSync('supabase/migrations/202611270003_fraud_rule_inspection.sql','utf8'));
+  await db.exec('reset role');
+  for (const role of ['anon','authenticated','service_role']) {
+    assert.equal(await scalar(`select has_function_privilege(${q(role)},'fraud_private.evaluate_committed_rules(uuid)','execute')`),false);
+  }
+  await inspectQuietAccount(true);
+  await db.exec('begin; reset role;');
+  try {
+    const asynchronous = randomUUID(), unrelated = randomUUID(), unequal = randomUUID();
+    for (const [id, label] of [[asynchronous,'asynchronous'],[unrelated,'unrelated'],[unequal,'unequal']]) {
+      await sql(`insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data)
+        values(${q(id)},${q(label+'@example.invalid')},now(),${q(JSON.stringify({username:label+'_fixture', terms_version:'2026-10-30', terms_accepted:true}))})`);
+    }
+    await sql(`insert into referral_relationships(referrer_user_id,referred_user_id,referral_code_used,attributed_at)
+      select ${q(actor)},referred,'fixture',now()-interval '35 days'
+      from unnest(array[${q(user)},${q(moderator)},${q(asynchronous)},${q(unequal)}]::uuid[]) referred`);
+    await sql(`insert into eligible_chat_earning_events(user_id,chat_request_id,eligible_diamonds,reward_reference,earned_at)
+      select a.id,gen_random_uuid(),10+s+a.reward_offset,'coordination fixture',
+       (date_trunc('day',now() at time zone 'UTC') at time zone 'UTC')-d*interval '1 day'+interval '10 hours'
+       +s*interval '5 minutes'+a.delay*interval '1 second'
+      from (values (${q(user)}::uuid,0,0),(${q(moderator)}::uuid,2,0),(${q(asynchronous)}::uuid,120,0),(${q(unrelated)}::uuid,0,0),
+       (${q(unequal)}::uuid,0,50)) a(id,delay,reward_offset)
+      cross join generate_series(1,3) d cross join generate_series(0,2) s`);
+    await db.exec(`set local role service_role; ${service};`);
+    const result = await scalar(save());
+    assert.equal(result.rules.alerts,1);
+    assert.deepEqual(result.rules.errors,[]);
+    const page = await scalar(`select fraud_independent_page(${q(actor)},0)`);
+    assert.equal(page.totalCases,1);
+    assert.equal(page.cases[0].rule,'coordinated_referral_rewards_v1');
+    const details = await scalar(`select fraud_case_details(${q(actor)},${q(page.cases[0].id)},0)`);
+    assert.deepEqual(details.case.assessment.accountIds.sort(),[user,moderator].sort());
+    assert.equal(details.case.assessment.findings[0].sourceIds.length,20);
+    await processSubject(moderator);
+    assert.equal((await scalar(`select fraud_independent_page(${q(actor)},0)`)).totalCases,1,'both accounts resolve to one case');
+    await processSubject(asynchronous);
+    await processSubject(unrelated);
+    await processSubject(unequal);
+    assert.equal((await scalar(`select fraud_independent_page(${q(actor)},0)`)).totalCases,1,'shared referrer or timing alone produces no case');
+  } finally { await db.exec('rollback'); }
+  pass('same-referrer accounts with synchronized equal rewards form one case; either signal alone is insufficient');
+  assert.deepEqual(await financialSnapshot(), beforeFinancial);
+  pass('manual inspection recovers a missed cadence finding without a shared destination or heartbeat, deduplicates alerts and preserves financial state');
   pass('all database isolation assertions completed; external Supabase Auth, Solana and browser behavior require staging verification');
   console.log(`${checks} PostgreSQL checks passed.`);
 } catch (error) { console.error(error.message, error.where || ''); process.exitCode = 1; } finally { await db.close(); }

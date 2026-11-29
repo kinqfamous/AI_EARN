@@ -225,7 +225,7 @@ export const commandSchema = z
   .object({
     action: z.string().min(1).max(40),
     id: z.string().uuid().nullable().optional(),
-    values: z.record(z.unknown()).default({}),
+    values: z.record(z.string(),z.unknown()).default({}),
   })
   .strict();
 /** Preview helper only. PostgreSQL independently calculates and locks financial quotes. */

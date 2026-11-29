@@ -76,6 +76,7 @@ export function DiamondFlipPage({ view = 'game', embedded = false }: { view?: 'g
  const fetching = useRef<{page:number;promise:Promise<FlipSnapshot>}|null>(null), fetchSequence = useRef(0);
  const inFlight = useRef(false), timer = useRef<ReturnType<typeof setTimeout>|null>(null), mounted = useRef(true);
  const confirmedFlipIds = useRef(new Set<string>());
+ const lastNotifiedResult = useRef<string|null>(null);
  const submitting = useRef<string|null>(null);
  const historyRequest = useRef(false), historyRequestSequence = useRef(0), historyController = useRef<AbortController|null>(null), historyRefreshQueued = useRef(false);
  const liquidityKey = useRef<{signature:string;key:string}|null>(null);
@@ -100,13 +101,13 @@ export function DiamondFlipPage({ view = 'game', embedded = false }: { view?: 'g
    setCheckMode(null);
    return true;
  },[]);
- const load = useCallback(async (fresh = false) => {
+ const load = useCallback(async (fresh = false, notifyWallet = true) => {
    if(!fresh && fetching.current?.page===page)return fetching.current.promise;
    const sequence=++fetchSequence.current;
    const promise=(async()=>{
    const next = await flipApi<FlipSnapshot>(`/api/diamond-flip?page=${page}`);
    if (!mounted.current||sequence!==fetchSequence.current) return next;
-   if (latest.current && latest.current.availableDiamonds !== next.availableDiamonds) window.dispatchEvent(new Event('diamond-wallet-changed'));
+   if (notifyWallet && latest.current && latest.current.availableDiamonds !== next.availableDiamonds) window.dispatchEvent(new Event('diamond-wallet-changed'));
    if(!preferenceDirty.current){setAuto(next.position.autoReinvest);preferenceBase.current=next.position.preferenceRevision;}
    else if(preferenceBase.current!==next.position.preferenceRevision){setPreferenceConflict(true);}
    latest.current = next;
@@ -238,10 +239,11 @@ export function DiamondFlipPage({ view = 'game', embedded = false }: { view?: 'g
  },[pending,checkMode,resolveRound,submitRound]);
 
  useEffect(() => {
-  if (!result) return;
+  if (!result || lastNotifiedResult.current === result.id) return;
+  lastNotifiedResult.current = result.id;
   window.dispatchEvent(new Event('diamond-flip-result-confirmed'));
   window.dispatchEvent(new Event('diamond-wallet-changed'));
-  void load(true).catch(() => {});
+  void load(true, false).catch(() => {});
  },[result,load]);
  useEffect(() => {
   if (result && !animating) clearPending(result.id);
@@ -278,10 +280,11 @@ export function DiamondFlipPage({ view = 'game', embedded = false }: { view?: 'g
   const onConfirmed=()=>{if(document.visibilityState==='visible')void loadRecentHistory(1,true);};
   document.addEventListener('visibilitychange',onVisibility);
   window.addEventListener('diamond-flip-result-confirmed',onConfirmed);
-  const hasPending=Boolean(historyPages[historyPage]?.results.some(row=>row.status==='accepted'));
+  const activelyCheckedId=checkMode ? pending?.id : undefined;
+  const hasPending=Boolean(historyPages[historyPage]?.results.some(row=>row.status==='accepted' && row.id!==activelyCheckedId));
   const interval=hasPending?setInterval(()=>{if(document.visibilityState==='visible')void loadRecentHistory(historyPage,true);},15000):null;
   return()=>{if(interval)clearInterval(interval);document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('diamond-flip-result-confirmed',onConfirmed);};
- },[historyOpen,historyPage,historyPages,loadRecentHistory,view]);
+ },[checkMode,historyOpen,historyPage,historyPages,loadRecentHistory,pending?.id,view]);
  useEffect(()=>()=>{historyController.current?.abort();historyRequestSequence.current++;},[]);
  const visibleHistory=historyPages[historyPage]?.results||[];
  const currentHistoryPage=historyPages[historyPage];
@@ -304,7 +307,7 @@ export function DiamondFlipPage({ view = 'game', embedded = false }: { view?: 'g
  const run=async(fn:()=>Promise<void>,refresh=true)=>{
   if(inFlight.current)return;
   inFlight.current=true;setBusy(true);setError('');setNotice('');
-  try{await fn();if(refresh)await load();window.dispatchEvent(new Event('diamond-wallet-changed'));}
+  try{await fn();if(refresh){window.dispatchEvent(new Event('diamond-wallet-changed'));await load(true,false);}}
   catch(e){setError(e instanceof Error?e.message:'Request failed');void load().catch(()=>{});}
   finally{inFlight.current=false;setBusy(false);}
  };
@@ -319,7 +322,7 @@ export function DiamondFlipPage({ view = 'game', embedded = false }: { view?: 'g
  const prepare=()=>void run(async()=>{
   const value=await flipPost<{id:string;commitment:string;protocol:'diamond-flip:v1'}>({action:'prepare'});
   setPrepared({...value,feeBps:data!.traderFeeBps});setConfirm('flip');
- });
+ },false);
  const beginFlip=()=>{if(!data?.termsAccepted){openTerms('flip');return;}void prepare();};
  const submitFlip = () => {
   if (!prepared || pendingFlipRef.current || submitting.current) return;
@@ -364,7 +367,6 @@ export function DiamondFlipPage({ view = 'game', embedded = false }: { view?: 'g
   try{await flipPost(payload);}catch(cause){if(cause instanceof FlipApiError&&cause.requestRejected){sessionStorage.removeItem(storageKey('diamond-flip-liquidity-v1'));setPendingLiquidity(null);liquidityKey.current=null;}throw cause;}
   if(action==='mode'){preferenceDirty.current=false;setPreferenceConflict(false);}
   sessionStorage.removeItem(storageKey('diamond-flip-liquidity-v1'));setPendingLiquidity(null);liquidityKey.current=null;setConfirm(null);
-  window.dispatchEvent(new Event('diamond-wallet-changed'));
   setNotice(action==='withdraw'?'Withdrawal reserved. Your 24-hour cooldown has started.':'Liquidity settings updated.');
  });
  const startDeposit=()=>{if(!data?.termsAccepted){openTerms('deposit');return;}setConfirm('deposit');};

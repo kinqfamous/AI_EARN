@@ -28,22 +28,23 @@ export function providerSelection(profile:CareerProfile,p:Preferences):Provider[
  return providers;
 }
 export const baselineWeights={skills:40,title:25,experience:15,location:15,education:5};
-export function rankJob(job:Job,profile:CareerProfile,p:Preferences,weights=baselineWeights,now=Date.now()) {
- if(job.unavailable||(job.expiresAt&&Date.parse(job.expiresAt)<=now))return null;
- if(job.arrangement&&!p.arrangements.includes(job.arrangement))return null;
- if(!job.arrangement)return null;
+export function rankJob(job:Job,profile:CareerProfile,p:Preferences,weights=baselineWeights,now=Date.now(),onExcluded?:(reason:'eligibility'|'qualification'|'relevance')=>void) {
+ const exclude=(reason:'eligibility'|'qualification'|'relevance')=>{onExcluded?.(reason);return null;};
+ if(job.unavailable||(job.expiresAt&&Date.parse(job.expiresAt)<=now))return exclude('eligibility');
+ if(job.arrangement&&!p.arrangements.includes(job.arrangement))return exclude('eligibility');
+ if(!job.arrangement)return exclude('eligibility');
  const countries=p.countries.length?p.countries:[profile.country];
  const requiredCountry=job.arrangement==='remote'?(p.relocate?countries:[profile.country]):countries;
- if(job.countries?.length&&!job.countries.some(c=>requiredCountry.includes(c)))return null;
- if(job.arrangement==='remote'&&p.international&&!job.worldwide&&!job.countries?.length)return null;
- if(job.authorization?.length&&!job.authorization.some(c=>p.authorization.includes(c))&&job.sponsorship===false)return null;
- if(p.sponsorship==='required'&&job.sponsorship===false)return null;
- if(job.type&&p.types.length&&!p.types.some(type=>normalize(type)===normalize(job.type)))return null;
+ if(job.countries?.length&&!job.countries.some(c=>requiredCountry.includes(c)))return exclude('eligibility');
+ if(job.arrangement==='remote'&&p.international&&!job.worldwide&&!job.countries?.length)return exclude('eligibility');
+ if(job.authorization?.length&&!job.authorization.some(c=>p.authorization.includes(c))&&job.sponsorship===false)return exclude('eligibility');
+ if(p.sponsorship==='required'&&job.sponsorship===false)return exclude('eligibility');
+ if(job.type&&p.types.length&&!p.types.some(type=>normalize(type)===normalize(job.type)))return exclude('eligibility');
  const skills=new Set([...profile.skills,...profile.professionalSkills,...profile.softSkills,...profile.tools].map(normalize));
- if(job.requiredSkills?.some(skill=>!skills.has(normalize(skill))))return null;
+ if(job.requiredSkills?.some(skill=>!skills.has(normalize(skill))))return exclude('qualification');
  const certifications=new Set(profile.certifications.map(x=>normalize(x.name)));
- if(job.certifications?.some(item=>!certifications.has(normalize(item))))return null;
- if(job.minimumYears!=null&&job.minimumYears>profile.years)return null;
+ if(job.certifications?.some(item=>!certifications.has(normalize(item))))return exclude('qualification');
+ if(job.minimumYears!=null&&job.minimumYears>profile.years)return exclude('qualification');
  const jobTitle=new Set(normalize(job.title).split(' '));
  const titles=[...p.titles,profile.title].filter(Boolean);
  const title=Math.max(0,...titles.map(t=>{
@@ -51,7 +52,7 @@ export function rankJob(job:Job,profile:CareerProfile,p:Preferences,weights=base
   return words.length?words.filter(w=>jobTitle.has(w)).length/words.length:0;
  }));
  const matched=[...new Set(job.skills.map(normalize))].filter(skill=>skills.has(skill));
- if(title<0.5&&matched.length<2)return null;
+ if(title<0.5&&matched.length<2)return exclude('relevance');
  const location=job.worldwide||Boolean(job.countries?.some(c=>requiredCountry.includes(c)))?1:0;
  const experience=job.minimumYears!=null?1:job.seniority?.some(s=>normalize(profile.level).includes(normalize(s)))?1:0;
  const education=job.education&&profile.education.some(x=>normalize(x.qualification)===normalize(job.education||''))?1:0;

@@ -11,7 +11,8 @@ const fields={
  pdf_bytes:'PDF file size limit (bytes)',pdf_pages:'PDF page limit',
 };
 type Settings=Record<keyof typeof fields,number>&{state:string;revision:number;limits:number[];jooble_enabled:boolean;himalayas_enabled:boolean;available_jobs_enabled?:boolean;available_free_limit?:number;available_paid_limit?:number};
-type Admin={inventoryRefresh?:{retrieved:number;stored:number;new:number;duplicates:number;expired:number;rejected:number;rejectionReasons:Record<string,number>};settings:Settings;stats:Record<string,unknown>;operations:{kind:string;state:string;count:number;burned:number|null}[]|null;
+type InventoryHealth={provider:string;valid:number;remote:number;local:number;expired:number;lastAttempt:string|null;lastSuccess:string|null;status:string;error:string|null};
+type Admin={inventory?:InventoryHealth[];inventoryRefresh?:{retrieved:number;normalized:number;new:number;duplicates:number;expired:number;rejected:number;rejectionReasons:Record<string,number>};settings:Settings;stats:Record<string,unknown>;operations:{kind:string;state:string;count:number;burned:number|null}[]|null;
  providers:{provider:string;day:string;requests:number;errors:number;elapsed_ms:number;cache_hits:number}[]|null;
  configuration:Record<'jooble'|'himalayas',{configured:boolean;keyRequired:boolean;apiKeyConfigured:boolean}>;
  reviews:{user_id:string;rating:number;body:string;consent:boolean;moderation:string}[]|null;
@@ -42,6 +43,7 @@ async function request(payload?:object):Promise<Admin>{
    CAREERS_PROVIDER_HTTP_ERROR:'The provider rejected the request. Review the provider request settings and server logs.',
    CAREERS_PROVIDER_RESPONSE_INVALID:'The provider response could not be parsed. The inventory was not updated.',
    CAREERS_PROVIDER_TIMEOUT:'The provider did not respond before the configured deadline.',
+   CAREERS_PROVIDER_DATABASE:'The database could not authorize the provider request. Check the Careers provider RPC and database logs.',
    CAREERS_PROVIDER_NETWORK:'The provider could not be reached. Check the server network and logs.',
    CAREERS_SETTINGS_CHANGED:'Another administrator changed these settings. Refresh before editing.',
    CAREERS_ADMIN_FORBIDDEN:'Supabase did not recognize this actor as a super-admin. Check the admin role record.',
@@ -64,7 +66,7 @@ export function CareersAdmin(){
  const [country,setCountry]=useState(''),[term,setTerm]=useState('');
  const load=async(payload?:object)=>{
   setBusy(true);setPhase(payload?'saving':'loading');setFresh(false);setError('');setNotice('');
-  try{const next=await request(payload);setData(next);setSettings(next.settings);setFresh(true);if(payload){setReason('');setNotice(next.inventoryRefresh?`Inventory refresh finished: ${next.inventoryRefresh.retrieved} retrieved, ${next.inventoryRefresh.stored} stored (${next.inventoryRefresh.new} new, ${next.inventoryRefresh.duplicates} duplicates), ${next.inventoryRefresh.expired} expired, ${next.inventoryRefresh.rejected} rejected${Object.keys(next.inventoryRefresh.rejectionReasons||{}).length?` · ${Object.entries(next.inventoryRefresh.rejectionReasons).map(([reason,count])=>`${reason.replaceAll('_',' ')}: ${count}`).join(', ')}`:''}.`:`Changes saved. Careers is now ${statusLabel(next.settings.state)} in the database.`);}}
+  try{const next=await request(payload);setData(previous=>({...next,inventory:next.inventory??previous?.inventory}));setSettings(next.settings);setFresh(true);if(payload){setReason('');setNotice(next.inventoryRefresh?`Inventory refresh finished: ${next.inventoryRefresh.retrieved} retrieved, ${next.inventoryRefresh.normalized} normalized, ${next.inventoryRefresh.new} new stored, ${next.inventoryRefresh.duplicates} duplicates, ${next.inventoryRefresh.expired} expired, ${next.inventoryRefresh.rejected} rejected${Object.keys(next.inventoryRefresh.rejectionReasons||{}).length?` · ${Object.entries(next.inventoryRefresh.rejectionReasons).map(([reason,count])=>`${reason.replaceAll('_',' ')}: ${count}`).join(', ')}`:''}.`:`Changes saved. Careers is now ${statusLabel(next.settings.state)} in the database.`);}}
   catch(cause){setError(cause instanceof Error?cause.message:'Careers administration is unavailable.');}
   finally{setBusy(false);setPhase(null);}
  };
@@ -106,6 +108,13 @@ export function CareersAdmin(){
      <p>Allowances reset at 00:00 UTC. Eligible inventory: {String(data.stats.availableInventory??'Unavailable')} vacancies.</p>
      <button type="button" className="btn btn-primary" disabled={!fresh||busy||reason.trim().length<8}
       onClick={()=>void load({settings,reason})}>Save Available Jobs settings</button>
+     <h3>Provider inventory</h3>
+     {data.inventory?.map(provider=><section key={provider.provider} className="careers-coverage-message">
+      <strong>{provider.provider==='jooble'?'Jooble Nigeria':'Himalayas'}</strong>
+      <p>{provider.valid} valid · {provider.local} local · {provider.remote} remote · {provider.expired} expired</p>
+      <p>Status {provider.status} · Last attempt {provider.lastAttempt?new Date(provider.lastAttempt).toLocaleString():'None'} · Last success {provider.lastSuccess?new Date(provider.lastSuccess).toLocaleString():'None'}</p>
+      {provider.error&&<p className="help">{provider.error.replace(/^CAREERS_/,'').replaceAll('_',' ').toLowerCase()}</p>}
+     </section>)}
      <h3>Refresh inventory</h3>
      <label className="field">Provider<select className="input" disabled={busy} value={refreshProvider}
       onChange={event=>setRefreshProvider(event.target.value==='jooble'?'jooble':'himalayas')}>

@@ -137,7 +137,9 @@ const activities = [
     configuration: { state: "active" },
   },
 ];
-async function setup(width = 1280, dark = false, role = "super_admin") {
+async function setup(width = 1280, dark = false, role = "super_admin", metadata = {}) {
+  const fixtureUser = { ...user, user_metadata: { ...user.user_metadata, ...metadata } };
+  const fixtureSession = { ...session, user: fixtureUser };
   const context = await browser.newContext({
     viewport: { width, height: 1000 },
     reducedMotion: "reduce",
@@ -148,7 +150,7 @@ async function setup(width = 1280, dark = false, role = "super_admin") {
       localStorage.setItem("aiearn-supabase-session", JSON.stringify(session));
       localStorage.setItem("aiearn-theme", dark ? "dark" : "light");
     },
-    { session, dark },
+    { session: fixtureSession, dark },
   );
   const state = {
     c: structuredClone(base),
@@ -163,7 +165,7 @@ async function setup(width = 1280, dark = false, role = "super_admin") {
       u = new URL(req.url());
     if (u.pathname.startsWith("/auth/v1/"))
       return route.fulfill({
-        json: u.pathname.endsWith("/user") ? user : session,
+        json: u.pathname.endsWith("/user") ? fixtureUser : fixtureSession,
         headers: { "access-control-allow-origin": "*" },
       });
     if (u.origin !== origin) return route.abort();

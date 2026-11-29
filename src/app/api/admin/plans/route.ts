@@ -63,8 +63,20 @@ export async function POST(request: Request) {
   try {
     const version = await adminSessionRpc<number>(context, 'admin_publish_membership_plan_version', { p_actor: context.userId, p_plan_id: body.planId, p_price_usdc: body.priceUsdc, p_daily_chat_limit: body.dailyChatLimit, p_diamonds_per_chat: body.diamondsPerChat, p_monthly_cap: body.monthlyCap, p_reason: body.reason });
     return Response.json({ version }, { headers: noStoreHeaders() });
-  } catch (error) { return Response.json({ code: error instanceof Error ? error.message : 'PLAN_SETTINGS_SAVE_FAILED' }, { status: 400, headers: noStoreHeaders() }); }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const code = planSettingsRejections.has(message) ? message : 'PLAN_SETTINGS_SAVE_FAILED';
+    return Response.json({ code }, { status: 400, headers: noStoreHeaders() });
+  }
 }
+
+const planSettingsRejections = new Set([
+  'Service role required',
+  'Super admin required',
+  'Free economics require a scheduled reward policy',
+  'Price publication cannot change reward settings',
+  'Invalid plan configuration or change reason',
+]);
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function policyFailure(error: unknown) {

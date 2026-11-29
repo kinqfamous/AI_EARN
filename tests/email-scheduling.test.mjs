@@ -37,7 +37,7 @@ test('scheduled Netlify invocations use a public project key plus the dedicated 
     return new Response('{}', { status: 200 });
   };
   try {
-    assert.equal(sendScheduleConfig.schedule, '* * * * *');
+    assert.equal(sendScheduleConfig.schedule, '*/5 * * * *');
     assert.equal(expireScheduleConfig.schedule, '0 * * * *');
     await sendSchedule();
     await expireSchedule();
@@ -66,7 +66,7 @@ test('Edge gateway JWT verification is disabled only for handlers that enforce t
 test('duplicate sender runs claim disjoint rows and use a stable Resend idempotency key', () => {
   assert.match(emailMigration, /for update skip locked/);
   assert.match(emailMigration, /event_key text not null unique/);
-  assert.match(senderSource, /rpc\/claim_email_outbox/);
+  assert.match(senderSource, /rpc\/claim_email_dispatch/);
   assert.match(senderSource, /Idempotency-Key.*aiearn-\$\{id\}/);
 });
 

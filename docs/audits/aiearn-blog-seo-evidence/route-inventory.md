@@ -1,0 +1,32 @@
+# Public and boundary routes · 29 November 2026
+
+Status is **production / isolated local**. Dash means no HTTP sample. N denotes private, no-store HTML where sampled. Complete metadata, status, headers and SSR anchors are in the [production HTTP](production-http.jsonl), [production HTML](production-metadata.jsonl), [local HTTP](local-http.json) and [local HTML](local-metadata.jsonl) snapshots. Local examples are synthetic.
+
+| Route | HTTP | Rendering and access | Crawl, canonical, metadata, sitemap and search purpose |
+|---|---|---|---|
+| / | 200 / 200 | SSR, anonymous | Allowed and index/follow, apex canonical. Specific title, description and social, four graph nodes. Both sitemaps. Feature entry point, Home navigation and footer links. N. |
+| /?ref=… | 200 / — | Same public SSR | Apex canonical without referral. Excluded variant. N. |
+| /blog | 200 generic shell / 200 blog | Live initial shell, local public SSR | Live homepage canonical and generic metadata, no H1 or article anchors. Local self-canonical, specific title, description, OG and RSS link. Only local sitemap and Home header/footer links. N. |
+| /blog/[slug] | missing example 200 shell / published fixture 200, missing 404 | Local SSR article with hydrated engagement | Own canonical, byline, H1, dates, BlogPosting, breadcrumb, social. Missing response 404/noindex. Public-only local sitemap, related and listing links. N. |
+| /blog/[old-slug] | — / 301 | Edge alias lookup, 308 fallback in page | Redirect excluded from sitemap. Preserves older references to retained articles. |
+| /blog/category/[slug] | — / 200 synthetic | Public SSR | Own canonical and tailored metadata. Two public articles required to index clean page. In local sitemap when eligible. N. |
+| /blog?q=…, ?category=…, ?page=… | — / 200 examples | SSR GET search/filter and pagination | Search/filter and empty out-of-range page noindex/follow, canonical base. Valid paginated pages use own canonicals and normal links. N. |
+| /blog/rss.xml | 200 HTML shell / 200 RSS | Public dynamic XML in local build | Local autodiscovery and footer link, 60-second shared cache. |
+| /blog/media/[id] | — / 200 public, 404 draft-only | Reference-gated private bucket proxy | Public crawl to cover when live; ETag and revalidation. Private preview separate. No image sitemap. |
+| Blog tag/author landings | unimplemented | Article tags and bylines only | No dedicated indexable routes. Avoid thin variants. |
+| /roadmap | 200 / 200 | Public SSR plus client stats | Index/follow and specific self-canonical metadata. No sampled JSON-LD. Both sitemap, linked from Home. N. Production trailing slash 308. |
+| /careers | 200 / 200 | Public SSR | Self-canonical, tailored OG and WebPage markup. Both sitemap, Home link. Career discovery intent. N. |
+| /careers/workspace | — / 200 shell | Auth app | Disallow and local noindex/nofollow. Excluded. Keep CVs, jobs and history private. N. |
+| /prompts, /prompts/[slug] | root 200, four categories listed / root 200, invalid slug 404 | Feature-gated public SSR data with hydrated app | Root canonical and tailored metadata. Slug handler covers categories and individual prompts. Query noindex. Sitemap and Home links when enabled. HTML N, backend short cache. Four live category URLs were listed. Attempts to open them via the search connector returned cache misses, so their HTTP status remains unverified. |
+| /treasury | 404 / 404 | Intentionally retired | Noindex, excluded. Homepage copy still refers to a viewable treasury page. |
+| /privacy-policy, /terms-of-service | both 200 / 200 | Public SSR | Own canonicals/title/description, shared social defaults. Crawlable from footer, omitted from both sitemaps. N. |
+| /premium | 200 shell / 200 shell | Auth membership app | Disallow. Generic root metadata in initial shell. Excluded. Consider a separate explanatory public page. N. |
+| /login, /register, /forgot-password, /verify-email, /reset-password, /auth/* | login 200 / named forms 200 | Auth shell/forms and callback only | Disallowed by applicable prefixes. Generic root canonical and absent explicit noindex on sampled historical forms. Google auth pages set noindex/no-store. Excluded. |
+| Account, games and management | — / 200 examples | /dashboard, /chat, /wallet, /deposit, /withdraw, /rewards, /referrals, /leaderboard, /settings, /earn-more/*, /admin/*, /moderator/*, maintenance | Login redirect after client startup for protected routes. Some robots gaps, including wallet and earn-more. Blog admin has explicit noindex. Private endpoints separately gate access. Excluded. |
+| Unknown app paths | — / 200 shell | Catch-all routing | Generic root metadata and no meaningful content. Soft-404 risk. Excluded. |
+| Public JSON collection | source only | /api/public/roadmap/{supply,ecosystem-stats}, /api/public/platform-info, /api/public/platform-wallet/balance, /api/plans, /api/careers, /api/prompts and selected public leaderboard endpoints subject to configuration | API paths disallowed. No document canonical or sitemap role. Cache/access vary by endpoint. Reporting evidence used the public HTML only. |
+| Consent, engagement and administration APIs | source and isolated tests | Newsletter signup/token actions, legacy consent, /api/blog/engagement and blog administration | API disallow. Consent token endpoints have noindex/no-referrer. Staff and session limits server-side. No sitemap. |
+| Robots, sitemap and assets | 200 for robots/sitemap in both | Guest discovery and rendering artifacts | Robots allows normal CSS, JS and media. Assets inherit specific static/CDN policies. Local OG image returned 200. |
+| Production Netlify alias and testing alias | both 200 / — | Both publicly reachable | Apex canonical, explicit homepage index/follow, no noindex header seen. Testing robots byte-identical to production. No sitemap entry for alias URLs. |
+
+Live sitemap parsed with eight unique HTTPS apex entries and no lastmod values. It contains Home, Roadmap, Careers, Prompt Library and four prompt categories. The [local sitemap](local-sitemap.xml) contains synthetic published entries and article/category lastmod, with missing and aliased URLs excluded. The [live sitemap](production-sitemap.xml) excludes the blog. Local Home links to Blog. Live Home does not. Home copy describes a viewable treasury page but direct access returns 404. No destructive crawl or authenticated work was performed. The two metadata files list all anchors captured in each sampled response.

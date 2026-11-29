@@ -6,7 +6,7 @@ const tags = z.array(text(100).min(1)).max(30);
 const link = text(500).refine(v => v === '' || /^https:\/\/[\w.-]+(?::\d+)?(?:[/?#]|$)/i.test(v));
 const date = text(10).refine(v => !v || /^\d{4}(-(?:0[1-9]|1[0-2]))?$/.test(v));
 const country = text(2).regex(/^[A-Z]{2}$/);
-export const careerLevels = ['Student','Fresh graduate','Entry-level professional','Mid-level professional','Senior professional','Executive or management','Career transition','Other'] as const;
+export const careerLevels = ['Student','No professional experience','Fresh graduate','Entry-level professional','Mid-level professional','Senior professional','Executive or management','Career transition','Other'] as const;
 export const qualifications = ['Secondary school','Vocational training','Diploma','OND','HND','Associate degree',"Bachelor's degree","Master's degree",'Doctorate','Other qualifications','No formal qualifications'] as const;
 export const arrangements = ['remote','hybrid','on-site'] as const;
 export const employmentTypes = ['full-time','part-time','contract','internship','freelance','volunteer','apprenticeship','project'] as const;
@@ -45,12 +45,17 @@ export function emptyProfile(email=''): CareerProfile {
    arrangements:[],types:[],relocate:false,international:false,authorization:[],sponsorship:'unspecified',salary:'',currency:'',period:'',availability:''}};
 }
 
-export const registeredProfile = careerProfile.refine(p=>Boolean(p.name && p.title && p.email && p.country && p.level), {
- message:'Enter your name, professional title, email, country and career level.',
-}).refine(p=>p.experience.every(x=>x.company&&x.title&&(!x.end||!x.start||x.end>=x.start)) &&
- p.education.every(x=>x.qualification&&(x.qualification==='No formal qualifications'||x.institution)) &&
- p.certifications.every(x=>x.name) && p.projects.every(x=>x.name) && p.languages.every(x=>x.language),
- {message:'Complete the required fields for each record or remove the empty record.'});
+export const requiresCareerCountry = (p: CareerProfile) =>
+ p.preferences.arrangements.length > 0 && !p.preferences.arrangements.includes('remote') &&
+ !p.preferences.countries.length;
+
+export const registeredProfile = careerProfile.refine(p=>Boolean(p.name && p.title && p.level), {
+ message:'Enter your name, professional title and experience level.',
+}).refine(p=>!requiresCareerCountry(p)||Boolean(p.country), {
+ message:'Enter a country for local or hybrid roles.',
+}).refine(p=>p.experience.every(x=>!x.end||!x.start||x.end>=x.start), {
+ message:'An employment end date cannot be before the start date.',
+});
 
 export const cvRecord = z.object({
  name:text().min(1), profession:text().min(1), template:z.enum(templates), language:z.enum(languages),

@@ -27,7 +27,7 @@ function loadTurnstile() {
   return scriptPromise;
 }
 
-export function TurnstileWidget({ onToken, onError, onExpired, onStatus, onRetry, resetKey, disabled = false }: { onToken: (token: string) => void; onError: (message: string) => void; onExpired: () => void; onStatus?: (status: TurnstileWidgetStatus) => void; onRetry: () => void; resetKey: number; disabled?: boolean }) {
+export function TurnstileWidget({ onToken, onError, onExpired, onStatus, onRetry, resetKey, disabled = false, action }: { onToken: (token: string) => void; onError: (message: string) => void; onExpired: () => void; onStatus?: (status: TurnstileWidgetStatus) => void; onRetry: () => void; resetKey: number; disabled?: boolean; action?: string }) {
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<TurnstileWidgetStatus>('loading');
   const container = useRef<HTMLDivElement>(null);
@@ -59,6 +59,7 @@ export function TurnstileWidget({ onToken, onError, onExpired, onStatus, onRetry
       setStatus('ready'); callbacks.current.onStatus?.('ready');
       widgetId = window.turnstile.render(container.current, {
         sitekey: siteKey,
+        ...(action ? { action } : {}),
         // Cloudflare's standard horizontal widget is 300 × 65px.
         size: 'normal',
         callback: (token: string) => {
@@ -86,7 +87,7 @@ export function TurnstileWidget({ onToken, onError, onExpired, onStatus, onRetry
       window.clearTimeout(expiryTimer);
       if (widgetId !== undefined && window.turnstile) window.turnstile.remove(widgetId);
     };
-  }, [resetKey]);
+  }, [resetKey, action]);
 
   return <div className="field turnstile-field"><label id="turnstile-label">Security verification</label>{loading && <small role="status">Loading security verification…</small>}<div id="turnstile-widget" className="turnstile-widget" ref={container} tabIndex={-1} aria-labelledby="turnstile-label" aria-live="polite"/>{(status === 'error' || status === 'expired') && <button type="button" className="subtle-link turnstile-retry" disabled={disabled} onClick={onRetry}>Retry security check</button>}</div>;
 }
