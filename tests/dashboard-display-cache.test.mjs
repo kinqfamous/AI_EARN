@@ -14,14 +14,16 @@ const { readDashboardSection, writeDashboardSection, clearDashboardDisplaySnapsh
 const { diamondSpinResultCopy } = await import('../src/lib/diamond-spin/result-display.ts');
 const userId = 'user-a';
 const verifiedAt = Date.now() - 1000;
-const midnight = Date.parse('2026-11-23T00:00:00Z');
+const midnight = Date.parse(`${new Date(verifiedAt).toISOString().slice(0, 10)}T00:00:00Z`) + 86_400_000;
 
 test('dashboard cache isolates accounts and expires daily data without removing balance or plans', () => {
   writeDashboardSection(userId, 'balance', { total: '173' }, verifiedAt);
   writeDashboardSection(userId, 'plans', { count: 0, validUntil: midnight + 3600000 }, verifiedAt);
   writeDashboardSection(userId, 'earned', { day: '2026-11-22', amount: 4 }, verifiedAt);
-  writeDashboardSection(userId, 'chat', { day: '2026-11-22', validUntil: midnight, used: 4, limit: 16, remaining: 12, budget: 20, policyActive: true }, verifiedAt);
-  assert.equal(readDashboardSection(userId, 'chat', midnight - 1)?.value.remaining, 12);
+  writeDashboardSection(userId, 'chat', { day: new Date(verifiedAt).toISOString().slice(0, 10), validUntil: midnight, used: 4, limit: 10, configuredLimit: 16, remaining: 6, budget: 20, rollingCapacity: 90, policyActive: true }, verifiedAt);
+  assert.equal(readDashboardSection(userId, 'chat', midnight - 1)?.value.remaining, 6);
+  assert.equal(readDashboardSection(userId, 'chat', midnight - 1)?.value.configuredLimit, 16);
+  assert.equal(readDashboardSection(userId, 'chat', midnight - 1)?.value.rollingCapacity, 90);
   assert.equal(readDashboardSection('user-b', 'balance', midnight), null);
   assert.equal(readDashboardSection(userId, 'chat', midnight), null);
   assert.equal(readDashboardSection(userId, 'earned', midnight), null);

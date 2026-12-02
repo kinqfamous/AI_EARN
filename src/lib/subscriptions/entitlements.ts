@@ -32,7 +32,11 @@ export type EntitlementSummary = {
   freeDailyChatLimit?: number;
   freeDailyDiamondBudget?: number;
   remainingRewardSlots?: number;
+  combinedChatRemaining?: number;
+  combinedChatLimit?: number;
+  rollingDiamondCapacityRemaining?: number;
   freeRollingCapReached?: boolean;
+  freeRemainingThirtyDayCapacity?: number;
   freeNextEligibleAt?: string | null;
   rewardReservationExpiresAt?: string | null;
   rewardPolicyNextAt?: string | null;

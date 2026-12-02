@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   title,
   description,
   icons: {
-    icon: [{ url: '/icon', type: 'image/png', sizes: '64x64' }],
+    icon: [{ url: '/favicon.ico', type: 'image/x-icon', sizes: '48x48' }],
     apple: [{ url: '/apple-icon', type: 'image/png', sizes: '180x180' }],
   },
   alternates: { canonical: '/' },

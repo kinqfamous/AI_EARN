@@ -25,8 +25,9 @@ test('active policy reads the paid-plan RPC shape and keeps the authoritative Fr
     const allowance = free({ activeSubscriptions, activeSubscriptionCount: activeSubscriptions.length, isFreeFallback: false,
       dailyChatLimit, dailyChats: 4, remainingRewardSlots: 6, dailyDiamondPotential: 12 });
     const { daily } = readChatAllowance(allowance, now, now);
-    assert.equal(daily.limit, dailyChatLimit);
-    assert.equal(daily.remaining, 6, 'remaining eligible slots can differ from the nominal limit minus usage');
+    assert.equal(daily.limit, 4 + 6);
+    assert.equal(daily.remaining, Math.min(dailyChatLimit - 4, 6), 'combined capacity is the smaller remaining allowance');
+    assert.equal(daily.configuredLimit, dailyChatLimit);
     assert.equal(daily.budget, 12);
     assert.throws(() => readChatAllowance({ ...allowance, remainingRewardSlots: undefined }, now, now), /INVALID_POLICY_ALLOWANCE/);
     assert.throws(() => readChatAllowance(allowance, now, Date.parse('2026-11-12T00:00:00Z')), /INVALID_CHAT_ALLOWANCE/);
@@ -50,9 +51,10 @@ test('daily exhaustion uses the authoritative active limit and usage', () => {
   assert.deepEqual(show(free()), { reason: 'daily', used: 7, limit: 7 });
   assert.deepEqual(show(free({ freeDailyChatLimit: 10, dailyChatLimit: 10, dailyChats: 10 })), { reason: 'daily', used: 10, limit: 10 });
 });
-test('rolling cap takes precedence over daily exhaustion and does not invent a reset', () => {
-  assert.deepEqual(show(free({ freeRollingCapReached: true, dailyChats: 3 })), { reason: 'rolling', used: 3, limit: 7 });
-  assert.equal(show(free({ freeRollingCapReached: true })).reason, 'rolling');
+test('rolling reward exhaustion blocks combined chats and includes the next eligibility estimate', () => {
+  assert.deepEqual(show(free({ freeRollingCapReached: true, dailyChats: 3, freeNextEligibleAt: '2026-11-12T00:00:00Z' })),
+    { reason: 'reward', used: 3, limit: 3, nextEligibleAt: '2026-11-12T00:00:00Z' });
+  assert.deepEqual(show(free({ freeRollingCapReached: true })), { reason: 'daily', used: 7, limit: 7 });
 });
 for (const planId of ['starter', 'basic', 'pro', 'business', 'elite']) {
   test(`${planId} subscriber is excluded even with an exhausted inherited Free bucket`, () => {
@@ -86,8 +88,8 @@ test('malformed or incomplete authoritative eligibility cannot trigger the promo
     { activeSubscriptionCount: 0, activeSubscriptions: [{ planId: 'starter' }] },
     { activeSubscriptionCount: 1 }, { isFreeFallback: false }, { dailyChats: undefined },
     { dailyChats: -1 }, { dailyChats: 7.5 }, { freeDailyChatLimit: 0 },
-    { freeDailyChatLimit: undefined }, { remainingRewardSlots: undefined },
-    { freeRollingCapReached: undefined }, { dailyChats: 6 }, { policyActive: undefined },
+    { freeDailyChatLimit: undefined },
+    { policyActive: undefined },
   ]) assert.equal(show(free(changes)), null, JSON.stringify(changes));
 });
 test('last chat, authoritative reset, upgrade, subscription expiry and halving transition', () => {
@@ -97,12 +99,12 @@ test('last chat, authoritative reset, upgrade, subscription expiry and halving t
   assert.equal(show(free({ activeSubscriptionCount: 1, activeSubscriptions: [{ planId: 'starter' }], isFreeFallback: false })), null);
   assert.equal(show(free()).reason, 'daily', 'only the backend may declare the subscription no longer active');
   assert.equal(show(free({ freeDailyChatLimit: 10, dailyChatLimit: 10, dailyChats: 10 })).limit, 10);
-  assert.equal(show(free({ dailyChats: 10 })).limit, 7, 'usage can exceed a newly active limit; never clamp the actual usage');
+  assert.equal(show(free({ dailyChats: 10 })).limit, 10, 'usage can exceed a newly active limit; never clamp the actual usage');
 });
-test('pre-activation legacy RPC distinguishes the rolling cap through its authoritative Free rate', () => {
+test('legacy entitlement with no reward capacity blocks combined chats', () => {
   assert.equal(show(free({ policyActive: false, remainingRewardSlots: undefined, eligibleDiamondsPerChat: 1 })).reason, 'daily');
-  assert.equal(show(free({ policyActive: false, eligibleDiamondsPerChat: 0, dailyChats: 2 })).reason, 'rolling');
-  assert.equal(show(free({ policyActive: false, eligibleDiamondsPerChat: 1, dailyChats: 2 })), null);
+  assert.equal(show(free({ policyActive: false, eligibleDiamondsPerChat: 0, dailyChats: 2 })).reason, 'reward');
+  assert.equal(show(free({ policyActive: false, remainingRewardSlots: undefined, eligibleDiamondsPerChat: 1, dailyChats: 2 })), null);
 });
 test('freshness deadlines use server time and existing reset, policy, reservation and subscription timestamps', () => {
   const receivedAt = now + 5000;
@@ -134,14 +136,26 @@ test('both component variants render one transient card, exact usage, existing b
     assert.ok(markup.includes(title)); assert.ok(markup.includes(action));
     assert.ok(markup.includes('7 / 7')); assert.ok(markup.includes('btn btn-primary'));
     assert.equal((markup.match(/data-testid="free-chat-upgrade"/g) || []).length, 1);
-    assert.ok(markup.includes('Or wait until your Free reward chats reset.'));
+    assert.ok(markup.includes('Your daily combined allowance resets at 00:00 UTC.'));
     assert.equal(render(null, variant), '');
   }
 });
-test('rolling cards never promise daily or midnight reset, and do not fabricate eligibility dates', () => {
+test('rolling reward exhaustion produces a combined chat lockout card', () => {
   for (const variant of ['home', 'full']) {
     const markup = render(show(free({ freeRollingCapReached: true, dailyChats: 2 })), variant);
-    assert.ok(markup.includes('rolling 30-day period')); assert.ok(markup.includes('2 / 7'));
-    assert.doesNotMatch(markup, /wait until|midnight|00:00|tomorrow|Next.*eligib/i);
+    assert.match(markup, /Eligible Chat Rewards Exhausted/);
+    assert.match(markup, /New chats pause/);
   }
+});
+test('dashboard labels all-source Diamond credits separately from the chat reward budget', () => {
+  const dashboard = readFileSync(new URL('../src/components/App.tsx', import.meta.url), 'utf8');
+  const walletApi = readFileSync(new URL('../src/app/api/diamonds/route.ts', import.meta.url), 'utf8');
+  assert.match(dashboard, /Total Diamonds credited today/);
+  assert.match(dashboard, /All earning sources; separate from today’s chat reward budget/);
+  assert.match(dashboard, /Remaining eligible Diamond rewards today/);
+  assert.match(dashboard, /Remaining rolling 30-day Diamond capacity/);
+  assert.match(walletApi, /chat_reward_ledger/);
+  assert.match(walletApi, /freeChatRewardsRead/);
+  assert.match(walletApi, /admin_reward_adjustments/);
+  assert.match(walletApi, /referral_reward_ledger/);
 });

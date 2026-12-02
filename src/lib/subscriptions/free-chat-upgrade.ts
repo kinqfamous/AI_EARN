@@ -13,7 +13,7 @@ export type EntitlementLoadState = {
   status: 'loading' | 'ready' | 'error';
   validUntil: number;
 };
-export type FreeChatUpgrade = { reason: 'daily' | 'rolling'; used: number; limit: number };
+export type FreeChatUpgrade = { reason: 'daily' | 'reward'; used: number; limit: number; nextEligibleAt?: string | null };
 
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
@@ -34,6 +34,14 @@ export function readChatAllowance(raw: unknown, requestedAt: number, now: number
   if (value.policyActive === true && (!count(value.remainingRewardSlots) || !count(value.dailyDiamondPotential))) {
     throw new Error('INVALID_POLICY_ALLOWANCE');
   }
+  const rewardSlots = value.remainingRewardSlots ?? (value.policyActive === false
+    ? value.eligibleDiamondsPerChat > 0 ? Math.max(0, value.dailyChatLimit - value.dailyChats) : 0
+    : value.dailyChatLimit);
+  const combinedRemaining = value.combinedChatRemaining ?? Math.min(
+    Math.max(0, value.dailyChatLimit - value.dailyChats), rewardSlots,
+  );
+  const combinedLimit = value.combinedChatLimit ?? value.dailyChats + combinedRemaining;
+  if (!count(combinedLimit) || !count(combinedRemaining)) throw new Error('INVALID_COMBINED_CHAT_ALLOWANCE');
   const budget = value.dailyDiamondPotential ??
     (value.isFreeFallback ? value.eligibleDiamondsPerChat * value.dailyChatLimit :
       value.activeSubscriptions.reduce((sum, item) => sum +
@@ -44,9 +52,10 @@ export function readChatAllowance(raw: unknown, requestedAt: number, now: number
     ...value.activeSubscriptions.map(item => Date.parse(item.expiresAt)));
   if (validUntil <= now) throw new Error('EXPIRED_CHAT_ALLOWANCE');
   return {
-    entitlements: { ...value, dailyDiamondPotential: budget },
-    daily: { day, validUntil, used: value.dailyChats, limit: value.dailyChatLimit, budget,
-      remaining: value.remainingRewardSlots ?? Math.max(0, value.dailyChatLimit - value.dailyChats),
+    entitlements: { ...value, combinedChatLimit: combinedLimit, combinedChatRemaining: combinedRemaining, dailyDiamondPotential: budget },
+    daily: { day, validUntil, used: value.dailyChats, limit: combinedLimit, configuredLimit: value.dailyChatLimit,
+      budget, rollingCapacity: value.rollingDiamondCapacityRemaining ?? value.freeRemainingThirtyDayCapacity ?? value.remainingRewardSlots ?? 0,
+      remaining: combinedRemaining,
       policyActive: value.policyActive === true },
   };
 }
@@ -75,19 +84,19 @@ export function getFreeChatUpgrade(
       !Number.isFinite(snapshot.validUntil) || now >= snapshot.validUntil) return null;
   if (entitlements.activeSubscriptionCount !== 0 || !Array.isArray(entitlements.activeSubscriptions) ||
       entitlements.activeSubscriptions.length !== 0 || entitlements.isFreeFallback !== true) return null;
+  if (typeof entitlements.policyActive !== 'boolean') return null;
   const used = entitlements.dailyChats;
-  const limit = entitlements.policyActive === true ? entitlements.freeDailyChatLimit : entitlements.dailyChatLimit;
+  const limit = entitlements.combinedChatLimit ?? entitlements.dailyChatLimit;
   if (!Number.isSafeInteger(used) || used! < 0 || !Number.isSafeInteger(limit) || limit! <= 0) return null;
-  if (entitlements.policyActive === true) {
-    if (entitlements.remainingRewardSlots !== 0) return null;
-    // Rolling cap takes precedence when both limitations apply. Never promise a daily reset then.
-    if (entitlements.freeRollingCapReached === true) return { reason: 'rolling', used: used!, limit: limit! };
-    if (entitlements.freeRollingCapReached === false && used! >= limit!) return { reason: 'daily', used: used!, limit: limit! };
-  } else if (entitlements.policyActive === false) {
-    // Pre-activation RPC returns min(Free rate, remaining rolling capacity).
-    // Zero means no rolling capacity; a positive rate plus the server usage counter confirms daily exhaustion.
-    if (entitlements.eligibleDiamondsPerChat === 0) return { reason: 'rolling', used: used!, limit: limit! };
-    if (entitlements.eligibleDiamondsPerChat > 0 && used! >= limit!) return { reason: 'daily', used: used!, limit: limit! };
+  if (entitlements.policyActive === true && (!Number.isSafeInteger(entitlements.freeDailyChatLimit) || entitlements.freeDailyChatLimit! <= 0)) return null;
+  const remaining = entitlements.combinedChatRemaining ?? Math.min(
+    Math.max(0, limit! - used!), entitlements.remainingRewardSlots ??
+      (entitlements.policyActive === false ? entitlements.eligibleDiamondsPerChat > 0 ? limit! : 0 : limit!),
+  );
+  if (remaining === 0) {
+    const reason = used! >= entitlements.dailyChatLimit ? 'daily' : 'reward';
+    return { reason, used: used!, limit: entitlements.combinedChatLimit ?? used! + remaining,
+      ...(entitlements.freeNextEligibleAt ? { nextEligibleAt: entitlements.freeNextEligibleAt } : {}) };
   }
   return null;
 }

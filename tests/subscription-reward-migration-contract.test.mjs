@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const sql = readFileSync(new URL('../supabase/migrations/202611010008_subscription_reward_policy.sql', import.meta.url), 'utf8');
+const reservationExpiry = readFileSync(new URL('../supabase/migrations/202612010002_ignore_expired_chat_reservations_in_entitlements.sql', import.meta.url), 'utf8');
 
 test('initial reward policy stays inert until an audited UTC activation is scheduled', () => {
   assert.match(sql, /subscription_reward_activation_sentinel\(\)[\s\S]{0,120}9999-12-31 00:00:00\+00/i);
@@ -55,4 +56,14 @@ test('approval preserves captured purchase version and serializes the three-plan
   assert.match(sql, /A maximum of three active paid plans is allowed/i);
   assert.match(sql, /unique active paid plan tier is already active|That paid plan tier is already active/i);
   assert.match(sql, /create table if not exists public\.membership_reward_policy_versions[\s\S]*effective_at timestamptz[\s\S]*created_by uuid[\s\S]*change_reason text/i);
+});
+
+test('expired reservations are excluded from authoritative daily usage without replacing reward eligibility fields', () => {
+  assert.match(reservationExpiry, /rename to get_authoritative_chat_entitlements_before_reservation_expiry/i);
+  assert.match(reservationExpiry, /v_result:=public\.get_authoritative_chat_entitlements_before_reservation_expiry\(p_user_id\)/i);
+  assert.match(reservationExpiry, /r\.status='completed' or \(r\.status='reserved' and r\.created_at>v_now-interval '2 minutes'\)/i);
+  assert.match(reservationExpiry, /r\.utc_date=v_utc_day and r\.created_at>=v_reset_at/i);
+  assert.match(reservationExpiry, /jsonb_build_object\('serverTime',v_now,'dailyChats',v_used\)/i);
+  assert.match(reservationExpiry, /security definer set search_path=pg_catalog,public/i);
+  assert.match(reservationExpiry, /grant execute on function public\.get_authoritative_chat_entitlements\(uuid\) to service_role/i);
 });

@@ -15,5 +15,7 @@ Deno.serve(async (request) => {
   // by database time; this only records its idempotent central audit event.
   const audit = await fetch(`${url}/rest/v1/rpc/record_reward_policy_activations`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: '{}' });
   if (!audit.ok) return Response.json({ error: 'REWARD_POLICY_AUDIT_RETRY_REQUIRED' }, { status: 503, headers });
-  return Response.json({ expired: await result.json() }, { headers });
+  const retention = await fetch(`${url}/rest/v1/rpc/cleanup_chat_reliability_events`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_batch_size: 5000 }) });
+  if (!retention.ok) return Response.json({ error: 'CHAT_RELIABILITY_RETENTION_RETRY_REQUIRED' }, { status: 503, headers });
+  return Response.json({ expired: await result.json(), reliabilityEventsDeleted: await retention.json() }, { headers });
 });

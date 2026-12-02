@@ -51,6 +51,35 @@ test('expiration removes only the expired subscription allowance and rate', () =
   assert.equal(basic.earnedDiamonds, 100);
 });
 
+test('a 30-day subscription remains active on day 29 and expires at the exact exclusive boundary', () => {
+  const paid = subscription('basic-boundary', 'basic', {
+    activatedAt: '2026-10-01T12:00:00.000Z',
+    expiresAt: '2026-10-31T12:00:00.000Z',
+  });
+  assert.equal(calculateEntitlements([paid], '2026-10-30T12:00:00.000Z', plans).dailyChatLimit, 16);
+  const atExpiry = calculateEntitlements([paid], '2026-10-31T12:00:00.000Z', plans);
+  assert.equal(atExpiry.isFreeFallback, true);
+  assert.equal(atExpiry.dailyChatLimit, 10);
+});
+
+test('a post-expiry restart takes the new activation window without reviving the prior row', () => {
+  const prior = subscription('basic-old', 'basic', {
+    activatedAt: '2026-10-01T12:00:00.000Z',
+    expiresAt: '2026-10-31T12:00:00.000Z',
+  });
+  const restarted = subscription('basic-new', 'basic', {
+    activatedAt: '2026-11-02T12:00:00.000Z',
+    expiresAt: '2026-12-02T12:00:00.000Z',
+  });
+  const inGap = calculateEntitlements([prior, restarted], '2026-11-01T12:00:00.000Z', plans);
+  assert.equal(inGap.isFreeFallback, true);
+  assert.equal(inGap.dailyChatLimit, 10);
+  const restartedNow = calculateEntitlements([prior, restarted], '2026-11-03T12:00:00.000Z', plans);
+  assert.equal(restartedNow.isFreeFallback, false);
+  assert.equal(restartedNow.activeSubscriptions[0].id, 'basic-new');
+  assert.equal(restartedNow.dailyChatLimit, 16);
+});
+
 test('each cap is independent and a final partial contribution is allowed', () => {
   const subscriptions = [subscription('basic-1', 'basic', { earnedDiamonds: 959 }), subscription('elite-1', 'elite', { earnedDiamonds: 20_099 })];
   const result = allocateStackedReward({ chatRequestId: 'chat-final', plans, subscriptions, completedAt: NOW });

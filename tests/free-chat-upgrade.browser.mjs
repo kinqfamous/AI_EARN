@@ -34,7 +34,7 @@ async function setup({path='/dashboard',entitlements=free(),width=1280,dark=fals
   const day=new Date(start).toISOString().slice(0,10), createdAt=new Date(start-3600_000).toISOString();
   const history={ legacyImportComplete:true,conversations:[{id:'00000000-0000-4000-8000-000000000003',userId:user.id,title:'Existing conversation',utcDate:day,createdAt,updatedAt:createdAt,source:'verified'}], messages:[] };
   for(let i=0;i<(manyMessages?40:2);i++) history.messages.push({id:`00000000-0000-4000-8000-${String(i+10).padStart(12,'0')}`,conversationId:history.conversations[0].id,role:i%2?'assistant':'user',content:i%2?`Existing AI reply ${i}${manyMessages?' — Preserved conversation content. '.repeat(15):''}`:`Existing question ${i}`,createdAt:new Date(start-3600_000+i*1000).toISOString(),status:'complete'});
-  const state={entitlements,status,hold,waiters:[],diamondRequests:0,requests:[],serverTime:clock instanceof Date ? clock.toISOString() : null,chatReply:null,holdChat,chatWaiters:[],posts:[],chatStatus:200,authHost:null};
+  const state={entitlements,status,hold,waiters:[],diamondRequests:0,requests:[],serverTime:clock instanceof Date ? clock.toISOString() : null,chatReply:null,zeroRewardNextChat:false,holdChat,chatWaiters:[],posts:[],chatStatus:200,authHost:null};
   await context.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
     state.requests.push({path:url.pathname,method:req.method()});
@@ -59,7 +59,9 @@ async function setup({path='/dashboard',entitlements=free(),width=1280,dark=fals
       if (state.chatStatus === 0) return route.abort();
       state.entitlements=free();
       if(state.chatReply) return route.fulfill({status:state.chatStatus===200?429:state.chatStatus,json:state.chatReply});
-      return route.fulfill({contentType:'text/event-stream',body:'event: chunk\ndata: {"text":"Your last eligible reply."}\n\nevent: done\ndata: {"diamondsCredited":1,"historySaved":true}\n\n'});
+      const diamondsCredited=state.zeroRewardNextChat?0:1;
+      state.zeroRewardNextChat=false;
+      return route.fulfill({contentType:'text/event-stream',body:`event: chunk\ndata: {"text":"Your last eligible reply."}\n\nevent: done\ndata: {"diamondsCredited":${diamondsCredited},"historySaved":true}\n\n`});
     }
     if(url.pathname.startsWith('/api/')) return route.fulfill({json:{}});
     return route.continue();
@@ -70,8 +72,9 @@ async function setup({path='/dashboard',entitlements=free(),width=1280,dark=fals
   const settle=async()=>{
     if(!loggedIn||state.hold||state.status!==200||!state.entitlements)return;
     const used=state.entitlements?.dailyChats??0;
-    if(path==='/chat') await page.locator('.chat-quota').getByText(`Chats Today: ${used} / ${state.entitlements?.dailyChatLimit??0}`,{exact:true}).waitFor();
-    else if(state.entitlements) await page.getByText(`${used} of ${state.entitlements.dailyChatLimit} chats used`,{exact:true}).waitFor();
+    const combinedLimit=state.entitlements?.combinedChatLimit??used+Math.min(Math.max(0,(state.entitlements?.dailyChatLimit??0)-used),state.entitlements?.remainingRewardSlots??state.entitlements?.dailyChatLimit??0);
+    if(path==='/chat') await page.locator('.chat-quota').getByText(`Combined chats today: ${used} / ${combinedLimit}`,{exact:true}).waitFor();
+    else if(state.entitlements&&['/dashboard','/'].includes(path)) await page.getByText(`${used} of ${combinedLimit} combined eligible chats used`,{exact:true}).waitFor();
   };
   const refresh=async()=>{
     const response=page.waitForResponse(r=>new URL(r.url()).searchParams.get('section')==='chat');
@@ -97,11 +100,11 @@ async function setup({path='/dashboard',entitlements=free(),width=1280,dark=fals
 async function absent(t){await t.page.waitForTimeout(100);assert.equal(await t.card.count(),0);}
 try {
   for(const path of ['/dashboard','/chat']) {
-    await check(`${path}: available Free chats, daily and rolling exhaustion, upgrade, expiry and reset`,async()=>{
+    await check(`${path}: available Free chats, daily exhaustion, upgrade, expiry and reset`,async()=>{
       const t=await setup({path,entitlements:free({dailyChats:6,remainingRewardSlots:1,dailyDiamondPotential:1})});try{
         await absent(t);
         t.state.entitlements=free();await t.refresh();await t.card.waitFor();assert.ok((await t.card.innerText()).includes('7 / 7'));
-        t.state.entitlements=free({freeRollingCapReached:true,dailyChats:3});await t.refresh();await t.card.getByText(/rolling 30-day period/).waitFor();assert.doesNotMatch(await t.card.innerText(),/wait until|00:00|midnight/);
+        t.state.entitlements=free({freeRollingCapReached:true,dailyChats:3,freeNextEligibleAt:new Date(Date.now()+3600_000).toISOString()});await t.refresh();await t.card.waitFor();
         t.state.entitlements=paid();await t.refresh();await t.settle();await absent(t);
         t.state.entitlements=free();await t.refresh();await t.card.waitFor();
         t.state.entitlements=free({dailyChats:0,remainingRewardSlots:7,dailyDiamondPotential:7});await t.refresh();await absent(t);
@@ -120,7 +123,7 @@ try {
     await check(`${path}: last eligible chat completes, one card appears, submission remains blocked`,async()=>{
       const t=await setup({path,entitlements:free({dailyChats:6,remainingRewardSlots:1,dailyDiamondPotential:1})});try{
         const input=t.page.locator(path==='/chat'?'.composer textarea':'.chat-input input');await input.fill('Last eligible question');await input.press('Enter');
-        await t.card.waitFor();assert.equal(await t.card.count(),1);assert.equal(await input.isEnabled(),true);
+        await t.card.waitFor();assert.equal(await t.card.count(),1);assert.equal(await input.isEnabled(),path==='/chat');
         assert.equal(await t.page.locator('button.send:not(.stop-send)').isDisabled(),true);
         for(let i=0;i<3;i++){await t.refresh();await t.card.waitFor();}assert.equal(await t.card.count(),1);
         assert.equal(t.state.requests.filter(r=>r.path==='/api/chat'&&r.method==='POST').length,1);
@@ -129,7 +132,7 @@ try {
     });
     await check(`${path}: quota rejection refreshes authoritative eligibility`,async()=>{
       const t=await setup({path,entitlements:free({dailyChats:6,remainingRewardSlots:1,dailyDiamondPotential:1})});try{
-        t.state.chatReply={code:'REWARD_CAPACITY_EXHAUSTED',message:'Capacity used.'};
+        t.state.chatReply={code:'DAILY_CHAT_LIMIT',message:'Daily allowance used.'};
         const input=t.page.locator(path==='/chat'?'.composer textarea':'.chat-input input');await input.fill('A concurrently exhausted request');await input.press('Enter');await t.card.waitFor();assert.equal(await t.card.count(),1);
       }finally{await t.context.close();}
     });
@@ -142,6 +145,51 @@ try {
       }finally{await t.context.close();}
     });
   }
+  await check('dashboard: authoritative Free reward cap warning blocks combined chats and clears when eligibility returns',async()=>{
+    const t=await setup({path:'/dashboard',entitlements:free({dailyChats:4,freeRollingCapReached:true,remainingRewardSlots:0,dailyDiamondPotential:0})});try{
+      const warning=t.page.locator('.dashboard-activity').getByRole('status').filter({hasText:'rolling 30-day window'});
+      await warning.waitFor();
+      await t.page.getByText('All earning sources; separate from today’s chat reward budget.').waitFor();
+      await t.page.getByText('Remaining eligible Diamond rewards today',{exact:true}).waitFor();
+      assert.equal(await t.page.getByText('4 of 4 combined eligible chats used',{exact:true}).count(),1);
+      assert.equal(await t.page.getByLabel('Message AI EARN').isEnabled(),false);
+      assert.equal(await t.page.locator('.assistant-head .status').innerText(),'No eligible rewards remaining');
+      await t.refresh();await warning.waitFor();
+      await t.page.reload();await t.page.locator('.shell').waitFor();await warning.waitFor();
+      t.state.entitlements=free({dailyChats:4,freeRollingCapReached:false,remainingRewardSlots:3,dailyDiamondPotential:3});await t.refresh();
+      await warning.waitFor({state:'detached'});
+      assert.equal(await t.page.getByText('4 of 7 combined eligible chats used',{exact:true}).count(),1);
+      assert.equal(await t.page.locator('.assistant-head .status').innerText(),'Rewards vary by eligible chat');
+      assert.equal(await t.page.getByLabel('Message AI EARN').isEnabled(),true);
+    }finally{await t.context.close();}
+  });
+  await check('premium: reward warning hides while entitlement refresh is pending and uses the refreshed account state',async()=>{
+    const t=await setup({path:'/premium',entitlements:free({dailyChats:4,freeRollingCapReached:true,remainingRewardSlots:0,dailyDiamondPotential:0})});try{
+      const warning=t.page.getByRole('status').filter({hasText:'rolling 30-day window'});
+      await warning.waitFor();
+      t.state.hold=true;
+      await t.page.evaluate(()=>window.dispatchEvent(new Event('subscription-entitlements-changed')));
+      await warning.waitFor({state:'detached'});
+      t.state.entitlements=free({dailyChats:4,freeRollingCapReached:false,remainingRewardSlots:3,dailyDiamondPotential:3});
+      t.released();await t.refresh();
+      await warning.waitFor({state:'detached'});
+    }finally{t.released();await t.context.close();}
+  });
+  await check('dashboard: combined daily exhaustion blocks new messages',async()=>{
+    const t=await setup({path:'/dashboard',entitlements:free({dailyChats:7,freeRollingCapReached:false,remainingRewardSlots:7,dailyDiamondPotential:7})});try{
+      await t.card.getByRole('heading',{name:'Daily Free Limit Reached'}).waitFor();
+      assert.equal(await t.page.locator('.dashboard-activity').getByRole('status').filter({hasText:'rolling 30-day window'}).count(),0);
+      assert.equal(await t.page.getByLabel('Message AI EARN').isEnabled(),false);
+    }finally{await t.context.close();}
+  });
+  await check('chat: rolling reward exhaustion blocks a chat without consuming allowance',async()=>{
+    const t=await setup({path:'/chat',entitlements:free({dailyChats:2,remainingRewardSlots:0,dailyDiamondPotential:0,freeRollingCapReached:true})});try{
+      const input=t.page.locator('.composer textarea');await input.fill('Chat with no reward capacity');await input.press('Enter');
+      await t.card.waitFor();
+      await t.page.locator('.chat-quota').getByText('Combined chats today: 2 / 2',{exact:true}).waitFor();
+      assert.equal(t.state.posts.length,0);assert.equal(await t.card.count(),1);
+    }finally{await t.context.close();}
+  });
   for(const path of ['/dashboard','/chat']) await check(`chat recovery ${path}: repeated errors, editable draft and real composer submission`,async()=>{
     const t=await setup({path,status:503,width:engine===webkit?390:1280});try{
       const error=t.page.getByRole('status').filter({hasText:'Chat allowance is temporarily unavailable'});
@@ -185,8 +233,8 @@ try {
       await t.page.getByText('1 of 25 chats used',{exact:true}).waitFor();
       t.state.hold=true;
       await t.page.evaluate(()=>window.dispatchEvent(new Event('online')));
-      await t.page.getByRole('link',{name:'Open full chat'}).click();
-      await t.page.locator('.chat-quota').getByText('Chats Today: 1 / 25',{exact:true}).waitFor();
+      await t.page.getByRole('link',{name:'Full Chat'}).click();
+      await t.page.locator('.chat-quota').getByText('Combined chats today: 1 / 25',{exact:true}).waitFor();
       assert.equal(await t.page.locator('.composer textarea').inputValue(),'Keep this draft on navigation');
       t.released();
       t.state.holdChat=true;
@@ -281,6 +329,19 @@ try {
     const expiring=paid();expiring.activeSubscriptions[0].expiresAt=new Date(Date.now()+60_000).toISOString();
     const t=await setup({clock:true,entitlements:expiring});try{
       await absent(t);t.state.entitlements=free();await t.page.clock.fastForward(61_000);await t.card.waitFor();
+    }finally{await t.context.close();}
+  });
+  await check('Free rolling eligibility deadline automatically refreshes the warning and chat reward badge',async()=>{
+    const start=new Date(Date.now());
+    const eligibleAt=new Date(start.getTime()+60_000).toISOString();
+    const t=await setup({path:'/dashboard',clock:start,entitlements:free({dailyChats:2,freeRollingCapReached:true,remainingRewardSlots:0,dailyDiamondPotential:0,freeNextEligibleAt:eligibleAt})});try{
+      const warning=t.page.locator('.dashboard-activity').getByRole('status').filter({hasText:'rolling 30-day window'});
+      await warning.waitFor();
+      t.state.entitlements=free({dailyChats:2,freeRollingCapReached:false,remainingRewardSlots:3,dailyDiamondPotential:3});
+      await t.page.clock.fastForward(61_000);
+      await warning.waitFor({state:'detached'});
+      await t.page.locator('.assistant-head .status').innerText().then(text=>assert.equal(text,'Rewards vary by eligible chat'));
+      assert.equal(await t.page.getByText('2 of 7 chats used',{exact:true}).count(),1);
     }finally{await t.context.close();}
   });
   await check('UTC deadline removes the promotion when the backend confirms renewed eligibility',async()=>{

@@ -5,7 +5,7 @@ export type DashboardSections = {
   balance: { total: string };
   earned: { day: string; amount: number };
   plans: { count: number; validUntil: number };
-  chat: { day: string; validUntil: number; used: number; limit: number; remaining: number; budget: number; policyActive: boolean };
+  chat: { day: string; validUntil: number; used: number; limit: number; configuredLimit?: number; remaining: number; budget: number; rollingCapacity?: number; policyActive: boolean };
 };
 
 export const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -36,7 +36,8 @@ export function readDashboardSection<K extends keyof DashboardSections>(userId: 
       earned: () => ({ day: value.day, amount: value.amount }),
       plans: () => ({ count: value.count, validUntil: value.validUntil }),
       chat: () => ({ day: value.day, validUntil: value.validUntil, used: value.used, limit: value.limit,
-        remaining: value.remaining, budget: value.budget, policyActive: value.policyActive }),
+        configuredLimit: value.configuredLimit, remaining: value.remaining, budget: value.budget,
+        rollingCapacity: value.rollingCapacity, policyActive: value.policyActive }),
     };
     return { verifiedAt: record.verifiedAt, value: display[section]() as DashboardSections[K] };
   } catch { return null; }

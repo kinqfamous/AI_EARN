@@ -47,6 +47,7 @@ try {
   const protectedSnapshot=()=>sql(`select jsonb_build_array((select to_jsonb(w) from diamond_wallets w where user_id=${q(protectedUser)}),(select jsonb_agg(to_jsonb(w)) from withdrawals w),(select jsonb_agg(to_jsonb(s)) from user_subscriptions s where user_id=${q(protectedUser)}),(select jsonb_agg(to_jsonb(c)) from chat_reward_requests c where user_id=${q(protectedUser)}))`);
   const financialSnapshot=protectedSnapshot();
   file('supabase/migrations/202611110002_configurable_free_reward_policy.sql');
+  file('supabase/migrations/202611110005_released_reward_capacity.sql');
   assert.equal(protectedSnapshot(),financialSnapshot);
   assert.equal(sql('select jsonb_agg(jsonb_build_array(plan_id,daily_chat_slots,daily_diamond_budget,thirty_day_diamond_cap,effective_at) order by id) from membership_reward_policy_versions'), before);
   assert.equal(sql('select effective_at from subscription_reward_policy_activation'), cutoff);
@@ -193,6 +194,85 @@ try {
   sql('drop trigger reject_policy_audit on admin_audit_logs');
   assert.equal(protectedSnapshot(), financialSnapshot);
   pass('audit failure rolls publication back atomically; protected balances, reserves, burns and withdrawals remain identical');
+
+  file('supabase/migrations/202612010001_chat_allowance_independent_of_reward_capacity.sql');
+  file('supabase/migrations/202612010002_ignore_expired_chat_reservations_in_entitlements.sql');
+  const expiredReservationUser=addUser(), expiredReservation=reserve(expiredReservationUser);
+  assert.equal(entitlements(expiredReservationUser).dailyChats,1);
+  sql(`update subscription_reward_allocations set assigned_at=clock_timestamp()-interval '3 minutes' where chat_request_id=${q(expiredReservation)}; update chat_reward_requests set created_at=clock_timestamp()-interval '3 minutes' where chat_request_id=${q(expiredReservation)}`);
+  const staleEntitlements=entitlements(expiredReservationUser);
+  assert.equal(staleEntitlements.dailyChats,0);
+  assert.equal(staleEntitlements.freeRollingCapReached,false);
+  assert.equal(staleEntitlements.remainingRewardSlots,7);
+  reserve(expiredReservationUser,expiredReservation);
+  assert.equal(entitlements(expiredReservationUser).dailyChats,1);
+  complete(expiredReservationUser,expiredReservation);
+  assert.equal(entitlements(expiredReservationUser).dailyChats,1);
+  pass('expired chat and reward reservations stop consuming daily usage and capacity; same request can retry');
+
+  const rollingUser=addUser(), rollingRequest=randomUUID();
+  sql(`insert into chat_reward_requests(user_id,chat_request_id,utc_date,status,reward_diamonds,free_reward,created_at,completed_at) values(${q(rollingUser)},${q(rollingRequest)},current_date-10,'completed',210,true,clock_timestamp()-interval '40 days',clock_timestamp()-interval '10 days')`);
+  sql(`insert into chat_reward_requests(user_id,chat_request_id,utc_date,status,reward_diamonds,free_reward,created_at,completed_at) values
+    ${Array.from({length:4},()=>`(${q(rollingUser)},${q(randomUUID())},(clock_timestamp() at time zone 'UTC')::date,'completed',0,false,clock_timestamp(),clock_timestamp())`).join(',')}`);
+  const cappedEntitlements=entitlements(rollingUser);
+  assert.equal(cappedEntitlements.freeRollingCapReached,true);
+  assert.equal(cappedEntitlements.freeRemainingThirtyDayCapacity,0);
+  assert.equal(cappedEntitlements.dailyChats,4);
+  assert.equal(cappedEntitlements.dailyChatLimit,7);
+  assert.ok(Date.parse(cappedEntitlements.freeNextEligibleAt)>Date.parse(cappedEntitlements.serverTime));
+  assert.equal(sql(`select ((public.get_authoritative_chat_entitlements(${q(rollingUser)})->>'freeNextEligibleAt')::timestamptz =
+    (select completed_at+interval '30 days 1 microsecond' from chat_reward_requests where user_id=${q(rollingUser)} and chat_request_id=${q(rollingRequest)}))`),'t');
+  const zeroRewardRequest=reserve(rollingUser);
+  assert.equal(sql(`select count(*) from subscription_reward_allocations where chat_request_id=${q(zeroRewardRequest)}`),'0');
+  complete(rollingUser,zeroRewardRequest);
+  assert.equal(sql(`select available_diamonds from diamond_wallets where user_id=${q(rollingUser)}`),'1000');
+  assert.equal(entitlements(rollingUser).dailyChats,5);
+  assert.equal(entitlements(rollingUser).freeRollingCapReached,true);
+  sql(`update chat_reward_requests set completed_at=clock_timestamp()-interval '30 days 1 second' where user_id=${q(rollingUser)} and chat_request_id=${q(rollingRequest)}`);
+  const restoredEntitlements=entitlements(rollingUser);
+  assert.equal(restoredEntitlements.freeRollingCapReached,false);
+  assert.equal(restoredEntitlements.freeRemainingThirtyDayCapacity,210);
+  assert.equal(restoredEntitlements.freeNextEligibleAt,null);
+  pass('rolling cap warning state remains through zero-Diamond chat and clears after completed rewards leave the 30-day window');
+
+  const partiallyAvailableUser=addUser();
+  sql(`insert into chat_reward_requests(user_id,chat_request_id,utc_date,status,reward_diamonds,free_reward,created_at,completed_at)
+    select ${q(partiallyAvailableUser)},gen_random_uuid(),(clock_timestamp() at time zone 'UTC')::date-10,'completed',1,true,
+      clock_timestamp()-interval '40 days',clock_timestamp()-interval '10 days' from generate_series(1,205);
+    insert into chat_reward_requests(user_id,chat_request_id,utc_date,status,reward_diamonds,free_reward,created_at,completed_at) values
+      ${Array.from({length:4},()=>`(${q(partiallyAvailableUser)},${q(randomUUID())},(clock_timestamp() at time zone 'UTC')::date,'completed',0,false,clock_timestamp(),clock_timestamp())`).join(',')}`);
+  const partiallyAvailable=entitlements(partiallyAvailableUser);
+  assert.equal(partiallyAvailable.dailyChats,4);
+  assert.equal(partiallyAvailable.dailyChatLimit,7);
+  assert.equal(partiallyAvailable.freeRollingCapReached,false);
+  assert.equal(partiallyAvailable.freeRemainingThirtyDayCapacity,5);
+  assert.equal(partiallyAvailable.freeNextEligibleAt,null);
+  pass('four daily chats with 205/210 qualifying Free Diamonds keep the warning off and preserve five reward Diamonds');
+
+  const staggeredUser=addUser(), firstEvent=randomUUID(), secondEvent=randomUUID();
+  sql(`insert into chat_reward_requests(user_id,chat_request_id,utc_date,status,reward_diamonds,free_reward,created_at,completed_at) values
+    (${q(staggeredUser)},${q(firstEvent)},current_date-20,'completed',100,true,clock_timestamp()-interval '50 days',clock_timestamp()-interval '20 days'),
+    (${q(staggeredUser)},${q(secondEvent)},current_date-10,'completed',110,true,clock_timestamp()-interval '40 days',clock_timestamp()-interval '10 days')`);
+  assert.equal(entitlements(staggeredUser).freeRollingCapReached,true);
+  assert.equal(sql(`select ((public.get_authoritative_chat_entitlements(${q(staggeredUser)})->>'freeNextEligibleAt')::timestamptz =
+    (select min(completed_at)+interval '30 days 1 microsecond' from chat_reward_requests where user_id=${q(staggeredUser)}))`),'t');
+  sql(`update chat_reward_requests set completed_at=clock_timestamp()-interval '30 days 1 second' where user_id=${q(staggeredUser)} and chat_request_id=${q(firstEvent)}`);
+  assert.equal(entitlements(staggeredUser).freeRollingCapReached,false);
+  assert.equal(entitlements(staggeredUser).freeNextEligibleAt,null);
+  pass('staggered reward transactions release eligibility at the earliest qualifying completion timestamp, not after the last transaction');
+
+  const rollingBoundaryUser=addUser(), boundaryRequest=randomUUID();
+  sql(`insert into chat_reward_requests(user_id,chat_request_id,utc_date,status,reward_diamonds,free_reward,created_at,completed_at) values(${q(rollingBoundaryUser)},${q(boundaryRequest)},current_date-40,'completed',210,true,clock_timestamp()-interval '50 days',clock_timestamp()-interval '40 days')`);
+  assert.equal(sql(`select historical_earned from subscription_reward_buckets(${q(rollingBoundaryUser)},current_date,'00000000-0000-0000-0000-000000000000',(select completed_at+interval '30 days' from chat_reward_requests where chat_request_id=${q(boundaryRequest)})) where bucket_type='free'`),'210');
+  assert.equal(sql(`select historical_earned from subscription_reward_buckets(${q(rollingBoundaryUser)},current_date,'00000000-0000-0000-0000-000000000000',(select completed_at+interval '30 days 1 microsecond' from chat_reward_requests where chat_request_id=${q(boundaryRequest)})) where bucket_type='free'`),'0');
+  pass('rolling reward accounting includes the exact 30-day boundary and releases capacity one microsecond later');
+
+  const dailyLimitUser=addUser(); earn(dailyLimitUser,7);
+  const denied=JSON.parse(sql(`select reserve_eligible_chat_request(${q(dailyLimitUser)},${q(randomUUID())},(clock_timestamp() at time zone 'UTC')::date)`));
+  assert.equal(denied.state,'limit_reached'); assert.equal(denied.claimed,false);
+  assert.equal(entitlements(dailyLimitUser).dailyChats,7);
+  assert.equal(entitlements(dailyLimitUser).freeRollingCapReached,false);
+  pass('daily chat exhaustion is reported independently from an unexhausted rolling Free reward cap');
   console.log(`All ${checks} isolated PostgreSQL scenario groups passed.`);
 } finally {
   database = 'postgres'; sql(`drop database ${name} with (force)`);

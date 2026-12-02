@@ -25,6 +25,7 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
   const providerInputs = [];
   const reservations = new Map();
   let completedRewards = 0;
+  let completedUnrewardedChats = 0;
   let releasedReservations = 0;
   let blockSettlement;
   let settlementStarted;
@@ -92,7 +93,11 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
       if (state === 'completed') return Response.json({ state });
       if (state) return Response.json({ state: 'in_progress' });
       if (payload.p_chat_request_id === 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee') {
-        return Response.json({ message: 'Reward capacity exhausted' }, { status: 400 });
+        reservations.set(payload.p_chat_request_id, 'reserved-unrewarded');
+        return Response.json({ state: 'reserved', claimed: true });
+      }
+      if (payload.p_chat_request_id === 'dddddddd-dddd-4ddd-8ddd-dddddddddddd') {
+        return Response.json({ state: 'limit_reached', claimed: false, dailyLimit: 7, used: 7 });
       }
       reservations.set(payload.p_chat_request_id, 'reserved');
       return Response.json({ state: 'reserved', claimed: true });
@@ -109,9 +114,12 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
     if (url.pathname === '/rest/v1/rpc/complete_eligible_chat_reward') {
       settlementStarted?.();
       if (blockSettlement) await blockSettlement;
-      reservations.set(JSON.parse(init.body).p_chat_request_id, 'completed');
-      completedRewards += 1;
-      return Response.json('1');
+      const completedId = JSON.parse(init.body).p_chat_request_id;
+      const earnsReward = reservations.get(completedId) !== 'reserved-unrewarded';
+      reservations.set(completedId, 'completed');
+      if (earnsReward) completedRewards += 1;
+      else completedUnrewardedChats += 1;
+      return Response.json(earnsReward ? '1' : '0');
     }
     throw new Error(`Unexpected Supabase path ${url.pathname}`);
   };
@@ -229,9 +237,17 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
   const providerBefore = providerCalls;
   const exhausted = await POST(makeUserRequest('local-test-user-token', conversationId,
     'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', assistantMessageId));
-  assert.equal(exhausted.status, 429);
-  assert.equal((await exhausted.json()).code, 'REWARD_CAPACITY_EXHAUSTED');
-  assert.equal(providerCalls, providerBefore, 'reservation protects generation even when the client submits without statistics');
+  assert.equal(exhausted.status, 200);
+  await exhausted.text();
+  assert.equal(completedUnrewardedChats, 1, 'reward exhaustion does not remove the daily chat entitlement');
+  assert.equal(providerCalls, providerBefore + 1);
+
+  const beforeDailyLimit = providerCalls;
+  const limited = await POST(makeUserRequest('local-test-user-token', conversationId,
+    'dddddddd-dddd-4ddd-8ddd-dddddddddddd', assistantMessageId));
+  assert.equal(limited.status, 429);
+  assert.equal((await limited.json()).code, 'DAILY_CHAT_LIMIT');
+  assert.equal(providerCalls, beforeDailyLimit, 'the API does not start generation without a reserved chat slot');
 
   const disconnectedId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
   const makeDisconnected = () => makeUserRequest('local-test-user-token', conversationId, disconnectedId, assistantMessageId);
@@ -248,9 +264,10 @@ test('concurrent identical chat requests invoke the AI provider once', async (t)
   await Promise.all([cancellation, persisted]);
   assert.equal(completedRewards, creditsBefore + 1, 'a disconnect during settlement preserves the generated reply and credit');
   assert.equal(releasedReservations, 1, 'a settled reservation is never released on client disconnect');
+  const providerBeforeReplay = providerCalls;
   const repeated = await POST(makeDisconnected());
   assert.equal(repeated.status, 409);
   assert.equal((await repeated.json()).code, 'CHAT_ALREADY_REWARDED');
-  assert.equal(providerCalls, providerBefore + 1);
+  assert.equal(providerCalls, providerBeforeReplay);
   assert.equal(completedRewards, creditsBefore + 1);
 });
