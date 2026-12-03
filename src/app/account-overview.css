@@ -88,6 +88,9 @@
 .dashboard-balance-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .dashboard-balance-value span { font-size: 13px; color: var(--text-secondary); }
 .dashboard-chat-count { font-size: 13px; }
+.dashboard-chat-remaining { max-width: 52%; font-size: 12px; line-height: 1.35; text-align: right; }
+.dashboard-balance .account-stat-divider > div { min-width: 0; }
+.dashboard-balance .account-stat-divider dt { overflow-wrap: normal; }
 .dashboard-chat-skeleton { display: grid; gap: 10px; min-height: 72px; align-content: center; }
 .dashboard-chat-skeleton span { display: block; height: 13px; border-radius: 999px; background: var(--disabled-bg); animation: dashboard-chat-pulse 1.4s ease-in-out infinite; }
 .dashboard-chat-skeleton span:first-child { width: 74%; }
@@ -95,6 +98,11 @@
 .dashboard-chat-skeleton span:last-child { width: 48%; }
 @keyframes dashboard-chat-pulse { 50% { opacity: .48; } }
 @media (prefers-reduced-motion: reduce) { .dashboard-chat-skeleton span { animation: none; } }
+@media (max-width: 420px) {
+  .dashboard-chat-remaining { max-width: 48%; }
+  .dashboard-balance .account-stat-divider { gap: 8px; }
+  .dashboard-balance .account-stat-divider dt { font-size: 12px; }
+}
 .dashboard-activity progress {
   appearance: none;
   width: 100%;

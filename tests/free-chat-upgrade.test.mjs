@@ -147,13 +147,17 @@ test('rolling reward exhaustion produces a combined chat lockout card', () => {
     assert.match(markup, /New chats pause/);
   }
 });
-test('dashboard labels all-source Diamond credits separately from the chat reward budget', () => {
+test('dashboard keeps credited-today metric without redundant caption or technical quota rows', () => {
   const dashboard = readFileSync(new URL('../src/components/App.tsx', import.meta.url), 'utf8');
   const walletApi = readFileSync(new URL('../src/app/api/diamonds/route.ts', import.meta.url), 'utf8');
   assert.match(dashboard, /Total Diamonds credited today/);
-  assert.match(dashboard, /All earning sources; separate from today’s chat reward budget/);
-  assert.match(dashboard, /Remaining eligible Diamond rewards today/);
-  assert.match(dashboard, /Remaining rolling 30-day Diamond capacity/);
+  assert.doesNotMatch(dashboard, /All earning sources; separate from today’s chat reward budget/);
+  assert.doesNotMatch(dashboard, /Configured daily chat limit/);
+  assert.doesNotMatch(dashboard, /Remaining eligible Diamond rewards today/);
+  assert.doesNotMatch(dashboard, /Remaining rolling 30-day Diamond capacity/);
+  assert.match(dashboard, /\{daily\.remaining\} chats left today/);
+  assert.match(dashboard, /\{daily\.used\} of \{daily\.limit\} chats used/);
+  assert.match(dashboard, /Expected next eligibility/);
   assert.match(walletApi, /chat_reward_ledger/);
   assert.match(walletApi, /freeChatRewardsRead/);
   assert.match(walletApi, /admin_reward_adjustments/);

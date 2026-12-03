@@ -963,17 +963,15 @@ function Dashboard({ entitlementVerified, promptLibraryEnabled, upgradePrompt, u
       {diamondBalanceLoaded && balanceUnavailable && balanceVerifiedAt !== null && clock - balanceVerifiedAt > 300_000 &&
         <small className="help">Balance last verified {new Date(balanceVerifiedAt).toLocaleString()}</small>}
       <dl className="account-pair account-stat-divider">
-        <div><dt>Total Diamonds credited today</dt><dd>{todayEarned !== null ? `+${todayEarned.toLocaleString()} ◆` : '—'}</dd><small className="help">All earning sources; separate from today’s chat reward budget.</small></div>
+        <div><dt>Total Diamonds credited today</dt><dd>{todayEarned !== null ? `+${todayEarned.toLocaleString()} ◆` : '—'}</dd></div>
         <div><dt>Active paid plans</dt><dd>{activePaidPlans ?? '—'}</dd></div>
       </dl>
     </section>
     <section className="card dashboard-activity" aria-labelledby="dashboard-activity-heading" aria-busy={!daily && !entitlementUnavailable}>
-      <div className="account-row"><h3 id="dashboard-activity-heading" className="section-title">Daily Chat Activity</h3>{daily && <strong className="account-accent">{daily.remaining} left{entitlementUnavailable && ' at last check'}</strong>}</div>
+      <div className="account-row"><h3 id="dashboard-activity-heading" className="section-title">Daily Chat Activity</h3>{daily && <strong className="account-accent dashboard-chat-remaining">{daily.remaining} chats left today{entitlementUnavailable && ' at last check'}</strong>}</div>
       {daily ? <>
-        <div className="account-row dashboard-chat-count"><span>{daily.used} of {daily.limit} combined eligible chats used</span><span>{progress}%</span></div>
+        <div className="account-row dashboard-chat-count"><span>{daily.used} of {daily.limit} chats used</span><span>{progress}%</span></div>
         <progress aria-label="Combined eligible chats used today" value={progress} max={100}/>
-        {daily.configuredLimit !== undefined && <div className="account-row dashboard-chat-count"><span>Configured daily chat limit</span><strong>{daily.configuredLimit}</strong></div>}
-        {daily.policyActive && <><div className="account-row dashboard-chat-count"><span>Remaining rolling 30-day Diamond capacity</span><strong>{daily.rollingCapacity?.toLocaleString() ?? '—'} ◆</strong></div><div className="account-row dashboard-chat-count"><span>Remaining eligible Diamond rewards today</span><strong>{daily.budget.toLocaleString()} ◆</strong></div></>}
       </> : !entitlementUnavailable && <div className="dashboard-chat-skeleton" role="status" aria-label="Verifying daily chat activity"><span/><span/><span/></div>}
       {entitlementUnavailable && <p className="help" role="status">Chat allowance is temporarily unavailable. <button type="button" className="subtle-link" onClick={retryChat}>Retry</button></p>}
       <p className="account-inline help"><Clock3 size={14} aria-hidden="true"/> Resets at 00:00 UTC · in {resetCountdown}</p>
@@ -1029,7 +1027,7 @@ function DailyActivityTable({ activity }: { activity: Activity[] }) {
 
 function FreeRewardNotice({ entitlements }: { entitlements: AuthoritativeChatEntitlements }) {
   if (!entitlements.freeRollingCapReached || (entitlements.combinedChatRemaining ?? 0) > 0 || entitlements.activeSubscriptionCount > 0) return null;
-  return <p className="notice" role="status">Your Free combined eligible chat-and-reward allowance is exhausted because its rolling 30-day Diamond capacity is used. It becomes available automatically as earlier rewards leave the rolling window.{entitlements.freeNextEligibleAt && <> Next Free eligibility estimate: {new Date(entitlements.freeNextEligibleAt).toLocaleString()}.</>}</p>;
+  return <p className="notice" role="status">The rolling 30-day Diamond reward limit has been reached. Your remaining combined chat opportunities are restricted until earlier rewards leave the rolling window.{entitlements.freeNextEligibleAt && <> Expected next eligibility: {new Date(entitlements.freeNextEligibleAt).toLocaleString()}.</>}</p>;
 }
 
 function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plansError, retryPlans, entitlements, entitlementsLoaded, subscriptions, setSelectedPlan, goto }: { plans: MembershipPlan[]; promotions: PublicSubscriptionPromotion[]; plansAvailable: boolean; plansLoading: boolean; plansError: string; retryPlans: () => Promise<void>; entitlements: AuthoritativeChatEntitlements; entitlementsLoaded: boolean; subscriptions: Array<{ id: string; planId: string; status: string; activatedAt: string; expiresAt: string }>; setSelectedPlan: (id: PlanId) => void; goto: (s: string) => void }) {
