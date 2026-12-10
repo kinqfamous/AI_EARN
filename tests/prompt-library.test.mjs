@@ -5,6 +5,20 @@ import Module, { createRequire } from 'node:module';
 import ts from 'typescript';
 import { generationDay } from '../netlify/lib/prompt-library-job.mjs';
 import { config as dailySchedule } from '../netlify/functions/prompt-library-daily.mjs';
+import { currentHomepagePicks } from '../src/lib/prompts/homepage.ts';
+
+test('homepage prompt picks are public daily batch entries younger than 24 hours',()=>{
+  const now=Date.parse('2026-12-08T00:00:00.000Z');
+  const make=(slug,publishedAt,indexable=true)=>({id:slug,slug,title:slug,description:'Public prompt preview',category:'business',featured:false,publishedAt,updatedAt:publishedAt,indexable});
+  const picks=[
+    make('fresh','2026-12-07T12:00:00.000Z'),
+    make('exact-cutoff','2026-12-07T00:00:00.000Z'),
+    make('future','2026-12-08T00:01:00.000Z'),
+    make('not-indexable','2026-12-07T18:00:00.000Z',false),
+    make('also-fresh','2026-12-07T23:00:00.000Z'),
+  ];
+  assert.deepEqual(currentHomepagePicks(picks,now).map(item=>item.slug),['fresh','not-indexable','also-fresh']);
+});
 
 const require=createRequire(import.meta.url);
 const originalLoad=Module._load;

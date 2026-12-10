@@ -43,7 +43,7 @@ function mock(t) {
     NEXT_PUBLIC_SUPABASE_URL: project, SUPABASE_URL: project, SUPABASE_SERVICE_ROLE_KEY: 'test-service-key',
     NEXT_PUBLIC_SUPABASE_ANON_KEY: 'test-public-key', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '', AI_EARN_ADMIN_EMAIL: freshUser.email,
   };
-  const state = { user: freshUser, oauthAvailable: true, account: 'PENDING', captcha: true, completion: 'READY', staffRole: null, calls: [] };
+  const state = { user: freshUser, oauthAvailable: true, account: 'PENDING', captcha: true, completion: 'READY|ATTRIBUTED', expectedReferralCode: 'EARN23456789', staffRole: null, calls: [] };
   globalThis.fetch = async (resource, init) => {
     const path = new URL(resource).pathname;
     state.calls.push(path);
@@ -68,7 +68,7 @@ function mock(t) {
     if (path.endsWith('/complete_google_onboarding')) {
       assert.equal(headers.get('authorization'), 'Bearer test-service-key');
       assert.deepEqual(JSON.parse(init.body), {
-        p_user_id: id, p_username: 'ChosenName', p_referral_code: 'EARN23456789', p_terms_version: '2026-10-30',
+        p_user_id: id, p_username: 'ChosenName', p_referral_code: state.expectedReferralCode, p_terms_version: '2026-10-30',
       });
       return Response.json(state.completion);
     }
@@ -159,7 +159,6 @@ test('onboarding validates input and Turnstile before calling the service-only c
   const expected = [
     [{ ...valid, username: 'x' }, 'INVALID_USERNAME', 400],
     [{ ...valid, termsVersion: 'old' }, 'TERMS_REQUIRED', 400],
-    [{ ...valid, referralCode: '../invalid' }, 'INVALID_REFERRAL', 400],
     [{ ...valid, captchaToken: '' }, 'CAPTCHA_REQUIRED', 400],
   ];
   for (const [body, code, status] of expected) {
@@ -172,15 +171,22 @@ test('onboarding validates input and Turnstile before calling the service-only c
   assert.equal((await route.POST(authRequest(valid))).status, 400);
   assert.ok(!state.calls.some(path => path.endsWith('/complete_google_onboarding')));
   state.captcha = true;
+  state.expectedReferralCode = '../INVALID';
+  state.completion = 'READY|INVALID_CODE';
+  const invalidOptionalReferral = await route.POST(authRequest({ ...valid, referralCode: '../invalid' }));
+  assert.equal(invalidOptionalReferral.status, 200);
+  assert.deepEqual(await invalidOptionalReferral.json(), { code: 'READY', referralOutcome: 'INVALID_CODE' });
+  state.expectedReferralCode = 'EARN23456789';
   state.completion = 'USERNAME_TAKEN';
   assert.equal((await route.POST(authRequest(valid))).status, 409);
-  state.completion = 'READY';
+  state.completion = 'READY|ATTRIBUTED';
   const result = await route.POST(authRequest({ ...valid, userId: 'attacker-chosen-id' }));
-  assert.deepEqual(await result.json(), { code: 'READY' });
+  assert.deepEqual(await result.json(), { code: 'READY', referralOutcome: 'ATTRIBUTED' });
   state.account = 'READY';
   const count = state.calls.filter(path => path.endsWith('/complete_google_onboarding')).length;
-  assert.equal((await route.POST(authRequest(valid))).status, 200);
-  assert.equal(state.calls.filter(path => path.endsWith('/complete_google_onboarding')).length, count);
+  state.completion = 'READY|ALREADY_ATTRIBUTED';
+  assert.deepEqual(await (await route.POST(authRequest(valid))).json(), { code: 'READY', referralOutcome: 'ALREADY_ATTRIBUTED' });
+  assert.equal(state.calls.filter(path => path.endsWith('/complete_google_onboarding')).length, count + 1);
 });
 
 test('the shared server verifier gates pending and restricted sessions without changing linked password login', async t => {

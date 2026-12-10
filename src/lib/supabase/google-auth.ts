@@ -91,7 +91,7 @@ export function needsGoogleAccountCheck(session: Session) {
   }
 }
 
-export async function googleAccountRequest(token: string, body?: object): Promise<{ code: string; email?: string }> {
+export async function googleAccountRequest(token: string, body?: object): Promise<{ code: string; email?: string; referralOutcome?: string }> {
   try {
     const response = await fetch('/api/auth/google', {
       method: body ? 'POST' : 'GET',

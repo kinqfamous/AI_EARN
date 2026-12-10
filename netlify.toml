@@ -29,6 +29,13 @@ X-Content-Type-Options = "nosniff"
 [[plugins]]
 package = "./netlify/plugins/indexnow"
 
+# Attach trusted connection metadata to authenticated activity events. The
+# function uses Netlify's context.ip and signs the evidence before it reaches
+# the Next.js handler; client-supplied IP headers are never trusted.
+[[edge_functions]]
+function = "fraud-network"
+path = "/api/activity/heartbeat"
+
 # The Next.js server handler stages the project root as an included file tree.
 # Keep developer-local environment files out of this one server function bundle.
 [functions."___netlify-server-handler"]

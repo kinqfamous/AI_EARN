@@ -35,6 +35,16 @@ type Dashboard = { cases: CaseRow[]; unreadAlerts: number; openCases: number; hi
   monitoring?: { enabled: boolean; networkConfigured: boolean; windowHours: number | null };
 };
 const time = (value: string | null) => value ? new Date(value).toLocaleString() : 'No recorded event';
+function networkStatus(dashboard: Dashboard) {
+  if (!dashboard.monitoring?.enabled) return 'IP capture unavailable · automatic monitoring is disabled';
+  if (!dashboard.monitoring.networkConfigured) return 'IP capture partially configured · check the HMAC key and observation window';
+  const health = dashboard.health?.shared_ip;
+  if (health?.lastError && (!health.lastEvaluated || health.lastError > health.lastEvaluated)) {
+    return `IP association storage failing · latest database error ${time(health.lastError)}`;
+  }
+  if (!health?.lastEvaluated) return 'IP capture configured · awaiting a verified Netlify request';
+  return 'IP detection operational · a trusted network observation was processed';
+}
 async function api(query = '', body?: Record<string, unknown>) {
   const response = await fetch(`/api/admin/fraud${query}`, {
     method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(25000),
@@ -106,8 +116,8 @@ export function FraudMonitoringPanel({ primary }: { primary: boolean }) {
     {dashboard?.monitoring && <details>
       <summary>Automatic monitoring health{!dashboard.monitoring.enabled ? ' · disabled'
         : !dashboard.health?.activity?.lastEvaluated ? ' · no recent activity evaluations' : ''}</summary>
-      <p>{dashboard.monitoring.enabled ? 'Automatic evaluation enabled' : 'Automatic evaluation disabled'} · {dashboard.monitoring.networkConfigured
-        ? `Shared-IP window ${dashboard.monitoring.windowHours} hours` : 'Shared-IP collection needs configuration'}</p>
+      <p>{networkStatus(dashboard)}{dashboard.monitoring.networkConfigured
+        ? ` · Shared-IP window ${dashboard.monitoring.windowHours} hours` : ''}</p>
       <p className="help">Metrics cover the last 30 UTC days. Network evidence starts when collection is enabled. Account activity rules use a bounded 30-day sample of committed records.</p>
       {(['shared_ip', 'activity', 'attempts'] as const).map(engine => {
         const health = dashboard.health?.[engine];

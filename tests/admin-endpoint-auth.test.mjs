@@ -34,6 +34,8 @@ const reviewPayment = require('../src/app/api/admin/payments/route.ts').POST;
 const adminAccess = require('../src/app/api/admin/access/route.ts').GET;
 const operationsOverview = require('../src/app/api/admin/operations/route.ts').GET;
 const operationsRecords = require('../src/app/api/admin/operations/records/route.ts').GET;
+const verifiedReferrals = require('../src/app/api/admin/operations/verified-referrals/route.ts').GET;
+const referralCounts = require('../src/app/api/admin/operations/referral-counts/route.ts').GET;
 const promotionRoutes = require('../src/app/api/admin/promotions/route.ts');
 const publishPlan = require('../src/app/api/admin/plans/route.ts').POST;
 const userId = '11111111-1111-4111-8111-111111111111';
@@ -48,6 +50,14 @@ test('operations overview and records endpoints reject unauthenticated direct re
   const records = await operationsRecords(new Request('http://localhost/api/admin/operations/records?resource=users'));
   assert.equal(records.status, 403);
   assert.equal((await records.json()).code, 'STAFF_REQUIRED');
+
+  const leaderboard = await verifiedReferrals(new Request('http://localhost/api/admin/operations/verified-referrals?period=all_time'));
+  assert.equal(leaderboard.status, 403);
+  assert.equal((await leaderboard.json()).code, 'STAFF_REQUIRED');
+
+  const referralCountResponse = await referralCounts(new Request('http://localhost/api/admin/operations/referral-counts?period=all_time'));
+  assert.equal(referralCountResponse.status, 403);
+  assert.equal((await referralCountResponse.json()).code, 'STAFF_REQUIRED');
 });
 
 test('payment review endpoint rejects unauthenticated users and non-staff role claims', async (t) => {
@@ -62,6 +72,8 @@ test('payment review endpoint rejects unauthenticated users and non-staff role c
   let roleRows = [];
   let userValidationCalls = 0;
   let reportingRpcCalls = 0;
+  let verifiedLeaderboardRpc = null;
+  let referralCountRpc = null;
   const originalContext = process.env.CONTEXT;
   const originalReportingFlag = process.env.AI_EARN_OPERATIONS_REPORTING_ENABLED;
   t.after(() => {
@@ -72,6 +84,8 @@ test('payment review endpoint rejects unauthenticated users and non-staff role c
     const url = new URL(String(input));
     if (url.pathname === '/rest/v1/rpc/platform_wallet_is_treasury') return Response.json(false);
     if (url.pathname === '/rest/v1/rpc/admin_operations_snapshot') { reportingRpcCalls += 1; return Response.json({}); }
+    if (url.pathname === '/rest/v1/rpc/admin_verified_referrals_leaderboard') { verifiedLeaderboardRpc = JSON.parse(init.body); return Response.json({ period: verifiedLeaderboardRpc.p_period, items: [], total: 0 }); }
+    if (url.pathname === '/rest/v1/rpc/admin_referral_count_leaderboard') { referralCountRpc = JSON.parse(init.body); return Response.json({ period: referralCountRpc.p_period, summary: {}, items: [], total: 0 }); }
     if (url.pathname === '/auth/v1/user') {
       userValidationCalls += 1;
       if (new Headers(init.headers).get('Authorization') === 'Bearer revoked-session-token') return Response.json({ message: 'Invalid session' }, { status: 401 });
@@ -118,7 +132,47 @@ test('payment review endpoint rejects unauthenticated users and non-staff role c
   }));
   assert.equal(stagingRecords.status, 503);
   assert.equal((await stagingRecords.json()).code, 'OPERATIONS_REPORTING_DISABLED');
+  const stagingLeaderboard = await verifiedReferrals(new Request('http://localhost/api/admin/operations/verified-referrals?period=daily', {
+    headers: { Authorization: `Bearer ${jwt('aal2')}` },
+  }));
+  assert.equal(stagingLeaderboard.status, 503);
+  assert.equal((await stagingLeaderboard.json()).code, 'OPERATIONS_REPORTING_DISABLED');
+  const stagingReferralCounts = await referralCounts(new Request('http://localhost/api/admin/operations/referral-counts?period=daily', {
+    headers: { Authorization: `Bearer ${jwt('aal2')}` },
+  }));
+  assert.equal(stagingReferralCounts.status, 503);
+  assert.equal((await stagingReferralCounts.json()).code, 'OPERATIONS_REPORTING_DISABLED');
   assert.equal(reportingRpcCalls, 0, 'deploy previews must not call reporting RPCs on the shared production database');
+  assert.equal(verifiedLeaderboardRpc, null);
+  assert.equal(referralCountRpc, null);
+  if (originalContext === undefined) delete process.env.CONTEXT; else process.env.CONTEXT = originalContext;
+  if (originalReportingFlag === undefined) delete process.env.AI_EARN_OPERATIONS_REPORTING_ENABLED; else process.env.AI_EARN_OPERATIONS_REPORTING_ENABLED = originalReportingFlag;
+
+  process.env.CONTEXT = 'production';
+  process.env.AI_EARN_OPERATIONS_REPORTING_ENABLED = 'true';
+  roleRows = [{ role: 'moderator' }];
+  const leaderboardResponse = await verifiedReferrals(new Request('http://localhost/api/admin/operations/verified-referrals?period=weekly&q=alice&page=2', {
+    headers: { Authorization: `Bearer ${jwt('aal2')}` },
+  }));
+  assert.equal(leaderboardResponse.status, 200, JSON.stringify(await leaderboardResponse.clone().json()));
+  assert.equal((await leaderboardResponse.json()).period, 'weekly');
+  assert.deepEqual(verifiedLeaderboardRpc, { p_period: 'weekly', p_search: 'alice', p_limit: 25, p_offset: 50 });
+  const referralCountResponse = await referralCounts(new Request('http://localhost/api/admin/operations/referral-counts?period=daily&page=2', {
+    headers: { Authorization: `Bearer ${jwt('aal2')}` },
+  }));
+  assert.equal(referralCountResponse.status, 200);
+  assert.equal((await referralCountResponse.json()).period, 'daily');
+  assert.deepEqual(referralCountRpc, { p_period: 'daily', p_limit: 25, p_offset: 50 });
+  const invalidLeaderboard = await verifiedReferrals(new Request('http://localhost/api/admin/operations/verified-referrals?period=quarterly', {
+    headers: { Authorization: `Bearer ${jwt('aal2')}` },
+  }));
+  assert.equal(invalidLeaderboard.status, 400);
+  assert.equal(verifiedLeaderboardRpc.p_period, 'weekly', 'invalid filters must not call the reporting RPC');
+  const invalidReferralCountPeriod = await referralCounts(new Request('http://localhost/api/admin/operations/referral-counts?period=quarterly', {
+    headers: { Authorization: `Bearer ${jwt('aal2')}` },
+  }));
+  assert.equal(invalidReferralCountPeriod.status, 400);
+  assert.equal(referralCountRpc.p_period, 'daily', 'invalid filters must not call the referral count RPC');
   if (originalContext === undefined) delete process.env.CONTEXT; else process.env.CONTEXT = originalContext;
   if (originalReportingFlag === undefined) delete process.env.AI_EARN_OPERATIONS_REPORTING_ENABLED; else process.env.AI_EARN_OPERATIONS_REPORTING_ENABLED = originalReportingFlag;
 

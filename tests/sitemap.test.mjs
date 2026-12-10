@@ -18,7 +18,7 @@ test('production robots metadata advertises sitemap and leaves public pages craw
   process.env.CONTEXT = 'production';
   const metadata = robots();
   assert.equal(metadata.sitemap, 'https://aiearn.chat/sitemap.xml');
-  assert.deepEqual(metadata.rules.allow, ['/', '/roadmap', '/careers', '/branding/', '/blog', '/blog/media/']);
+  assert.deepEqual(metadata.rules.allow, ['/', '/roadmap', '/careers', '/prompts', '/branding/', '/blog', '/blog/media/']);
   assert.ok(metadata.rules.disallow.includes('/api/'));
   assert.ok(metadata.rules.disallow.includes('/dashboard'));
   assert.ok(metadata.rules.disallow.includes('/admin'));

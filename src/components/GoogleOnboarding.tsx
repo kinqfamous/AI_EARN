@@ -9,7 +9,6 @@ import { googleAccountRequest, readGoogleDraft } from '@/lib/supabase/google-aut
 const errors: Record<string, string> = {
   INVALID_USERNAME: 'Choose a valid username.',
   USERNAME_TAKEN: 'This username is already taken. Try another.',
-  INVALID_REFERRAL: 'This referral code could not be applied. Check the code or leave it blank.',
   TERMS_REQUIRED: 'Review and accept the Terms & Conditions and Privacy Policy.',
   CAPTCHA_REQUIRED: 'Complete the security check again to continue.',
   GOOGLE_AUTH_UNAVAILABLE: 'Account setup could not be completed right now. Please try again.',
@@ -17,7 +16,7 @@ const errors: Record<string, string> = {
 
 export function GoogleOnboarding({ userId, token, email, privacyPolicyUrl, brand, onTerms, onComplete, onExit }: {
   userId: string; token: string; email: string; privacyPolicyUrl: string; brand: ReactNode;
-  onTerms: () => void; onComplete: () => void; onExit: (message?: 'restricted' | 'failed') => void;
+  onTerms: () => void; onComplete: (referralCode: string, outcome: string) => void; onExit: (message?: 'restricted' | 'failed') => void;
 }) {
   const [username, setUsername] = useState('');
   const [referralCode, setReferralCode] = useState(() => readGoogleDraft(userId).referralCode);
@@ -42,7 +41,7 @@ export function GoogleOnboarding({ userId, token, email, privacyPolicyUrl, brand
       const result = await googleAccountRequest(token, {
         username, referralCode, termsVersion: CURRENT_TERMS_VERSION, captchaToken,
       });
-      if (result.code === 'READY') return onComplete();
+      if (result.code === 'READY') return onComplete(referralCode.trim().toUpperCase(), result.referralOutcome || (referralCode.trim() ? 'UNAVAILABLE' : 'NONE'));
       if (result.code === 'AUTH_REQUIRED' || result.code === 'INVALID_GOOGLE_IDENTITY') return onExit('failed');
       if (result.code === 'ACCOUNT_RESTRICTED') return onExit('restricted');
       setError(errors[result.code] ?? errors.GOOGLE_AUTH_UNAVAILABLE);
@@ -71,7 +70,7 @@ export function GoogleOnboarding({ userId, token, email, privacyPolicyUrl, brand
       <div className="field">
         <label htmlFor="google-referral">Referral code (optional)</label>
         <input className="input" id="google-referral" value={referralCode} maxLength={32}
-          autoCapitalize="characters" onChange={event => setReferralCode(event.target.value)}/>
+          autoCapitalize="characters" readOnly={error === 'GOOGLE_AUTH_UNAVAILABLE'} onChange={event => setReferralCode(event.target.value)}/>
       </div>
       <label className="checkrow">
         <input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)}/>

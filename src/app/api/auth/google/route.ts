@@ -1,5 +1,5 @@
 import { adminDbConfig, adminRpc } from '@/lib/admin/auth';
-import { isValidReferralCode, normalizeReferralCode } from '@/lib/referrals/core';
+import { normalizeReferralCode } from '@/lib/referrals/core';
 import { usernameFormatError } from '@/lib/supabase/registration-validation';
 import { googleAuthConfig, googleAuthConfigStatus } from '@/lib/supabase/google-config';
 import { googleAccountState, requestCorrelationId, routeOperation, verifySupabaseAuthUser } from '@/lib/supabase/server-auth';
@@ -68,7 +68,6 @@ export async function POST(request: Request) {
   try {
     const session = await googleRequest(request);
     if (session instanceof Response) return session;
-    if (session.state === 'READY') return reply('READY');
     const body = await request.json().catch(() => null) as {
       username?: unknown; referralCode?: unknown; termsVersion?: unknown; captchaToken?: unknown;
     } | null;
@@ -76,8 +75,7 @@ export async function POST(request: Request) {
       return reply('INVALID_USERNAME', 400);
     }
     if (body.termsVersion !== CURRENT_TERMS_VERSION) return reply('TERMS_REQUIRED', 400);
-    if (typeof body.referralCode !== 'string' || body.referralCode.length > 32 ||
-        (body.referralCode.trim() && !isValidReferralCode(body.referralCode))) {
+    if (typeof body.referralCode !== 'string') {
       return reply('INVALID_REFERRAL', 400);
     }
     if (typeof body.captchaToken !== 'string' || !body.captchaToken || body.captchaToken.length > 2048) {
@@ -94,12 +92,15 @@ export async function POST(request: Request) {
 
     const result = await adminRpc<string>('complete_google_onboarding', {
       p_user_id: session.userId, p_username: body.username.trim(),
-      p_referral_code: normalizeReferralCode(body.referralCode), p_terms_version: CURRENT_TERMS_VERSION,
+      p_referral_code: body.referralCode.length > 32 ? 'INVALID' : normalizeReferralCode(body.referralCode),
+      p_terms_version: CURRENT_TERMS_VERSION,
     });
+    if (result === 'READY' || result.startsWith('READY|')) {
+      const outcome = result.split('|')[1] || (body.referralCode.trim() ? 'UNAVAILABLE' : 'NONE');
+      return reply('READY', 200, { referralOutcome: outcome });
+    }
     switch (result) {
-      case 'READY': return reply(result);
       case 'USERNAME_TAKEN': return reply(result, 409);
-      case 'INVALID_REFERRAL':
       case 'TERMS_REQUIRED':
       case 'INVALID_USERNAME': return reply(result, 400);
       case 'ACCOUNT_RESTRICTED':

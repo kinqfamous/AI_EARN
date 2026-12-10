@@ -1,10 +1,12 @@
-import { libraryEnabled } from '@/lib/prompts/server';
+import { libraryEnabled, readCatalog } from '@/lib/prompts/server';
+import { currentHomepagePicks } from '@/lib/prompts/homepage';
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { NewsletterForm } from '@/components/blog/NewsletterForm';
 import { HomeAuthLink } from '@/components/HomeAuthLink';
 import { HomeTransparency } from '@/components/home/HomeTransparency';
+import { Studyweb3Logo } from '@/components/Studyweb3Logo';
 import { readEcosystemStats, readLatestPublicPayoutSignature } from '@/lib/roadmap/ecosystem-stats-server';
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, Check, CircleHelp, Droplets, Gamepad2, Gem, MessageSquareText, ShieldCheck, Sparkles, Users, Wallet } from 'lucide-react';
 import styles from './home.module.css';
@@ -36,18 +38,20 @@ const faqs = [
   { question: 'Are tasks and games always available?', answer: 'No. Activities are shown when available and may have their own eligibility rules, funding, terms, and participation limits.' },
 ];
 
+const organizationId = `${siteOrigin}/#organization`;
 const structuredData = {
   '@context': 'https://schema.org',
   '@graph': [
-    { '@type': 'Organization', '@id': `${siteUrl}#organization`, name: 'AI EARN', url: siteUrl, description: platformDescription, logo: `${siteOrigin}/branding/ai-earn-logo.png` },
-    { '@type': 'WebSite', '@id': `${siteUrl}#website`, name: 'AI EARN', url: siteUrl, publisher: { '@id': `${siteUrl}#organization` }, inLanguage: 'en' },
-    { '@type': 'SoftwareApplication', '@id': `${siteUrl}#application`, name: 'AI EARN', publisher: { '@id': `${siteUrl}#organization` }, applicationCategory: 'WebApplication', operatingSystem: 'Web', url: siteUrl, description },
+    { '@type': 'Organization', '@id': organizationId, name: 'Studyweb3', url: siteOrigin, description: 'Studyweb3 focuses on developing innovative digital products and exploring opportunities across artificial intelligence and Web3.', sameAs: ['https://x.com/studyweb3_0?s=11'] },
+    { '@type': 'WebSite', '@id': `${siteUrl}#website`, name: 'AI EARN', url: siteUrl, publisher: { '@id': organizationId }, inLanguage: 'en' },
+    { '@type': 'SoftwareApplication', '@id': `${siteUrl}#application`, name: 'AI EARN', creator: { '@id': organizationId }, publisher: { '@id': organizationId }, applicationCategory: 'WebApplication', operatingSystem: 'Web', url: siteUrl, description },
     { '@type': 'FAQPage', mainEntity: faqs.map(({ question, answer }) => ({ '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer } })) },
   ],
 };
 
 export default async function HomePage() {
   const [ecosystemStats, latestPayoutSignature] = await Promise.all([readEcosystemStats(), readLatestPublicPayoutSignature()]);
+  const promptPreview = libraryEnabled() ? await readCatalog().then(catalog => currentHomepagePicks(catalog.picks)).catch(() => []) : [];
   return <div className={styles.page}>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, '\\u003c') }}/>
     <header className={styles.header}>
@@ -102,8 +106,9 @@ export default async function HomePage() {
       </section>
 
       {libraryEnabled() && <section className={styles.section}>
-        <div className={styles.sectionHeading}><h2>Discover AI-Powered Prompts</h2>
-          <p>Explore daily AI prompt suggestions for business, education, career growth, and creativity, with 10 fresh suggestions each day.</p></div>
+        <div className={styles.sectionHeading}><span className={styles.eyebrow}>DAILY PUBLIC PICKS</span><h2>Discover AI-Powered Prompts</h2>
+          <p>Explore public prompts for business, education, career, and creativity. These homepage picks rotate daily. Free prompt access is available, with selection limits and paid membership access shown in the library.</p></div>
+        {promptPreview.length > 0 && <ul className={styles.promptPreview}>{promptPreview.map(prompt => <li key={prompt.id}><Link href={`/prompts/${prompt.slug}`}><b>{prompt.title}</b><span>{prompt.description}</span></Link></li>)}</ul>}
         <div className={styles.heroActions}><Link className={styles.primaryCta} href="/prompts">Explore Prompt Library <ArrowRight size={16}/></Link>
           <Link href="/prompts/business">Business</Link><Link href="/prompts/education">Education</Link>
           <Link href="/prompts/career">Career</Link><Link href="/prompts/creativity">Creativity</Link></div>
@@ -125,6 +130,6 @@ export default async function HomePage() {
       <div className="blog-newsletter-home"><NewsletterForm source="home"/></div>
     </main>
 
-    <footer className={styles.footer}><Link href="/" className={styles.brand}><Image src="/branding/ai-earn-logo.png" width={32} height={32} alt=""/><span>AI EARN</span></Link><p>AI chat and digital rewards for eligible participation.</p><nav aria-label="Footer navigation"><Link href="/roadmap">Roadmap</Link><Link href="/careers">Careers</Link><Link href="/blog" prefetch={false}>Blog</Link><Link href="/privacy-policy">Privacy Policy</Link><Link href="/terms-of-service">Terms of Service</Link><HomeAuthLink href="/login" className="" authenticatedLabel="Open dashboard">Log in</HomeAuthLink><HomeAuthLink href="/register" className="" authenticatedLabel="Open dashboard">Create account</HomeAuthLink><a href="mailto:Aiearnchat@gmail.com">Support</a></nav><small>Digital rewards have no guaranteed cash value. Feature eligibility and availability may change.</small></footer>
+    <footer className={styles.footer}><Link href="/" className={styles.brand}><Image src="/branding/ai-earn-logo.png" width={32} height={32} alt=""/><span>AI EARN</span></Link><p>AI chat and digital rewards for eligible participation.</p><nav aria-label="Footer navigation"><details className={styles.aboutDisclosure}><summary>About</summary><div className={styles.aboutContent}><h2>About AI EARN</h2><p>AI EARN is an AI-powered digital rewards platform that brings together AI-powered conversations, interactive experiences, and digital rewards with blockchain-based reward redemption.</p><h3>The organization behind AI EARN</h3><Studyweb3Logo/><p>Studyweb3 is the organization behind AI EARN. It focuses on building innovative digital products and exploring opportunities across artificial intelligence and Web3.</p><h3>Our long-term vision</h3><p>Studyweb3&apos;s long-term vision is to explore how artificial intelligence and emerging technologies can power interconnected digital ecosystems, creating new forms of digital participation and useful digital experiences. AI EARN represents one initiative within this broader vision.</p><a href="https://x.com/studyweb3_0?s=11" target="_blank" rel="noopener noreferrer">Studyweb3 on X</a></div></details><Link href="/roadmap">Roadmap</Link><Link href="/careers">Careers</Link><Link href="/blog" prefetch={false}>Blog</Link><Link href="/privacy-policy">Privacy Policy</Link><Link href="/terms-of-service">Terms of Service</Link><HomeAuthLink href="/login" className="" authenticatedLabel="Open dashboard">Log in</HomeAuthLink><HomeAuthLink href="/register" className="" authenticatedLabel="Open dashboard">Create account</HomeAuthLink><a href="mailto:Aiearnchat@gmail.com">Support</a></nav></footer>
   </div>;
 }

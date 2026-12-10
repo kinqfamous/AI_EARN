@@ -19,5 +19,10 @@ export async function POST(request: Request) {
   try {
     const id = await adminRpc('admin_adjust_diamonds', { p_actor_id: context.userId, p_user_id: body.userId, p_delta: delta.toString(), p_adjustment_type: body.type, p_reason: body.reason.trim(), p_idempotency_key: body.idempotencyKey });
     return Response.json({ adjustmentId: id }, { status: 201, headers: noStoreHeaders() });
-  } catch { return Response.json({ code: 'ADJUSTMENT_REJECTED' }, { status: 409, headers: noStoreHeaders() }); }
+  } catch (error) {
+    if (error instanceof Error && /INSUFFICIENT_AVAILABLE_DIAMONDS/.test(error.message)) {
+      return Response.json({ code: 'INSUFFICIENT_BALANCE' }, { status: 409, headers: noStoreHeaders() });
+    }
+    return Response.json({ code: 'ADJUSTMENT_REJECTED' }, { status: 409, headers: noStoreHeaders() });
+  }
 }

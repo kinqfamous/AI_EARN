@@ -67,6 +67,7 @@ try {
     insert into public.user_subscriptions values ('${linked}','starter','active',now(),now()+interval '1 month');
   `);
   run(apply('202611250002_google_auth_onboarding'));
+  run(apply('202612040002_google_referral_attribution_outcomes'));
   const emailCode = run(`select referral_code from public.referral_profiles where user_id='${linked}'`);
   assert.match(emailCode, /^EARN[A-Z2-9]{8}$/);
 
@@ -109,12 +110,12 @@ try {
   assert.equal(run(complete(fresh, 'ChosenName', emailCode, 'wrong-version')), 'TERMS_REQUIRED');
   assert.equal(run(complete(fresh, 'existingname', emailCode)), 'USERNAME_TAKEN');
   const invalidReferral = emailCode === 'EARNZZZZZZZZ' ? 'EARNYYYYYYYY' : 'EARNZZZZZZZZ';
-  assert.equal(run(complete(fresh, 'ChosenName', invalidReferral)), 'INVALID_REFERRAL');
-  assert.equal(counts(fresh), '1|1|0|0|0');
-  assert.match(run(`select username from public.profiles where user_id='${fresh}'`), /^user_/);
+  assert.equal(run(complete(fresh, 'ChosenName', invalidReferral)), 'READY|INVALID_CODE');
+  assert.equal(counts(fresh), '1|1|1|1|0');
+  assert.equal(run(`select username from public.profiles where user_id='${fresh}'`), 'ChosenName');
 
-  assert.equal(run(complete(fresh, 'ChosenName', emailCode)), 'READY');
-  assert.equal(run(complete(fresh, 'IgnoredRetry', invalidReferral)), 'READY');
+  assert.equal(run(complete(fresh, 'IgnoredRetry', emailCode)), 'READY|ATTRIBUTED');
+  assert.equal(run(complete(fresh, 'IgnoredRetry', invalidReferral)), 'READY|ATTRIBUTION_LOCKED');
   assert.equal(counts(fresh), '1|1|1|1|1');
   assert.equal(run(`select referrer_user_id from public.referral_relationships where referred_user_id='${fresh}'`), linked);
   assert.equal(run(`select username from public.profiles where user_id='${fresh}'`), 'ChosenName');
@@ -122,7 +123,7 @@ try {
   run(request(fresh) + preRequest);
 
   assert.equal(state(linked), 'READY');
-  assert.equal(run(complete(linked, 'IgnoredNewName', emailCode)), 'READY');
+  assert.equal(run(complete(linked, 'IgnoredNewName', emailCode)), 'READY|NONE');
   assert.equal(run(`select p.username,w.available_diamonds,s.plan_id,r.referral_code from public.profiles p
     join public.diamond_wallets w using(user_id) join public.user_subscriptions s using(user_id)
     join public.referral_profiles r using(user_id) where p.user_id='${linked}'`), `ExistingName|543|starter|${emailCode}`);

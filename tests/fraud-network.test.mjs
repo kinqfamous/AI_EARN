@@ -28,6 +28,12 @@ test('IP identifiers normalize exact IPv4, mapped IPv4 and IPv6 without grouping
   }
 });
 
+test('Netlify deploy registers the trusted fraud-network edge function on the heartbeat route', () => {
+  const config = readFileSync('netlify.toml', 'utf8');
+  assert.match(config, /\[\[edge_functions\]\][\s\S]*?function\s*=\s*"fraud-network"[\s\S]*?path\s*=\s*"\/api\/activity\/heartbeat"/);
+  assert.match(readFileSync('netlify/edge-functions/fraud-network.ts', 'utf8'), /context\.ip/);
+});
+
 test('network observation requires recent edge attestation bound to the exact authorization header', () => {
   const now = Date.now();
   const signed = signNetworkEvidence(key, ip, auth, now);

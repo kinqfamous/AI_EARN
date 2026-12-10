@@ -95,10 +95,29 @@ begin
   assert abs(flip_funding.general_pnl)=flip_funding.general_risk;
   assert abs(flip_funding.independent_pnl)=flip_funding.independent_risk;
 
+  -- Reproduce the reported 126-Diamond starting balance with a 10-Diamond
+  -- wager and the existing 150% total-payout tier. The paid wager fee is a
+  -- separate burn; it must not be subtracted from the gross wallet credit.
+  update public.diamond_wallets set available_diamonds=126 where user_id=trader;
   select sum(available_diamonds::numeric+reserved_diamonds+burned_diamonds) into total_before from public.diamond_wallets;
   total_before := total_before+(select sum(equity::numeric+protected+pending) from game_private.stake_pools)
     +(select equity::numeric+claimable+withdrawals from public.diamond_flip_pool);
   select available_diamonds,burned_diamonds into before_balance,before_burn from public.diamond_wallets where user_id=trader;
+  perform set_config('test.spin_grid','1,1,1,2,3,5,2,4,5,3,2,3,5,4,1',true);
+  req := gen_random_uuid();
+  result := public.diamond_spin_play(trader,req,10,null,true);
+  retry := public.diamond_spin_play(trader,req,10,null,false);
+  assert result=retry;
+  assert result->>'gross'='15' and result->>'fee'='1' and result->>'credit'='15';
+  assert (select available_diamonds=131 and burned_diamonds=before_burn+1
+    from public.diamond_wallets where user_id=trader);
+  assert (select wallet_delta=5 and burned=1 and general_pnl+independent_pnl=-6
+    from game_private.diamond_spin_ledger where spin_id=(result->>'id')::uuid);
+
+  -- Advance only the cooldown fixture; no client timestamp can request an early spin.
+  update game_private.diamond_spin_results set created_at=clock_timestamp()-interval '2 seconds' where request_id=req;
+  select available_diamonds,burned_diamonds into before_balance,before_burn
+    from public.diamond_wallets where user_id=trader;
   perform set_config('test.spin_grid','1,1,1,2,3,1,1,1,1,5,3,3,3,3,3',true);
   req := gen_random_uuid();
   result := public.diamond_spin_play(trader,req,100,null,true);

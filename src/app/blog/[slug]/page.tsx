@@ -6,6 +6,7 @@ import { cache } from 'react';
 import { ArticleBody, documentOutline } from '@/components/blog/ArticleBody';
 import { ArticleCard, SITE, blogPath, dateLabel, mediaUrl } from '@/components/blog/BlogPublic';
 import { BlogEngagement } from '@/components/blog/Engagement';
+import { BlogViews } from '@/components/blog/BlogViews';
 import { NewsletterForm } from '@/components/blog/NewsletterForm';
 import { ShareArticle } from '@/components/blog/ShareArticle';
 import { readArticle } from '@/lib/blog/server';
@@ -44,8 +45,8 @@ export default async function ArticlePage({params}:Props) {
   const json = {'@context':'https://schema.org','@graph':[
     {'@type':'BlogPosting',headline:article.title,description:article.excerpt,
       author:article.author.toLowerCase()==='ai earn'
-        ? {'@type':'Organization',name:article.author,url:SITE} : {'@type':'Person',name:article.author},
-      publisher:{'@type':'Organization',name:'AI EARN',url:SITE,logo:{'@type':'ImageObject',url:SITE+'/branding/ai-earn-logo.png'}},
+        ? article.author : {'@type':'Person',name:article.author},
+      publisher:{'@id':SITE+'/#organization'},
       ...(imageId ? {image:[SITE+mediaUrl(imageId)]} : {}),
       datePublished:article.publicationAt,dateModified:article.updatedAt,mainEntityOfPage:canonical,url:canonical},
     {'@type':'BreadcrumbList',itemListElement:[
@@ -59,7 +60,7 @@ export default async function ArticlePage({params}:Props) {
       <nav className="blog-breadcrumb" aria-label="Breadcrumb"><Link href="/blog">Back to Blog</Link>{article.category && <span>{article.category.name}</span>}</nav>
       <header className="blog-article-heading">
         <h1>{article.title}</h1><p>{article.excerpt}</p>
-        <div className="blog-meta"><span>By {article.author}</span><time dateTime={article.publicationAt}>{dateLabel(article.publicationAt)}</time><span>{article.readingTime} min read</span></div>
+        <div className="blog-meta"><span>By {article.author}</span><time dateTime={article.publicationAt}>{dateLabel(article.publicationAt)}</time><span>{article.readingTime} min read</span><BlogViews articleId={article.id} initialViews={article.viewCount}/></div>
         {Date.parse(article.updatedAt) > Date.parse(article.publicationAt) + 86_400_000 &&
           <p className="blog-update">Updated <time dateTime={article.updatedAt}>{dateLabel(article.updatedAt)}</time></p>}
       </header>

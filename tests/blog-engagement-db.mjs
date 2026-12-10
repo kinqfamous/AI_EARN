@@ -47,7 +47,7 @@ try{
   insert into public.profiles values('${actor}','writer'),('${second}','reader'),('${admin}','editor');
   insert into public.admin_staff_roles values('${admin}','super_admin'),('${moderator}','moderator');
  `);
- for(const file of ['202611290001_blog_content.sql','202611290003_blog_engagement.sql']){
+ for(const file of ['202611290001_blog_content.sql','202611290003_blog_engagement.sql','202612070001_blog_public_view_counts.sql']){
   await db.exec(await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'));
  }
  await db.exec(`
@@ -57,6 +57,17 @@ try{
  `);
  assert.equal(await result("select has_table_privilege('authenticated','blog_private.comments','select') result"),false);
  assert.equal(await result("select has_function_privilege('anon','public.mutate_blog_engagement(uuid,text,uuid,text,boolean)','execute') result"),false);
+ assert.equal(await result("select has_table_privilege('anon','blog_private.article_views','select') result"),false);
+ assert.equal(await result("select has_function_privilege('anon','public.record_blog_view(uuid,text)','execute') result"),false);
+ assert.equal(await result("select has_function_privilege('service_role','public.record_blog_view(uuid,text)','execute') result"),true);
+ const visitorHash='a'.repeat(64);
+ assert.equal(await result("select public.record_blog_view($1,$2) result",[article,visitorHash]),1);
+ assert.equal(await result("select public.record_blog_view($1,$2) result",[article,visitorHash]),1);
+ assert.equal(await result("select public.record_blog_view($1,$2) result",[article,'b'.repeat(64)]),2);
+ assert.equal(await result("select public.blog_public_view_count($1) result",[article]),2);
+ assert.equal(await result("select public.blog_public_article('engagement')#>>'{article,viewCount}' result"),"2");
+ await assert.rejects(()=>result("select public.record_blog_view($1,$2) result",[draft,visitorHash]),/BLOG_NOT_FOUND/);
+ await assert.rejects(()=>result("select public.record_blog_view($1,$2) result",[article,'invalid']),/BLOG_BAD_REQUEST/);
  await assert.rejects(()=>read(draft),/BLOG_NOT_FOUND/);
  await assert.rejects(()=>change('post',null,'Anonymous'),/BLOG_SIGN_IN/);
  await session(actor);

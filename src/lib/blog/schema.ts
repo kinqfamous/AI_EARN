@@ -44,6 +44,7 @@ export type BlogArticle = ArticleInput & {
   tags:Taxonomy[];
   likeCount:number;
   commentCount:number;
+  viewCount?:number;
   readingTime:number;
   coverWidth:number|null;
   coverHeight:number|null;

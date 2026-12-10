@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { getAccessToken } from '@/lib/supabase/auth';
 import { readJson } from '@/lib/client/read-request';
 import { publishAnnouncementFeed, subscribeAnnouncementFeed } from '@/lib/client/announcement-feed';
+import { NotificationMessage } from '@/components/NotificationMessage';
 
 export type Notification = { id: string; title: string; message: string; created_at: string; read_at: string | null; action_url?: string | null; category?: string };
 const predictionRoundPath = /^\/earn-more\/predict-number\?roundId=[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -71,7 +72,7 @@ export function NotificationBell() {
     </button>
     {open && <section className="notification-panel" role="region" aria-label="Notifications">
       <div className="notification-panel-header"><strong>Notifications</strong><button className="notification-close" onClick={() => setOpen(false)}>Close</button></div>
-      <div className="notification-items">{error ? <p className="help">{error}</p> : items.length === 0 ? <p className="help">You’re all caught up.</p> : items.map((item) => <button key={item.id} className={`notification-item ${item.read_at ? 'is-read' : 'is-unread'}`} onClick={() => void openNotification(item)}><strong className="notification-title">{item.title}</strong><span className="notification-message">{item.message}</span><small className={`notification-meta ${item.read_at ? 'is-read' : 'is-unread'}`}>{new Date(item.created_at).toLocaleString()}{item.read_at ? ' · Read' : ' · Unread'}{item.action_url ? ' · View result' : ''}</small></button>)}</div>
+      <div className="notification-items">{error ? <p className="help">{error}</p> : items.length === 0 ? <p className="help">You’re all caught up.</p> : items.map((item) => <article key={item.id} className={`notification-item ${item.read_at ? 'is-read' : 'is-unread'}`}><button type="button" className="notification-item-open" onClick={() => void openNotification(item)}><strong className="notification-title">{item.title}</strong></button><NotificationMessage className="notification-message" message={item.message}/><button type="button" className="notification-item-open notification-meta-open" onClick={() => void openNotification(item)}><small className={`notification-meta ${item.read_at ? 'is-read' : 'is-unread'}`}>{new Date(item.created_at).toLocaleString()}{item.read_at ? ' · Read' : ' · Unread'}{item.action_url ? ' · View result' : ''}</small></button></article>)}</div>
     </section>}
   </div>;
 }
