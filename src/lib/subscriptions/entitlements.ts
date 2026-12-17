@@ -41,6 +41,13 @@ export type EntitlementSummary = {
   rewardReservationExpiresAt?: string | null;
   rewardPolicyNextAt?: string | null;
   serverTime?: string;
+  chatRewardRestricted?: boolean;
+  complimentaryFreePlanEntitlement?: {
+    id: string;
+    planId: PaidPlanId;
+    startsAt: string;
+    expiresAt: string;
+  } | null;
 };
 
 const timestamp = (value: string): number => {

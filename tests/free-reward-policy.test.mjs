@@ -117,6 +117,9 @@ test('existing hourly maintenance authenticates requests and reports audit failu
     const request=()=>new Request('https://edge.test',{method:'POST',headers:{authorization:'Bearer fixture-cron-secret'}});
     const failed=await handler(request());assert.equal(failed.status,503);assert.equal((await failed.json()).error,'REWARD_POLICY_AUDIT_RETRY_REQUIRED');
     auditFails=false;assert.equal((await handler(request())).status,200);
-    assert.deepEqual(requests.map(url=>url.split('/').at(-1)),['expire_due_subscriptions','record_reward_policy_activations','expire_due_subscriptions','record_reward_policy_activations']);
+    assert.deepEqual(requests.map(url=>url.split('/').at(-1)),[
+      'expire_due_subscriptions','record_reward_policy_activations',
+      'expire_due_subscriptions','record_reward_policy_activations','cleanup_chat_reliability_events',
+    ]);
   } finally { globalThis.fetch=oldFetch; }
 });

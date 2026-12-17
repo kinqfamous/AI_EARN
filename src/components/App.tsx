@@ -111,7 +111,7 @@ export function App({promptLibraryEnabled=false,googlePrivacyPolicyUrl,children}
   const pathname = usePathname();
   const promptLibraryRoute = pathname === '/prompts' || Boolean(pathname?.startsWith('/prompts/'));
   if (promptLibraryRoute) return <AccountApp googlePrivacyPolicyUrl={googlePrivacyPolicyUrl} promptLibraryEnabled={promptLibraryEnabled} promptLibraryContent={children}/>;
-  return (['/','/roadmap','/treasury','/careers','/privacy-policy','/terms-of-service','/blog'].includes(pathname) || pathname?.startsWith('/blog/')) ? <>{children}</> : <AccountApp googlePrivacyPolicyUrl={googlePrivacyPolicyUrl} promptLibraryEnabled={promptLibraryEnabled}/>;
+  return (['/','/roadmap','/treasury','/careers','/privacy-policy','/terms-of-service','/reward-policy','/blog'].includes(pathname) || pathname?.startsWith('/blog/')) ? <>{children}</> : <AccountApp googlePrivacyPolicyUrl={googlePrivacyPolicyUrl} promptLibraryEnabled={promptLibraryEnabled}/>;
 }
 
 function AccountApp({promptLibraryEnabled,promptLibraryContent,googlePrivacyPolicyUrl}:{promptLibraryEnabled:boolean;promptLibraryContent?:ReactNode;googlePrivacyPolicyUrl?:string}) {
@@ -901,7 +901,7 @@ function AccountApp({promptLibraryEnabled,promptLibraryContent,googlePrivacyPoli
         {pathname === '/rewards' && <Rewards diamonds={diamonds} diamondBalanceLoaded={diamondBalanceLoaded} diamondBalanceUnavailable={diamondBalanceUnavailable} todayEarned={earnedDisplay} activity={activity} goto={goto}/>}
         {pathname === '/referrals' && <ReferralPage accessToken={typeof window !== 'undefined' ? getAccessToken() ?? undefined : undefined} refreshDiamondBalance={() => refreshDiamondBalance(true)}/>}
         {pathname === '/leaderboard' && <LeaderboardPage diamondsPerUsdc={diamondsPerUsdc}/>}
-        {pathname === '/settings' && <><SettingsPage username={username} email={accountEmail} setUsername={setUsername} wallet={wallet} setWallet={setWallet} notify={notify} accessToken={typeof window !== 'undefined' ? getAccessToken() : null} managementRole={managementRole} goto={goto} darkMode={darkMode} setDarkMode={setDarkMode}/><PayoutVisibilitySetting accessToken={typeof window !== 'undefined' ? getAccessToken() : null} notify={notify}/><AboutFaqSections/><section className="card" style={{ marginTop: 18 }}><h3 className="section-title">Account</h3><p className="help" style={{ margin: '10px 0 16px' }}>Sign out of your AI EARN account on this device.</p><Button onClick={() => { void logout().finally(() => { setAccountEmail(''); goto('/login'); }); }}><LogOut size={16}/> Log out</Button></section></>}
+        {pathname === '/settings' && <><SettingsPage username={username} email={accountEmail} setUsername={setUsername} wallet={wallet} setWallet={setWallet} notify={notify} accessToken={typeof window !== 'undefined' ? getAccessToken() : null} managementRole={managementRole} goto={goto} darkMode={darkMode} setDarkMode={setDarkMode}/><PayoutVisibilitySetting accessToken={typeof window !== 'undefined' ? getAccessToken() : null} notify={notify}/><AboutFaqSections/><section className="card" style={{ marginTop: 18 }}><h3 className="section-title">Account</h3><p className="help" style={{ margin: '10px 0 16px' }}>Sign out of your AI EARN account on this device.</p><p className="help" style={{ margin: '0 0 14px' }}><Link className="subtle-link" href="/reward-policy">Read the Reward Policy</Link></p><Button onClick={() => { void logout().finally(() => { setAccountEmail(''); goto('/login'); }); }}><LogOut size={16}/> Log out</Button></section></>}
         {!promptLibraryRoute && !managementPath && pathname !== '/careers/workspace' && !['/dashboard', '/', '/chat', '/wallet', '/deposit', '/withdraw', '/premium', '/rewards', '/referrals', '/leaderboard', '/settings'].includes(pathname) && !pathname.startsWith('/earn-more') && <Dashboard entitlementVerified={entitlementsLoaded} promptLibraryEnabled={promptLibraryEnabled} upgradePrompt={freeChatUpgrade} username={username} entitlements={entitlements} diamonds={diamonds} diamondsPerUsdc={diamondsPerUsdc} daily={currentChatDisplay} activePaidPlans={currentPaidPlans} entitlementUnavailable={entitlementUnavailable} retryChat={retryChat} diamondBalanceLoaded={accountBalanceLoaded} balanceUnavailable={diamondBalanceUnavailable} balanceVerifiedAt={balanceVerifiedAt} todayEarned={earnedDisplay} sendDisabled={sendDisabled} limitReached={limitReached} input={chatInput} setInput={setChatInput} send={recordChat} goto={goto} activity={accountActivity} chat={chat}/>}
       </div>
     </main>{!managementPath && <MobileNav pathname={pathname} managementRole={managementRole} />}{toast && <div className="toast" role="status">{toast}</div>}
@@ -1001,6 +1001,8 @@ function Dashboard({ entitlementVerified, promptLibraryEnabled, upgradePrompt, u
       {entitlementUnavailable && <p className="help" role="status">Chat allowance is temporarily unavailable. <button type="button" className="subtle-link" onClick={retryChat}>Retry</button></p>}
       <p className="account-inline help"><Clock3 size={14} aria-hidden="true"/> Resets at 00:00 UTC · in {resetCountdown}</p>
       {daily && entitlementVerified && <FreeRewardNotice entitlements={entitlements}/>}
+      {entitlementVerified && entitlements.chatRewardRestricted === true &&
+        <p className="notice" role="status">Subscribe to a membership to continue earning Diamonds from AI chats.</p>}
     </section>
     <div className="account-pair dashboard-actions">
       <Link className="btn btn-primary" href="/chat"><MessageCircle size={17} aria-hidden="true"/> Full Chat</Link>
@@ -1055,6 +1057,14 @@ function FreeRewardNotice({ entitlements }: { entitlements: AuthoritativeChatEnt
   return <p className="notice" role="status">The rolling 30-day Diamond reward limit has been reached. Your remaining combined chat opportunities are restricted until earlier rewards leave the rolling window.{entitlements.freeNextEligibleAt && <> Expected next eligibility: {new Date(entitlements.freeNextEligibleAt).toLocaleString()}.</>}</p>;
 }
 
+const complimentaryFreeDaysByPlan: Partial<Record<PlanId, number>> = {
+  starter: 30,
+  basic: 60,
+  pro: 90,
+  business: 120,
+  elite: 150,
+};
+
 function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plansError, retryPlans, entitlements, entitlementsLoaded, subscriptions, setSelectedPlan, goto }: { plans: MembershipPlan[]; promotions: PublicSubscriptionPromotion[]; plansAvailable: boolean; plansLoading: boolean; plansError: string; retryPlans: () => Promise<void>; entitlements: AuthoritativeChatEntitlements; entitlementsLoaded: boolean; subscriptions: Array<{ id: string; planId: string; status: string; activatedAt: string; expiresAt: string }>; setSelectedPlan: (id: PlanId) => void; goto: (s: string) => void }) {
   const activePlans = new Map(entitlements.activeSubscriptions.map(subscription => [subscription.planId, subscription]));
   if (plansLoading) return <><div className="pagehead"><h2>Choose your plan</h2><p>Unlock more chats and eligible Diamond rewards.</p></div><DiamondLoader mode="content" size="small" message="Loading plans"/></>;
@@ -1062,7 +1072,10 @@ function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plans
   const slotFull = entitlements.activeSubscriptionCount >= 3;
   const effectiveAt = plans.find((item) => item.rewardPolicyEffectiveAt)?.rewardPolicyEffectiveAt;
   return <div className="account-page membership-page">
-    <div className="pagehead"><h2>Choose your plan</h2><p>Unlock more chats and eligible Diamond rewards.</p></div>
+    <div className="pagehead" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+      <div><h2>Choose your plan</h2><p>Unlock more chats and eligible Diamond rewards.</p></div>
+      <Link className="btn btn-primary" href="/reward-policy">Reward Policy</Link>
+    </div>
     <section className="card" aria-labelledby="membership-summary-heading">
       <h3 id="membership-summary-heading" className="section-title">Your Membership</h3>
       <dl className="membership-summary">
@@ -1086,6 +1099,7 @@ function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plans
       const sale = item.monthlyPriceUsdc * 100 - discountCents;
       const totalChats = item.totalChatsPerUtcDay ?? item.maxChatsPerUtcDay;
       const totalDiamonds = item.totalDiamondsPerUtcDay ?? item.diamondsPerEligibleChat * item.maxChatsPerUtcDay;
+      const complimentaryFreeDays = complimentaryFreeDaysByPlan[item.id];
       const includesFree = !isFree && item.paidChatsPerUtcDay != null && item.dailyDiamondBudget != null &&
         item.totalChatsPerUtcDay != null && item.totalDiamondsPerUtcDay != null;
       const canBuy = actionState === 'available';
@@ -1101,6 +1115,7 @@ function MembershipPage({ plans, promotions, plansAvailable, plansLoading, plans
           <div><dt>Eligible Diamonds/day</dt><dd>{totalDiamonds.toLocaleString()} ◆</dd>{includesFree && <small>{item.dailyDiamondBudget} {item.name} + {totalDiamonds - item.dailyDiamondBudget!} Free</small>}</div>
         </dl>
         <div className="plan-stat"><span>Referral limit</span><b>{item.referralLimit === null ? 'Unlimited' : item.referralLimit}</b></div>
+        {complimentaryFreeDays && <div className="plan-stat"><span>Complimentary Free access after expiry</span><b>{complimentaryFreeDays} days</b></div>}
         {current && <p className="help">Expires {new Date(current.expiresAt).toLocaleString()}</p>}
         {expired && <p className="help">Previous subscription expired.</p>}
         {actionState === 'active' ? <Button className="btn-wide plan-action-disabled" disabled>Active subscription</Button>
